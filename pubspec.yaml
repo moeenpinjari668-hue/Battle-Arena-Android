@@ -1,3 +1,4 @@
+
 name: battle_arena
 description: "Battle Arena - Ultra Premium Esports Tournament App"
 publish_to: "none"
@@ -27,6 +28,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
@@ -57,3 +59,12 @@ flutter:
     - assets/banner_14.png
     - assets/banner_15.png
     - assets/banner_16.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/app_logo.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/app_logo.png"
+  
