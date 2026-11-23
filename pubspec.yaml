@@ -1,0 +1,59 @@
+name: battle_arena
+description: "Battle Arena - Ultra Premium Esports Tournament App"
+publish_to: "none"
+version: 1.0.2+3
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  google_fonts: ^6.1.0
+  firebase_core: ^2.27.0
+  firebase_auth: ^4.17.8
+  cloud_firestore: ^4.15.8
+  url_launcher: ^6.3.0
+  image_picker: ^1.0.7
+  firebase_messaging: ^14.7.10
+  firebase_crashlytics: ^3.4.9
+  package_info_plus: ^8.0.0
+  flutter_local_notifications: ^17.1.2
+  connectivity_plus: ^6.0.3
+  shared_preferences: ^2.2.3
+  timezone: ^0.9.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/app_logo.png
+    - assets/home_screen_banner_01.png
+    - assets/home_screen_banner_02.png
+    - assets/home_screen_banner_03.png
+    - assets/home_screen_banner_04.png
+    - assets/home_screen_banner_05.png
+    - assets/home_screen_banner_06.png
+    - assets/home_screen_banner_07.png
+    - assets/home_screen_banner_08.png
+    - assets/banner_01.png
+    - assets/banner_02.png
+    - assets/banner_03.png
+    - assets/banner_04.png
+    - assets/banner_05.png
+    - assets/banner_06.png
+    - assets/banner_07.png
+    - assets/banner_08.png
+    - assets/banner_09.png
+    - assets/banner_10.png
+    - assets/banner_11.png
+    - assets/banner_12.png
+    - assets/banner_13.png
+    - assets/banner_14.png
+    - assets/banner_15.png
+    - assets/banner_16.png
