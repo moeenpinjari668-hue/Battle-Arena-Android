@@ -36,7 +36,7 @@ const FirebaseOptions kFirebaseOptions = FirebaseOptions(
 
 class AppConfig {
   static const String appName = 'Battle Arena';
-  static const String websiteUrl = 'https://battle-arena-official.netlify.app';
+  static const String downloadUrl = 'https://www.mediafire.com/file/3oyhq26hm20kpy0/Battel_Arena.apk/file';
   static const String upiNumber = '218853273';
   static const String upiId = '9763151620@ybl';
   static const String supportEmail = 'herebattlearenasupport@gmail.com';
@@ -1801,69 +1801,82 @@ class _MainShellState extends State<MainShell> {
   Future<void> _checkForceUpdate() async {
     if (_updateShown) return;
     try {
-      final appSettings = await FirebaseFirestore.instance.collection('settings').doc('app').get();
-      if (appSettings.exists) {
-        final minVersion = appSettings.data()?['minVersion'];
-        if (minVersion != null) {
-          final packageInfo = await PackageInfo.fromPlatform();
-          if (_isVersionBelow(packageInfo.version, minVersion.toString())) {
-            _updateShown = true;
-            if (mounted) {
-              showDialog(
-                context: context,
-                barrierDismissible: false,
-                builder: (ctx) => PopScope(
-                  canPop: false,
-                  child: AlertDialog(
-                    backgroundColor: AppColors.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                      side: const BorderSide(color: AppColors.cyan, width: 2),
-                    ),
-                    title: const Row(
-                      children: [
-                        Icon(Icons.system_update, color: AppColors.cyan, size: 28),
-                        SizedBox(width: 8),
-                        Text(
-                          'UPDATE REQUIRED',
-                          style: TextStyle(
-                            color: AppColors.cyan,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
-                      ],
-                    ),
-                    content: const Text(
-                      'A new version of Battle Arena is available. Please update the app to continue playing.',
-                      style: TextStyle(color: AppColors.textPrimary),
-                    ),
-                    actions: [
-                      SizedBox(
-                        width: double.infinity,
-                        height: 46,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.cyan,
-                            foregroundColor: Colors.black,
-                          ),
-                          onPressed: () => openExternalUrl(ctx, AppConfig.websiteUrl),
-                          child: const Text(
-                            'DOWNLOAD LATEST VERSION',
-                            style: TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                        ),
+      final configSnapshot = await FirebaseFirestore.instance
+          .collection('app_config')
+          .doc('force_update')
+          .get();
+
+      if (!configSnapshot.exists) return;
+
+      final config = configSnapshot.data() ?? <String, dynamic>{};
+      final forceUpdate = config['force_update'] == true;
+      final minimumVersion = (config['minimum_version'] ?? '').toString().trim();
+      final downloadUrl = (config['download_url'] ?? AppConfig.downloadUrl).toString().trim();
+
+      final packageInfo = await PackageInfo.fromPlatform();
+      final belowMinimum = minimumVersion.isNotEmpty &&
+          _isVersionBelow(packageInfo.version, minimumVersion);
+
+      // force_update=true is a manual override for testing/urgent updates.
+      // Otherwise, an update is mandatory when installed version < minimum_version.
+      if (forceUpdate || belowMinimum) {
+        _updateShown = true;
+        if (!mounted) return;
+
+        showDialog(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => PopScope(
+            canPop: false,
+            child: AlertDialog(
+              backgroundColor: AppColors.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: const BorderSide(color: AppColors.cyan, width: 2),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.system_update, color: AppColors.cyan, size: 28),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'UPDATE REQUIRED',
+                      style: TextStyle(
+                        color: AppColors.cyan,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
                       ),
-                    ],
+                    ),
+                  ),
+                ],
+              ),
+              content: const Text(
+                'A new version of Battle Arena is required. Please update the app to continue playing.',
+                style: TextStyle(color: AppColors.textPrimary),
+              ),
+              actions: [
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.cyan,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => openExternalUrl(ctx, downloadUrl),
+                    child: const Text(
+                      'DOWNLOAD LATEST VERSION',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ),
-              );
-            }
-          }
-        }
+              ],
+            ),
+          ),
+        );
       }
     } catch (e) {
-      debugPrint("Update Check Error: $e");
+      debugPrint('Force Update Check Error: $e');
     }
   }
 
@@ -2504,9 +2517,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
             actions: [
               IconButton(
-                icon: const Icon(Icons.language, color: AppColors.cyan),
-                onPressed: () => openExternalUrl(context, AppConfig.websiteUrl),
-                tooltip: 'Website',
+                icon: const Icon(Icons.download_rounded, color: AppColors.cyan),
+                onPressed: () => openExternalUrl(context, AppConfig.downloadUrl),
+                tooltip: 'Download Battle Arena',
               ),
               if (user != null)
                 StreamBuilder<DocumentSnapshot>(
