@@ -279,10 +279,10 @@ Widget buildAppLogo({double size = 64, double radius = 16, bool showGlow = true}
       child: Image.asset(
         'assets/app_logo.png',
         fit: BoxFit.cover,
-        loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(
           decoration: const BoxDecoration(gradient: LinearGradient(colors: [AppColors.cyan, Color(0xFF6366F1)])),
           child: Center(child: Icon(Icons.sports_esports, size: size * 0.55, color: Colors.black)),
@@ -1638,10 +1638,10 @@ class _MainShellState extends State<MainShell> {
                           'assets/home_screen_banner_03.png',
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(
                             color: const Color(0xFF123B32),
                             child: const Center(child: Icon(Icons.forum_rounded, color: Color(0xFF25D366), size: 58)),
@@ -2893,10 +2893,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                   child: Image.asset(
                                     banner['image']!,
                                     fit: BoxFit.contain,
-                                    loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                                    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(
                                       decoration: const BoxDecoration(
                                         gradient: LinearGradient(
@@ -3007,10 +3007,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                           mode.coverBanner,
                                           fit: BoxFit.contain,
                                           alignment: Alignment.center,
-                                          loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                                          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(
                                             color: AppColors.surfaceLight,
                                             child: const Center(
@@ -3359,10 +3359,10 @@ class TournamentMatchCard extends StatelessWidget {
                           Image.asset(
                             match.banner,
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(
@@ -3684,10 +3684,10 @@ class MatchDetailScreen extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Stack(fit: StackFit.expand, children: [
-                    Image.asset(currentMatch.banner, fit: BoxFit.cover, loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                    Image.asset(currentMatch.banner, fit: BoxFit.cover, frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight)),
                     Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(0.8)]))),
                     Positioned(bottom: 12, left: 16, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: AppColors.red, borderRadius: BorderRadius.circular(6)), child: Text('STARTS: ${currentMatch.matchTime}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11)))),
@@ -7732,10 +7732,10 @@ class MatchResultDetailScreen extends StatelessWidget {
                   child: Image.asset(
                     match.banner,
                     fit: BoxFit.cover,
-                    loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
                   ),
                 ),
@@ -7836,10 +7836,10 @@ class MatchResultDetailScreen extends StatelessWidget {
                           child: Image.asset(
                             match.banner,
                             fit: BoxFit.cover,
-                            loadingBuilder: (context, child, loadingProgress) {
-              if (loadingProgress == null) return child;
-              return const PremiumShimmer();
-            },
+                            frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) return child;
+          return const PremiumShimmer();
+        },
             errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
                           ),
                         ),
