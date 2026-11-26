@@ -1476,7 +1476,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           onPressed: _isLoading ? null : _submit,
                           child: _isLoading
-                              ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))))
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    valueColor: AlwaysStoppedAnimation<Color>(Colors.black),
+                                  ),
+                                )
                               : Text(
                                   _isSignUp ? 'REGISTER NOW' : 'ENTER ARENA',
                                   style: const TextStyle(
@@ -2640,8 +2647,9 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   late TabController _tabController;
+  late final AnimationController _bannerShineController;
   final PageController _carouselController = PageController();
   int _currentCarouselIndex = 0;
   Timer? _autoSlideTimer;
@@ -2659,6 +2667,10 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this, initialIndex: 1);
+    _bannerShineController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2800),
+    )..repeat();
     
     _autoSlideTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
       if (!_carouselController.hasClients) return;
@@ -2678,6 +2690,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   @override
   void dispose() {
     _autoSlideTimer?.cancel();
+    _bannerShineController.dispose();
     _tabController.dispose();
     _carouselController.dispose();
     super.dispose();
@@ -2890,23 +2903,62 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(14),
                                 child: SizedBox.expand(
-                                  child: Image.asset(
-                                    banner['image']!,
-                                    fit: BoxFit.contain,
-                                    frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
-          if (wasSynchronouslyLoaded || frame != null) return child;
-          return const PremiumShimmer();
-        },
-            errorBuilder: (_, __, ___) => Container(
-                                      decoration: const BoxDecoration(
-                                        gradient: LinearGradient(
-                                          colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      Image.asset(
+                                        banner['image']!,
+                                        fit: BoxFit.contain,
+                                        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                                          if (wasSynchronouslyLoaded || frame != null) return child;
+                                          return const PremiumShimmer();
+                                        },
+                                        errorBuilder: (_, __, ___) => Container(
+                                          decoration: const BoxDecoration(
+                                            gradient: LinearGradient(
+                                              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+                                            ),
+                                          ),
+                                          child: const Center(
+                                            child: Icon(Icons.sports_esports, size: 48, color: AppColors.cyan),
+                                          ),
                                         ),
                                       ),
-                                      child: const Center(
-                                        child: Icon(Icons.sports_esports, size: 48, color: AppColors.cyan),
+                                      AnimatedBuilder(
+                                        animation: _bannerShineController,
+                                        builder: (context, _) {
+                                          final shineTop =
+                                              -bannerHeight * 0.22 +
+                                              (_bannerShineController.value * bannerHeight * 1.22);
+                                          return IgnorePointer(
+                                            child: Stack(
+                                              children: [
+                                                Positioned(
+                                                  left: 0,
+                                                  right: 0,
+                                                  top: shineTop,
+                                                  height: bannerHeight * 0.22,
+                                                  child: const DecoratedBox(
+                                                    decoration: BoxDecoration(
+                                                      gradient: LinearGradient(
+                                                        begin: Alignment.topCenter,
+                                                        end: Alignment.bottomCenter,
+                                                        colors: [
+                                                          Colors.transparent,
+                                                          Color(0x1AFFFFFF),
+                                                          Colors.transparent,
+                                                        ],
+                                                        stops: [0.0, 0.5, 1.0],
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          );
+                                        },
                                       ),
-                                    ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -8244,44 +8296,163 @@ class StatisticsScreen extends StatelessWidget {
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
+
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(title: const Text('NOTIFICATIONS', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: FirebaseFirestore.instance.collection('notifications').snapshots(),
-        builder: (ctx, snap) {
-          if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
-          final docs = snap.data!.docs.where((d) { final target = (d.data() as Map)['userId'] ?? 'ALL'; return target == 'ALL' || target == user?.uid; }).toList();
-          docs.sort((a, b) { Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now(); Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now(); return t2.compareTo(t1); });
-          final latestNotifications = docs.take(10).toList();
-          if (latestNotifications.isEmpty) return const Center(child: Text('No notifications yet.', style: TextStyle(color: AppColors.textSecondary)));
-          
-          return ListView.builder(
-            padding: const EdgeInsets.all(16), itemCount: latestNotifications.length,
-            itemBuilder: (ctx, i) {
-              final data = latestNotifications[i].data() as Map<String, dynamic>;
-              final catColor = data['color'] == 'gold' ? AppColors.gold : (data['color'] == 'green' ? AppColors.green : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
-              final time = (data['createdAt'] as Timestamp?)?.toDate();
-              return Container(
-                margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: catColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)), child: Text(data['cat'] ?? 'SYSTEM', style: TextStyle(color: catColor, fontWeight: FontWeight.w900, fontSize: 10))),
-                    Text(time != null ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}' : 'Just now', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
-                  ]),
-                  const SizedBox(height: 8),
-                  Text(data['title'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  const SizedBox(height: 4),
-                  Text(data['desc'] ?? '', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.4)),
-                ]),
-              );
-            },
-          );
-        },
+      appBar: AppBar(
+        title: const Text(
+          'NOTIFICATIONS',
+          style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2),
+        ),
+        backgroundColor: AppColors.surface,
       ),
+      body: user == null
+          ? const Center(
+              child: Text(
+                'Please sign in to view notifications.',
+                style: TextStyle(color: AppColors.textSecondary),
+              ),
+            )
+          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              // Do not read the entire collection and filter it on the device.
+              // Player security rules commonly allow only their own notifications
+              // plus documents addressed to ALL; the unrestricted query is denied.
+              stream: FirebaseFirestore.instance
+                  .collection('notifications')
+                  .where('userId', whereIn: [user.uid, 'ALL'])
+                  .snapshots(),
+              builder: (ctx, snap) {
+                if (snap.hasError) {
+                  debugPrint('Notifications stream error: ${snap.error}');
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text(
+                        'Notifications could not be loaded. Please check your connection or try again later.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.textSecondary),
+                      ),
+                    ),
+                  );
+                }
+
+                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
+                  return const Center(child: PremiumLoadingView(compact: true));
+                }
+
+                if (!snap.hasData) {
+                  return const Center(
+                    child: Text(
+                      'No notifications yet.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  );
+                }
+
+                final docs = snap.data!.docs.toList();
+                docs.sort((a, b) {
+                  final aValue = a.data()['createdAt'];
+                  final bValue = b.data()['createdAt'];
+                  final aTime = aValue is Timestamp
+                      ? aValue.toDate()
+                      : DateTime.fromMillisecondsSinceEpoch(0);
+                  final bTime = bValue is Timestamp
+                      ? bValue.toDate()
+                      : DateTime.fromMillisecondsSinceEpoch(0);
+                  return bTime.compareTo(aTime);
+                });
+
+                final latestNotifications = docs.take(10).toList();
+                if (latestNotifications.isEmpty) {
+                  return const Center(
+                    child: Text(
+                      'No notifications yet.',
+                      style: TextStyle(color: AppColors.textSecondary),
+                    ),
+                  );
+                }
+
+                return ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: latestNotifications.length,
+                  itemBuilder: (ctx, i) {
+                    final data = latestNotifications[i].data();
+                    final catColor = data['color'] == 'gold'
+                        ? AppColors.gold
+                        : (data['color'] == 'green'
+                            ? AppColors.green
+                            : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
+                    final createdAt = data['createdAt'];
+                    final time = createdAt is Timestamp ? createdAt.toDate() : null;
+                    final category = (data['cat'] ?? 'SYSTEM').toString();
+                    final title = (data['title'] ?? '').toString();
+                    final description = (data['desc'] ?? '').toString();
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: catColor.withOpacity(0.15),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  category,
+                                  style: TextStyle(
+                                    color: catColor,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                time != null
+                                    ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}'
+                                    : 'Just now',
+                                style: const TextStyle(
+                                  color: AppColors.textMuted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            title,
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            description,
+                            style: const TextStyle(
+                              color: AppColors.textSecondary,
+                              fontSize: 12,
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
     );
   }
 }
