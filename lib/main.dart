@@ -242,6 +242,20 @@ class GameModeItem {
   const GameModeItem({required this.title, required this.banner, required this.coverBanner, required this.subtitle});
 }
 
+// Firestore may still contain legacy PNG banner paths. The Android build
+// packages the converted WebP assets, so normalize local PNG paths at the
+// model boundary. Remote image URLs and other paths remain unchanged.
+String normalizeTournamentBannerPath(String banner) {
+  final path = banner.trim();
+  if (path.isEmpty || path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  if (path.toLowerCase().endsWith('.png')) {
+    return '${path.substring(0, path.length - 4)}.webp';
+  }
+  return path;
+}
+
 class TournamentMatch {
   final String id, title, mode, map, version, banner;
   int prizePool, perKill, entryFee, totalSlots, filledSlots;
@@ -273,7 +287,7 @@ class TournamentMatch {
     this.isRoomRevealed = false,
     this.resultTime,
     this.resultNote,
-  });
+  }) : banner = normalizeTournamentBannerPath(banner);
 
   TournamentMatch copyWith({
     String? title,
