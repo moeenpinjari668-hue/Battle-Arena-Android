@@ -272,7 +272,7 @@ class TournamentMatch {
     required this.mode,
     required this.map,
     required this.version,
-    required this.banner,
+    required String banner,
     required this.prizePool,
     required this.perKill,
     required this.entryFee,
