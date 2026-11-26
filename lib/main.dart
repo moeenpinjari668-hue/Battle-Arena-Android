@@ -374,6 +374,29 @@ final List<TournamentMatch> kMatches = [
   TournamentMatch(id: 'BA-108', title: 'Free Match', mode: 'Free Match', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_08.png', prizePool: 200, perKill: 5, entryFee: 0, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
 ];
 
+String _normalizeModeKey(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
+  final selected = _normalizeModeKey(mode.title);
+  final matchMode = _normalizeModeKey(match.mode);
+  final matchTitle = _normalizeModeKey(match.title);
+  if (match.banner == mode.banner || matchMode == selected || matchTitle == selected) return true;
+  if (matchTitle.contains(selected) || selected.contains(matchTitle)) return true;
+
+  final aliases = <String, List<String>>{
+    'Solo Survival Bermuda': ['solo', 'survival', 'solosurvival', 'bermuda'],
+    'Duo BR Full Map Tournament': ['duo', 'duobr', 'brfullmap'],
+    'Lone Wolf 10₹ Tournament': ['lonewolf', 'lw'],
+    'CS 1v1 OneTap Tournament': ['cs1v1onetap', 'onetap', 'onetap1v1'],
+    'Clash Squad 1v1 Tournament': ['clashsquad1v1', 'cs1v1'],
+    'LW Headshot Tournament': ['lwheadshot', 'headshot'],
+    'Clash Squad 2v2 Tournament': ['clashsquad2v2', 'cs2v2'],
+    'Free Match': ['free', 'freematch'],
+  };
+  final keys = aliases[mode.title] ?? const <String>[];
+  return keys.any((key) => matchMode.contains(key) || matchTitle.contains(key));
+}
+
 List<QueryDocumentSnapshot<Map<String, dynamic>>> _deduplicateMatchEntryDocs(
   Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> documents,
 ) {
@@ -1388,95 +1411,143 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _showWhatsAppPopup() async {
-    if (mounted) {
-      Future.delayed(const Duration(milliseconds: 1500), () {
-        if (mounted) {
-          showDialog(
-            context: context,
-            barrierDismissible: true,
-            builder: (ctx) => Dialog(
-              backgroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: Stack(
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        barrierDismissible: true,
+        barrierColor: Colors.black.withOpacity(0.72),
+        builder: (ctx) => Dialog(
+          backgroundColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF101827),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: AppColors.cyan.withOpacity(0.55), width: 1.2),
+              boxShadow: [
+                BoxShadow(color: AppColors.cyan.withOpacity(0.12), blurRadius: 28, spreadRadius: 2),
+                const BoxShadow(color: Colors.black54, blurRadius: 24, offset: Offset(0, 12)),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(21),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
+                  Stack(
                     children: [
-                      Image.asset(
-                        'assets/home_screen_banner_03.png',
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          height: 150,
-                          color: Colors.green,
-                          child: const Center(
-                            child: Icon(Icons.chat, color: Colors.white, size: 60),
+                      AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: Image.asset(
+                          'assets/home_screen_banner_03.png',
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            color: const Color(0xFF123B32),
+                            child: const Center(child: Icon(Icons.forum_rounded, color: Color(0xFF25D366), size: 58)),
                           ),
                         ),
                       ),
-                      Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Colors.transparent, const Color(0xFF101827).withOpacity(0.92)],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: Material(
+                          color: Colors.black.withOpacity(0.55),
+                          shape: const CircleBorder(),
+                          child: IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => Navigator.pop(ctx),
+                            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 19),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: 16,
+                        bottom: 12,
+                        child: Row(
                           children: [
-                            const Text(
-                              'WHATSAPP CHANNEL ✅',
-                              style: TextStyle(
-                                color: Colors.black,
-                                fontWeight: FontWeight.w900,
-                                fontSize: 16,
-                              ),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: const BoxDecoration(color: Color(0xFF25D366), shape: BoxShape.circle),
+                              child: const Icon(Icons.verified_rounded, color: Colors.white, size: 18),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(width: 9),
                             const Text(
-                              'Get daily updates, free match IDs and passwords, and exciting giveaways. Follow our channel!',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: Colors.black87, fontSize: 12),
-                            ),
-                            const SizedBox(height: 16),
-                            SizedBox(
-                              width: double.infinity,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF25D366),
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                                ),
-                                onPressed: () {
-                                  Navigator.pop(ctx);
-                                  openExternalUrl(context, AppConfig.whatsappChannelUrl);
-                                },
-                                child: const Text(
-                                  'FOLLOW NOW',
-                                  style: TextStyle(fontWeight: FontWeight.bold),
-                                ),
-                              ),
+                              'OFFICIAL COMMUNITY',
+                              style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w900, letterSpacing: 1.2),
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: InkWell(
-                      onTap: () => Navigator.pop(ctx),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.blueAccent,
-                          shape: BoxShape.circle,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                    child: Column(
+                      children: [
+                        Text(
+                          'STAY CONNECTED',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.orbitron(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.cyan, letterSpacing: 0.8),
                         ),
-                        child: const Icon(Icons.close, color: Colors.white, size: 16),
-                      ),
+                        const SizedBox(height: 9),
+                        const Text(
+                          'Join the Battle Arena WhatsApp Channel',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, height: 1.3),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Get official tournament announcements, match updates, room details and important community news — all in one place.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Color(0xFFB7C3D3), fontSize: 12.5, height: 1.55),
+                        ),
+                        const SizedBox(height: 17),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF25D366),
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              openExternalUrl(context, AppConfig.whatsappChannelUrl);
+                            },
+                            icon: const Icon(Icons.chat_rounded, size: 19),
+                            label: const Text('JOIN OFFICIAL CHANNEL', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+                          ),
+                        ),
+                        const SizedBox(height: 9),
+                        TextButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('MAYBE LATER', style: TextStyle(color: Color(0xFF8795A8), fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          );
-        }
-      });
-    }
+          ),
+        ),
+      );
+    });
   }
 
   void _initApp() async {
@@ -2696,7 +2767,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     itemCount: kGameModes.length,
                     gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      childAspectRatio: 1.18,
+                      childAspectRatio: 1.28,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
                     ),
@@ -2723,13 +2794,16 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  Expanded(
+                                  AspectRatio(
+                                    aspectRatio: 16 / 9,
                                     child: Stack(
                                       fit: StackFit.expand,
                                       children: [
+                                        Container(color: Colors.black),
                                         Image.asset(
                                           mode.coverBanner,
-                                          fit: BoxFit.cover,
+                                          fit: BoxFit.contain,
+                                          alignment: Alignment.center,
                                           errorBuilder: (_, __, ___) => Container(
                                             color: AppColors.surfaceLight,
                                             child: const Center(
@@ -2737,15 +2811,23 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                             ),
                                           ),
                                         ),
-                                        Container(
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [Colors.transparent, Colors.black.withOpacity(0.7)],
+                                        if (mode.title == 'Free Match')
+                                          Positioned(
+                                            top: 8,
+                                            left: 8,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                              decoration: BoxDecoration(
+                                                color: AppColors.green,
+                                                borderRadius: BorderRadius.circular(6),
+                                                boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 8)],
+                                              ),
+                                              child: const Text(
+                                                'FREE',
+                                                style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1),
+                                              ),
                                             ),
                                           ),
-                                        ),
                                       ],
                                     ),
                                   ),
@@ -2956,10 +3038,12 @@ class ModeContestsScreen extends StatelessWidget {
               }
             }
 
-            final myModeMatches = allDynamicMatches.where((m) =>
-                m.banner == mode.banner ||
-                m.mode.toUpperCase() == mode.title.toUpperCase() ||
-                m.title.toLowerCase().contains(mode.title.toLowerCase())).toList();
+            // Keep the original match-card banners inside each selected mode.
+            // Firestore mode values can be stored as short codes (SOLO, DUO, CS1V1, etc.),
+            // so match using the selected mode's known aliases as well as its title/banner.
+            final myModeMatches = allDynamicMatches
+                .where((match) => _matchBelongsToGameMode(match, mode))
+                .toList();
 
             myModeMatches.sort((a, b) {
               final tA = _parseMatchTime(a.matchTime);
@@ -3086,17 +3170,6 @@ class TournamentMatchCard extends StatelessWidget {
                                 end: Alignment.bottomCenter,
                                 colors: [Colors.transparent, Colors.black.withOpacity(0.85)],
                               ),
-                            ),
-                          ),
-                          Positioned(
-                            top: 10,
-                            left: 10,
-                            child: Row(
-                              children: [
-                                _buildBadge(match.mode, AppColors.cyan),
-                                const SizedBox(width: 6),
-                                _buildBadge(match.map, AppColors.surfaceLight, textColor: AppColors.textPrimary),
-                              ],
                             ),
                           ),
                           Positioned(
