@@ -100,7 +100,7 @@ Widget buildAppLogo({double size = 64, double radius = 16, bool showGlow = true}
     child: ClipRRect(
       borderRadius: BorderRadius.circular(radius - 1.5),
       child: Image.asset(
-        'assets/app_logo.webp',
+        'assets/app_logo.png',
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => Container(
           decoration: const BoxDecoration(gradient: LinearGradient(colors: [AppColors.cyan, Color(0xFF6366F1)])),
@@ -238,8 +238,8 @@ bool _isVersionBelow(String currentVersion, String minimumVersion) {
 }
 
 class GameModeItem {
-  final String title, banner, subtitle, tag;
-  const GameModeItem({required this.title, required this.banner, required this.subtitle, required this.tag});
+  final String title, banner, coverBanner, subtitle;
+  const GameModeItem({required this.title, required this.banner, required this.coverBanner, required this.subtitle});
 }
 
 class TournamentMatch {
@@ -353,25 +353,25 @@ class LeaderboardEntry {
 }
 
 final List<GameModeItem> kGameModes = [
-  const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.webp', subtitle: '48 Players • Bermuda Full Map', tag: 'SURVIVAL'),
-  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banner_02.webp', subtitle: '48 Players • Bermuda Full Map', tag: 'DUO'),
-  const GameModeItem(title: 'Lone Wolf 10₹ Tournament', banner: 'assets/banner_03.webp', subtitle: '2 Players • Lone Wolf', tag: '10₹ ENTRY'),
-  const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.webp', subtitle: '2 Players • One Tap', tag: 'ONETAP'),
-  const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.webp', subtitle: '2 Players • Clash Squad', tag: '1V1'),
-  const GameModeItem(title: 'LW Headshot Tournament', banner: 'assets/banner_06.webp', subtitle: '2 Players • Headshot Only', tag: 'HEADSHOT'),
-  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.webp', subtitle: '4 Players • Clash Squad', tag: '2V2'),
-  const GameModeItem(title: 'Free Match', banner: 'assets/banner_08.webp', subtitle: '48 Players • Free Entry', tag: 'FREE'),
+  const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.png', coverBanner: 'assets/cover_banner_01.png', subtitle: '48 Players • Bermuda Full Map'),
+  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banner_02.png', coverBanner: 'assets/cover_banner_02.png', subtitle: '48 Players • Bermuda Full Map'),
+  const GameModeItem(title: 'Lone Wolf 10₹ Tournament', banner: 'assets/banner_03.png', coverBanner: 'assets/cover_banner_03.png', subtitle: '2 Players • Lone Wolf'),
+  const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.png', coverBanner: 'assets/cover_banner_04.png', subtitle: '2 Players • One Tap'),
+  const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.png', coverBanner: 'assets/cover_banner_05.png', subtitle: '2 Players • Clash Squad'),
+  const GameModeItem(title: 'LW Headshot Tournament', banner: 'assets/banner_06.png', coverBanner: 'assets/cover_banner_06.png', subtitle: '2 Players • Headshot Only'),
+  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', coverBanner: 'assets/cover_banner_07.png', subtitle: '4 Players • Clash Squad'),
+  const GameModeItem(title: 'Free Match', banner: 'assets/banner_08.png', coverBanner: 'assets/cover_banner_08.png', subtitle: '48 Players • Free Entry'),
 ];
 
 final List<TournamentMatch> kMatches = [
-  TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda', mode: 'Solo Survival Bermuda', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.webp', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_02.webp', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-103', title: 'Lone Wolf 10₹ Tournament', mode: 'Lone Wolf 10₹ Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_03.webp', prizePool: 20, perKill: 0, entryFee: 10, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-104', title: 'CS 1v1 OneTap Tournament', mode: 'CS 1v1 OneTap Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_04.webp', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-105', title: 'Clash Squad 1v1 Tournament', mode: 'Clash Squad 1v1 Tournament', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_05.webp', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-106', title: 'LW Headshot Tournament', mode: 'LW Headshot Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_06.webp', prizePool: 150, perKill: 30, entryFee: 50, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-107', title: 'Clash Squad 2v2 Tournament', mode: 'Clash Squad 2v2 Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_07.webp', prizePool: 300, perKill: 25, entryFee: 40, totalSlots: 4, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-108', title: 'Free Match', mode: 'Free Match', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_08.webp', prizePool: 200, perKill: 5, entryFee: 0, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda', mode: 'Solo Survival Bermuda', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-103', title: 'Lone Wolf 10₹ Tournament', mode: 'Lone Wolf 10₹ Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_03.png', prizePool: 20, perKill: 0, entryFee: 10, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-104', title: 'CS 1v1 OneTap Tournament', mode: 'CS 1v1 OneTap Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_04.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-105', title: 'Clash Squad 1v1 Tournament', mode: 'Clash Squad 1v1 Tournament', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_05.png', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-106', title: 'LW Headshot Tournament', mode: 'LW Headshot Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_06.png', prizePool: 150, perKill: 30, entryFee: 50, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-107', title: 'Clash Squad 2v2 Tournament', mode: 'Clash Squad 2v2 Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_07.png', prizePool: 300, perKill: 25, entryFee: 40, totalSlots: 4, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-108', title: 'Free Match', mode: 'Free Match', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_08.png', prizePool: 200, perKill: 5, entryFee: 0, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
 ];
 
 List<QueryDocumentSnapshot<Map<String, dynamic>>> _deduplicateMatchEntryDocs(
@@ -1403,7 +1403,7 @@ class _MainShellState extends State<MainShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Image.asset(
-                        'assets/home_screen_banner_03.webp',
+                        'assets/home_screen_banner_03.png',
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                           height: 150,
@@ -2372,48 +2372,24 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateMixin {
   late TabController _tabController;
-  final PageController _coverCarouselController = PageController();
   final PageController _carouselController = PageController();
-  int _currentCoverCarouselIndex = 0;
   int _currentCarouselIndex = 0;
-  Timer? _coverAutoSlideTimer;
   Timer? _autoSlideTimer;
   bool _showOnlyFree = false;
 
-  final List<String> _coverBanners = const [
-    'assets/cover_banner_01.webp',
-    'assets/cover_banner_02.webp',
-    'assets/cover_banner_03.webp',
-    'assets/cover_banner_04.webp',
-    'assets/cover_banner_05.webp',
-    'assets/cover_banner_06.webp',
-    'assets/cover_banner_07.webp',
-    'assets/cover_banner_08.webp',
-  ];
-
   final List<Map<String, String?>> _homeBanners = const [
-    {'image': 'assets/home_screen_banner_01.webp', 'link': 'https://youtube.com/@battlearena_official?si=w17ezZUog3ZBEiMc'},
-    {'image': 'assets/home_screen_banner_02.webp', 'link': 'https://discord.gg/yBaY6ktH'},
-    {'image': 'assets/home_screen_banner_03.webp', 'link': AppConfig.whatsappChannelUrl},
-    {'image': 'assets/home_screen_banner_04.webp', 'link': 'https://www.instagram.com/official_battlearena/'},
-    {'image': 'assets/home_screen_banner_05.webp', 'link': 'https://t.me/the_battlearena_official'},
+    {'image': 'assets/home_screen_banner_01.png', 'link': 'https://youtube.com/@battlearena_official?si=w17ezZUog3ZBEiMc'},
+    {'image': 'assets/home_screen_banner_02.png', 'link': 'https://discord.gg/yBaY6ktH'},
+    {'image': 'assets/home_screen_banner_03.png', 'link': AppConfig.whatsappChannelUrl},
+    {'image': 'assets/home_screen_banner_04.png', 'link': 'https://www.instagram.com/official_battlearena/'},
+    {'image': 'assets/home_screen_banner_05.png', 'link': 'https://t.me/the_battlearena_official'},
   ];
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this, initialIndex: 1);
-
-    _coverAutoSlideTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
-      if (!mounted || !_coverCarouselController.hasClients) return;
-      final nextPage = (_currentCoverCarouselIndex + 1) % _coverBanners.length;
-      _coverCarouselController.animateToPage(
-        nextPage,
-        duration: const Duration(milliseconds: 550),
-        curve: Curves.easeInOut,
-      );
-    });
-
+    
     _autoSlideTimer = Timer.periodic(const Duration(seconds: 4), (timer) {
       if (!_carouselController.hasClients) return;
       final nextPage = _currentCarouselIndex + 1;
@@ -2431,10 +2407,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
   @override
   void dispose() {
-    _coverAutoSlideTimer?.cancel();
     _autoSlideTimer?.cancel();
     _tabController.dispose();
-    _coverCarouselController.dispose();
     _carouselController.dispose();
     super.dispose();
   }
@@ -2616,70 +2590,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 const SizedBox(height: 12),
 
-                // Main cover-banner carousel (8 dedicated cover banners).
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final coverWidth = (constraints.maxWidth - 32).clamp(240.0, 900.0).toDouble();
-                    final coverHeight = coverWidth * 9 / 16;
-                    return Column(
-                      children: [
-                        SizedBox(
-                          height: coverHeight,
-                          child: PageView.builder(
-                            controller: _coverCarouselController,
-                            itemCount: _coverBanners.length,
-                            onPageChanged: (index) {
-                              if (mounted) setState(() => _currentCoverCarouselIndex = index);
-                            },
-                            itemBuilder: (context, index) => Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 16),
-                              decoration: BoxDecoration(
-                                color: AppColors.surfaceLight,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: AppColors.cardBorder),
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: SizedBox.expand(
-                                  child: Image.asset(
-                                    _coverBanners[index],
-                                    fit: BoxFit.contain,
-                                    filterQuality: FilterQuality.high,
-                                    errorBuilder: (_, __, ___) => Container(
-                                      color: AppColors.surfaceLight,
-                                      child: const Center(
-                                        child: Icon(Icons.image_not_supported, color: AppColors.cyan, size: 42),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: List.generate(
-                            _coverBanners.length,
-                            (index) => Container(
-                              margin: const EdgeInsets.symmetric(horizontal: 3),
-                              width: _currentCoverCarouselIndex == index ? 16 : 6,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: _currentCoverCarouselIndex == index ? AppColors.cyan : AppColors.cardBorder,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 14),
-
-                // Existing home/social banner carousel is retained below the cover banners.
                 LayoutBuilder(
                   builder: (context, constraints) {
                     // The supplied banner assets are 480x267/268. Match the
@@ -2818,8 +2728,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                       fit: StackFit.expand,
                                       children: [
                                         Image.asset(
-                                          mode.banner,
-                                          fit: BoxFit.contain,
+                                          mode.coverBanner,
+                                          fit: BoxFit.cover,
                                           errorBuilder: (_, __, ___) => Container(
                                             color: AppColors.surfaceLight,
                                             child: const Center(
@@ -2833,25 +2743,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                               begin: Alignment.topCenter,
                                               end: Alignment.bottomCenter,
                                               colors: [Colors.transparent, Colors.black.withOpacity(0.7)],
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          top: 6,
-                                          right: 6,
-                                          child: Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                            decoration: BoxDecoration(
-                                              color: AppColors.cyan,
-                                              borderRadius: BorderRadius.circular(4),
-                                            ),
-                                            child: Text(
-                                              mode.tag,
-                                              style: const TextStyle(
-                                                color: Colors.black,
-                                                fontWeight: FontWeight.w900,
-                                                fontSize: 9,
-                                              ),
                                             ),
                                           ),
                                         ),
@@ -6446,7 +6337,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.webp', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultEntryScreen(match: m)));
                               }, 
                               child: const Text('RESULT', style: TextStyle(fontSize: 11))
@@ -6454,7 +6345,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.webp', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
                                 _editMatchDialog(context, m);
                               }, 
                               child: const Text('EDIT', style: TextStyle(fontSize: 11))
