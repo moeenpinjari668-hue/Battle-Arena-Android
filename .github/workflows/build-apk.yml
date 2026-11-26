@@ -6,9 +6,12 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    name: Build Signed Android APK
+    name: Build Signed ARM32 + ARM64 Android APK
     runs-on: ubuntu-latest
 
     env:
@@ -30,6 +33,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.38.10'
+          channel: stable
           cache: true
 
       - name: Decode upload keystore
@@ -37,6 +41,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PATH: ${{ runner.temp }}/upload-keystore.jks
         run: |
+          test -n "$KEYSTORE_BASE64"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           test -s "$KEYSTORE_PATH"
           echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
@@ -44,13 +49,67 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Generate Android launcher icons from app_logo.webp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-pil
+          python3 <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageOps, ImageDraw
+
+          source = Path("assets/app_logo.webp")
+          if not source.is_file():
+              raise SystemExit("Missing assets/app_logo.webp")
+
+          original = Image.open(source).convert("RGBA")
+          densities = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192,
+          }
+
+          for folder, size in densities.items():
+              target_dir = Path("android/app/src/main/res") / folder
+              target_dir.mkdir(parents=True, exist_ok=True)
+              fitted = ImageOps.contain(
+                  original,
+                  (int(size * 0.88), int(size * 0.88)),
+                  method=Image.Resampling.LANCZOS,
+              )
+              icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+              icon.alpha_composite(fitted, ((size - fitted.width) // 2, (size - fitted.height) // 2))
+              icon.save(target_dir / "ic_launcher.png", optimize=True)
+
+              round_icon = icon.copy()
+              mask = Image.new("L", (size, size), 0)
+              ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+              round_icon.putalpha(mask)
+              round_icon.save(target_dir / "ic_launcher_round.png", optimize=True)
+
+          print("Launcher icons generated from assets/app_logo.webp")
+          PY
+
+      - name: Verify bundled image references
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("lib/main.dart").read_text()
+          missing = sorted({p for p in re.findall(r"assets/[A-Za-z0-9_./-]+", source) if not Path(p).is_file()})
+          if missing:
+              raise SystemExit("Missing asset files:\n" + "\n".join(missing))
+          print("All explicit asset paths in lib/main.dart exist.")
+          PY
+
+      - name: Build release APK for ARM32 and ARM64 phones
+        run: flutter build apk --release --target-platform android-arm,android-arm64
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Battle-Arena-Release-APK
+          name: Battle-Arena-Release-APK-ARM32-ARM64
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
