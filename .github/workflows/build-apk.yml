@@ -72,16 +72,30 @@ jobs:
                   image.save(target, "WEBP", quality=95, method=6)
               print(f"Converted: {source} -> {target}")
 
-          dart_file = Path("lib/main.dart")
-          if not dart_file.is_file():
-              raise SystemExit("ERROR: lib/main.dart not found")
+          dart_files = list(Path("lib").rglob("*.dart"))
+          if not dart_files:
+              raise SystemExit("ERROR: no Dart source files found under lib/")
 
-          dart = dart_file.read_text(encoding="utf-8")
-          png_refs = sorted(set(re.findall(r"assets/[A-Za-z0-9_./-]+\.png", dart)))
+          # Convert asset path literals in the temporary GitHub runner checkout.
+          # Example: assets/app_logo.png -> assets/app_logo.webp.
+          # This does not commit or modify files in the user's GitHub repository.
+          for dart_file in dart_files:
+              source_text = dart_file.read_text(encoding="utf-8")
+              updated_text = re.sub(
+                  r"(assets/[A-Za-z0-9_./-]+)\.png\b",
+                  r"\1.webp",
+                  source_text
+              )
+              if updated_text != source_text:
+                  dart_file.write_text(updated_text, encoding="utf-8")
+                  print(f"Updated PNG asset references to WebP in {dart_file}")
+
+          dart_text = "\n".join(p.read_text(encoding="utf-8") for p in dart_files)
+          png_refs = sorted(set(re.findall(r"assets/[A-Za-z0-9_./-]+\.png", dart_text)))
           if png_refs:
-              raise SystemExit("main.dart still references PNG assets; refusing to remove them:\n" + "\n".join(png_refs))
+              raise SystemExit("Unconverted PNG asset references remain:\n" + "\n".join(png_refs))
 
-          required = sorted(set(re.findall(r"assets/[A-Za-z0-9_./-]+\.webp", dart)))
+          required = sorted(set(re.findall(r"assets/[A-Za-z0-9_./-]+\.webp", dart_text)))
           missing = [path for path in required if not Path(path).is_file()]
           if missing:
               raise SystemExit("Missing required WebP assets:\n" + "\n".join(missing))
