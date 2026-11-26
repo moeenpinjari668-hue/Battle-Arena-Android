@@ -1,4 +1,3 @@
-
 name: Build Battle Arena APK
 
 on:
@@ -65,4 +64,3 @@ jobs:
           if [ -n "$KEYSTORE_PATH" ]; then
             rm -f "$KEYSTORE_PATH"
           fi
-          
