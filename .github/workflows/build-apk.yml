@@ -8,7 +8,7 @@ on:
 
 permissions:
   contents: read
-
+  
 jobs:
   build:
     name: Build Signed Battle Arena APK
