@@ -88,6 +88,183 @@ Future<void> openExternalUrl(BuildContext context, String urlString) async {
   }
 }
 
+/// Premium Battle Arena shimmer used while local banners and screens are preparing.
+class PremiumShimmer extends StatefulWidget {
+  final BorderRadius borderRadius;
+  const PremiumShimmer({super.key, this.borderRadius = BorderRadius.zero});
+
+  @override
+  State<PremiumShimmer> createState() => _PremiumShimmerState();
+}
+
+class _PremiumShimmerState extends State<PremiumShimmer>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1750),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: widget.borderRadius,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF0B1020),
+                  Color(0xFF151F35),
+                  Color(0xFF10182B),
+                ],
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: _controller,
+            builder: (context, child) {
+              final shift = -1.5 + (_controller.value * 3.0);
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment(shift, -0.15),
+                    end: Alignment(shift + 1.0, 0.15),
+                    colors: const [
+                      Colors.transparent,
+                      Color(0x0837E8F5),
+                      Color(0x5578F7FF),
+                      Color(0x22FFFFFF),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.34, 0.50, 0.62, 1.0],
+                  ),
+                ),
+              );
+            },
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 2,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    AppColors.cyan.withOpacity(0.0),
+                    AppColors.cyan.withOpacity(0.75),
+                    const Color(0xFF8B5CF6).withOpacity(0.55),
+                    AppColors.cyan.withOpacity(0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PremiumLoadingView extends StatelessWidget {
+  final bool compact;
+  final String message;
+  const PremiumLoadingView({
+    super.key,
+    this.compact = false,
+    this.message = 'PREPARING YOUR ARENA',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return const SizedBox(
+        width: 132,
+        height: 5,
+        child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))),
+      );
+    }
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 92,
+                height: 92,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: AppColors.cyan.withOpacity(0.75)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.cyan.withOpacity(0.18),
+                      blurRadius: 28,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(21),
+                  child: buildAppLogo(size: 88, radius: 21, showGlow: false),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Text(
+                'BATTLE ARENA',
+                style: GoogleFonts.orbitron(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary,
+                  letterSpacing: 3,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.rajdhani(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.cyan,
+                  letterSpacing: 2,
+                ),
+              ),
+              const SizedBox(height: 26),
+              const SizedBox(
+                width: 190,
+                height: 6,
+                child: PremiumShimmer(
+                  borderRadius: BorderRadius.all(Radius.circular(8)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Widget buildAppLogo({double size = 64, double radius = 16, bool showGlow = true}) {
   return Container(
     width: size,
@@ -102,7 +279,11 @@ Widget buildAppLogo({double size = 64, double radius = 16, bool showGlow = true}
       child: Image.asset(
         'assets/app_logo.png',
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Container(
+        loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(
           decoration: const BoxDecoration(gradient: LinearGradient(colors: [AppColors.cyan, Color(0xFF6366F1)])),
           child: Center(child: Icon(Icons.sports_esports, size: size * 0.55, color: Colors.black)),
         ),
@@ -470,7 +651,7 @@ void main() async {
             children: [
               buildAppLogo(size: 90, radius: 22),
               const SizedBox(height: 24),
-              const CircularProgressIndicator(color: AppColors.cyan),
+              const PremiumLoadingView(compact: true),
               const SizedBox(height: 14),
               const Text('BATTLE ARENA - LOADING...', style: TextStyle(color: AppColors.cyan, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
             ],
@@ -584,7 +765,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
             const SizedBox(height: 8),
             Text('ULTIMATE ESPORTS BATTLEGROUND', style: GoogleFonts.rajdhani(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.cyan, letterSpacing: 2)),
             const SizedBox(height: 36),
-            SizedBox(width: 140, child: ClipRRect(borderRadius: BorderRadius.circular(10), child: const LinearProgressIndicator(minHeight: 4, backgroundColor: AppColors.surfaceLight, valueColor: AlwaysStoppedAnimation<Color>(AppColors.cyan)))),
+            const SizedBox(width: 190, height: 6, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))),
           ],
         ),
       ),
@@ -633,7 +814,7 @@ class _AuthGateState extends State<AuthGate> {
                   children: [
                     buildAppLogo(size: 90, radius: 22),
                     const SizedBox(height: 24),
-                    const CircularProgressIndicator(color: AppColors.cyan),
+                    const PremiumLoadingView(compact: true),
                     const SizedBox(height: 14),
                     const Text('LOADING ARENA...', style: TextStyle(color: AppColors.cyan, fontWeight: FontWeight.bold, letterSpacing: 2, fontSize: 12)),
                   ],
@@ -649,7 +830,7 @@ class _AuthGateState extends State<AuthGate> {
                 if (mounted) appNavigatorKey.currentState?.pushAndRemoveUntil(MaterialPageRoute(builder: (_) => const MainShell()), (route) => false);
               });
             }
-            return const Scaffold(backgroundColor: AppColors.background, body: Center(child: CircularProgressIndicator(color: AppColors.cyan)));
+            return const Scaffold(backgroundColor: AppColors.background, body: Center(child: PremiumLoadingView(compact: true)));
           }
           return const LoginScreen();
         },
@@ -954,7 +1135,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                           ),
                           onPressed: _isLoading ? null : _sendRecovery,
                           child: _isLoading
-                              ? const CircularProgressIndicator(color: Colors.black)
+                              ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))))
                               : const Text(
                                   'SEND RESET LINK',
                                   style: TextStyle(
@@ -1295,7 +1476,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           onPressed: _isLoading ? null : _submit,
                           child: _isLoading
-                              ? const CircularProgressIndicator(color: Colors.black)
+                              ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))))
                               : Text(
                                   _isSignUp ? 'REGISTER NOW' : 'ENTER ARENA',
                                   style: const TextStyle(
@@ -1457,7 +1638,11 @@ class _MainShellState extends State<MainShell> {
                           'assets/home_screen_banner_03.png',
                           width: double.infinity,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Container(
+                          loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(
                             color: const Color(0xFF123B32),
                             child: const Center(child: Icon(Icons.forum_rounded, color: Color(0xFF25D366), size: 58)),
                           ),
@@ -2708,7 +2893,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                   child: Image.asset(
                                     banner['image']!,
                                     fit: BoxFit.contain,
-                                    errorBuilder: (_, __, ___) => Container(
+                                    loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(
                                       decoration: const BoxDecoration(
                                         gradient: LinearGradient(
                                           colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
@@ -2818,7 +3007,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                                           mode.coverBanner,
                                           fit: BoxFit.contain,
                                           alignment: Alignment.center,
-                                          errorBuilder: (_, __, ___) => Container(
+                                          loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(
                                             color: AppColors.surfaceLight,
                                             child: const Center(
                                               child: Icon(Icons.gamepad, color: AppColors.cyan, size: 28),
@@ -3166,7 +3359,11 @@ class TournamentMatchCard extends StatelessWidget {
                           Image.asset(
                             match.banner,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(
+                            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(
                               decoration: const BoxDecoration(
                                 gradient: LinearGradient(
                                   colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
@@ -3390,20 +3587,28 @@ class TournamentMatchCard extends StatelessWidget {
                               Expanded(
                                 child: ElevatedButton(
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: (slotsLeft <= 0 || isStarted) ? Colors.grey : AppColors.cyan,
-                                    foregroundColor: Colors.black,
+                                    backgroundColor: isJoined
+                                        ? AppColors.green.withOpacity(0.18)
+                                        : ((slotsLeft <= 0 || isStarted) ? Colors.grey : AppColors.cyan),
+                                    foregroundColor: isJoined ? AppColors.green : Colors.black,
+                                    disabledBackgroundColor: isJoined
+                                        ? AppColors.green.withOpacity(0.18)
+                                        : Colors.grey,
+                                    disabledForegroundColor: isJoined ? AppColors.green : Colors.black,
                                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                   ),
-                                  onPressed: (slotsLeft <= 0 || isStarted)
+                                  onPressed: (isJoined || slotsLeft <= 0 || isStarted)
                                       ? null
                                       : () => Navigator.push(
                                             context,
                                             MaterialPageRoute(builder: (_) => SelectPositionScreen(match: match)),
                                           ),
                                   child: Text(
-                                    slotsLeft <= 0 
-                                        ? 'JOINING FULL' 
-                                        : (isStarted ? 'ENTRY CLOSED' : 'JOIN MATCH'),
+                                    isJoined
+                                        ? 'ALREADY JOINED'
+                                        : (slotsLeft <= 0
+                                            ? 'JOINING FULL'
+                                            : (isStarted ? 'ENTRY CLOSED' : 'JOIN MATCH')),
                                     style: const TextStyle(fontWeight: FontWeight.w900),
                                   ),
                                 ),
@@ -3479,7 +3684,11 @@ class MatchDetailScreen extends StatelessWidget {
                 AspectRatio(
                   aspectRatio: 16 / 9,
                   child: Stack(fit: StackFit.expand, children: [
-                    Image.asset(currentMatch.banner, fit: BoxFit.cover, errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight)),
+                    Image.asset(currentMatch.banner, fit: BoxFit.cover, loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight)),
                     Container(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black.withOpacity(0.8)]))),
                     Positioned(bottom: 12, left: 16, child: Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: AppColors.red, borderRadius: BorderRadius.circular(6)), child: Text('STARTS: ${currentMatch.matchTime}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 11)))),
                   ]),
@@ -3641,7 +3850,7 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
                     .snapshots(),
                 builder: (context, snap) {
                   if (!snap.hasData) {
-                    return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+                    return const Center(child: PremiumLoadingView(compact: true));
                   }
                   if (snap.data!.docs.isEmpty) {
                     return const Center(
@@ -4023,6 +4232,12 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             final userDoc = await transaction.get(userRef);
                             final matchDoc = await transaction.get(matchRef);
                             final selectedSlotDoc = await transaction.get(slotEntryRef);
+                            // One immutable deterministic claim per authenticated UID + match.
+                            // This blocks a second slot claim even if joinedMatches is stale/missing.
+                            final userMatchEntryRef = entriesCollection.doc(
+                              '${widget.match.id}__user_${user.uid}',
+                            );
+                            final userMatchEntryDoc = await transaction.get(userMatchEntryRef);
 
                             if (!userDoc.exists) {
                               throw Exception('Your player profile is not ready. Please sign in again.');
@@ -4047,8 +4262,10 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
                             final userData = userDoc.data() as Map<String, dynamic>;
                             final joinedMatches = List<String>.from(userData['joinedMatches'] ?? const <String>[]);
-                            if (legacyUsedUsers.contains(user.uid) || joinedMatches.contains(widget.match.id)) {
-                              throw Exception('You have already joined this match. One player can enter only once.');
+                            if (userMatchEntryDoc.exists ||
+                                legacyUsedUsers.contains(user.uid) ||
+                                joinedMatches.contains(widget.match.id)) {
+                              throw Exception('STRICT ENTRY LOCK: This account has already entered this match. A second entry is not allowed.');
                             }
                             if (selectedSlotDoc.exists || legacyUsedSlots.contains(slotNumber)) {
                               throw Exception('This slot has already been booked by another player. Please select an empty slot.');
@@ -4098,7 +4315,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                               'totalMatches': ((userData['totalMatches'] ?? 0) as num).toInt() + 1,
                               'joinedMatches': joinedMatches,
                             });
-                            transaction.set(slotEntryRef, {
+                            final entryData = <String, dynamic>{
                               'matchId': widget.match.id,
                               'userId': user.uid,
                               'userEmail': user.email,
@@ -4111,7 +4328,11 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                               'kills': 0,
                               'rank': 0,
                               'prizeWon': 0,
-                            });
+                            };
+                            transaction.set(slotEntryRef, entryData);
+                            // Written atomically with the slot and wallet deduction.
+                            // Concurrent joins from the same account contend on this exact doc.
+                            transaction.set(userMatchEntryRef, entryData);
                             transaction.set(passbookRef, {
                               'userId': user.uid,
                               'type': 'MATCH_ENTRY',
@@ -4261,7 +4482,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
           }
           if (!entriesSnapshot.hasData) {
-            return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+            return const Center(child: PremiumLoadingView(compact: true));
           }
           final slotsMap = <int, String>{};
           if (entriesSnapshot.hasData) {
@@ -5215,7 +5436,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                               ),
                               onPressed: _isSubmitting ? null : _submitDeposit,
                               child: _isSubmitting
-                                  ? const CircularProgressIndicator(color: Colors.black)
+                                  ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))))
                                   : const Text(
                                       'SUBMIT PAYMENT FOR VERIFICATION',
                                       style: TextStyle(fontWeight: FontWeight.w900),
@@ -5287,7 +5508,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                               ),
                               onPressed: _isSubmitting ? null : () => _submitWithdrawal(winning),
                               child: _isSubmitting
-                                  ? const CircularProgressIndicator(color: Colors.black)
+                                  ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8))))
                                   : const Text(
                                       'SUBMIT WITHDRAWAL REQUEST',
                                       style: TextStyle(fontWeight: FontWeight.w900),
@@ -5342,7 +5563,7 @@ class PassbookScreen extends StatelessWidget {
             .snapshots(),
         builder: (context, snapshot) {
           if (!snapshot.hasData) {
-            return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+            return const Center(child: PremiumLoadingView(compact: true));
           }
           
           final docs = snapshot.data!.docs.toList()
@@ -5637,7 +5858,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   StreamBuilder<QuerySnapshot>(
                     stream: FirebaseFirestore.instance.collection('matches').snapshots(),
                     builder: (context, snapshot) {
-                      if (!snapshot.hasData) return const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(color: AppColors.cyan));
+                      if (!snapshot.hasData) return const Padding(padding: EdgeInsets.all(12), child: PremiumLoadingView(compact: true));
                       final matches = snapshot.data!.docs.where((doc) {
                         final data = doc.data() as Map<String, dynamic>;
                         return data['isDeleted'] != true && data['status'] != 'CANCELLED';
@@ -6241,7 +6462,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance.collection('matches').snapshots(),
             builder: (context, snapshot) {
-              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+              if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
               
               // Keep deleted matches hidden, then group by status and sort each
               // group by the actual match time. Results/cancellations stay below live/upcoming.
@@ -6560,7 +6781,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance.collection('support_tickets').orderBy('createdAt', descending: true).snapshots(),
             builder: (context, snapshot) {
-              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
               if (snapshot.data!.docs.isEmpty) return const Center(child: Text('No support tickets found.'));
               return ListView.builder(
                 padding: const EdgeInsets.all(16),
@@ -6646,7 +6867,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 child: StreamBuilder<QuerySnapshot>(
                   stream: FirebaseFirestore.instance.collection('users').snapshots(),
                   builder: (context, snapshot) {
-                    if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+                    if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                     final users = snapshot.data!.docs.where((doc) { final d = doc.data() as Map<String, dynamic>; if (d['role'] == 'admin') return false; final name = (d['name'] ?? '').toString().toLowerCase(); final email = (d['email'] ?? '').toString().toLowerCase(); final phone = (d['phone'] ?? '').toString().toLowerCase(); return name.contains(_searchQuery) || email.contains(_searchQuery) || phone.contains(_searchQuery); }).toList();
                     if (users.isEmpty) return const Center(child: Text('No users found.', style: TextStyle(color: AppColors.textSecondary)));
 
@@ -6909,7 +7130,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, snapshot) {
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+          if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
           final entries = _deduplicateMatchEntryDocs(snapshot.data!.docs);
           if (entries.isEmpty) return const Center(child: Text('No players joined this match.'));
 
@@ -6969,7 +7190,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const CircularProgressIndicator(color: Colors.black) : const Text('FINALIZE & DISTRIBUTE COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
+                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('FINALIZE & DISTRIBUTE COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
               ),
             ],
           );
@@ -7004,7 +7225,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance.collection('users').where('isAdmin', isEqualTo: false).snapshots(),
               builder: (context, snapshot) {
-                if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+                if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
                 List<LeaderboardEntry> realList = [];
                 for (var doc in snapshot.data!.docs) {
@@ -7511,7 +7732,11 @@ class MatchResultDetailScreen extends StatelessWidget {
                   child: Image.asset(
                     match.banner,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
+                    loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
                   ),
                 ),
               ),
@@ -7578,7 +7803,7 @@ class MatchResultDetailScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: match.id).snapshots(),
         builder: (context, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+          if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
           
           final allEntries = _deduplicateMatchEntryDocs(snap.data!.docs).map((d) => d.data()).toList();
           if (allEntries.isEmpty) return const Center(child: Text('Result data not found.', style: TextStyle(color: AppColors.textSecondary)));
@@ -7611,7 +7836,11 @@ class MatchResultDetailScreen extends StatelessWidget {
                           child: Image.asset(
                             match.banner,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
+                            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const PremiumShimmer();
+            },
+            errorBuilder: (_, __, ___) => Container(color: AppColors.surfaceLight),
                           ),
                         ),
                       ),
@@ -7840,7 +8069,7 @@ class _TransactionStatementScreenState extends State<TransactionStatementScreen>
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance.collection(collection).where('userId', isEqualTo: user?.uid).snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
         final docs = snapshot.data!.docs.toList();
         docs.sort((a, b) { Timestamp t1 = (a.data() as Map)['timestamp'] ?? (a.data() as Map)['createdAt'] ?? Timestamp.now(); Timestamp t2 = (b.data() as Map)['timestamp'] ?? (b.data() as Map)['createdAt'] ?? Timestamp.now(); return t2.compareTo(t1); });
         if (docs.isEmpty) return const Center(child: Text('No transactions found.', style: TextStyle(color: AppColors.textSecondary)));
@@ -7920,7 +8149,7 @@ class _IssueReportScreenState extends State<IssueReportScreen> {
             const SizedBox(height: 12),
             TextField(controller: _descCtrl, maxLines: 4, decoration: InputDecoration(labelText: 'Describe your problem', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)))),
             const SizedBox(height: 16),
-            ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: _isSubmitting ? null : _submitTicket, child: _isSubmitting ? const CircularProgressIndicator(color: Colors.black) : const Text('SUBMIT TICKET', style: TextStyle(fontWeight: FontWeight.w900))),
+            ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 14)), onPressed: _isSubmitting ? null : _submitTicket, child: _isSubmitting ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('SUBMIT TICKET', style: TextStyle(fontWeight: FontWeight.w900))),
             const SizedBox(height: 30),
             const Text('My Submitted Tickets', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.gold)),
             const SizedBox(height: 12),
@@ -8024,7 +8253,7 @@ class NotificationsScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance.collection('notifications').snapshots(),
         builder: (ctx, snap) {
-          if (!snap.hasData) return const Center(child: CircularProgressIndicator(color: AppColors.cyan));
+          if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
           final docs = snap.data!.docs.where((d) { final target = (d.data() as Map)['userId'] ?? 'ALL'; return target == 'ALL' || target == user?.uid; }).toList();
           docs.sort((a, b) { Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now(); Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now(); return t2.compareTo(t1); });
           final latestNotifications = docs.take(10).toList();
