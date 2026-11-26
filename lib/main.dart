@@ -353,41 +353,25 @@ class LeaderboardEntry {
 }
 
 final List<GameModeItem> kGameModes = [
-  const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.png', subtitle: '48 Players • Bermuda', tag: 'SURVIVAL'),
-  const GameModeItem(title: 'Solo Survival BR Purgatory', banner: 'assets/banner_02.png', subtitle: '48 Players • Purgatory', tag: 'HOT'),
-  const GameModeItem(title: 'CS 2v2 One Tap', banner: 'assets/banner_03.png', subtitle: '4 Players • Best of 7', tag: 'FAST'),
-  const GameModeItem(title: '1v1 Clash Squad', banner: 'assets/banner_04.png', subtitle: '2 Players • 1v1 Duel', tag: 'SOLO'),
-  const GameModeItem(title: 'Duo Bermuda Full Map', banner: 'assets/banner_05.png', subtitle: '48 Players • 24 Teams', tag: 'DUO'),
-  const GameModeItem(title: '4v4 Clash Squad', banner: 'assets/banner_06.png', subtitle: '8 Players • 4v4 Ranked', tag: 'TRENDING'),
-  const GameModeItem(title: '1v1 Lone Wolf Headshot', banner: 'assets/banner_07.png', subtitle: '2 Players • Headshot Only', tag: 'PRO'),
-  const GameModeItem(title: 'Free Giveaway', banner: 'assets/banner_08.png', subtitle: '48 Players • Free Entry', tag: 'FREE'),
-  const GameModeItem(title: 'Solo High Entry Match', banner: 'assets/banner_09.png', subtitle: '48 Players • Mega Pool', tag: 'BIG PRIZE'),
-  const GameModeItem(title: 'Only UMP Challenge Mode', banner: 'assets/banner_10.png', subtitle: '8 Players • UMP Only', tag: 'SPECIAL'),
-  const GameModeItem(title: 'Lose to Win', banner: 'assets/banner_11.png', subtitle: '48 Players • Reverse Bounty', tag: 'UNIQUE'),
-  const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_12.png', subtitle: '2 Players • Desert Eagle', tag: 'HARDCORE'),
-  const GameModeItem(title: '2v2 Lone Wolf Tournament', banner: 'assets/banner_13.png', subtitle: '4 Players • Duo Lone Wolf', tag: 'INTENSE'),
-  const GameModeItem(title: '1v1 Lone Wolf Tournament', banner: 'assets/banner_14.png', subtitle: '2 Players • Wolf Arena', tag: 'CUP'),
-  const GameModeItem(title: '2v2 Clash Squad Tournament', banner: 'assets/banner_15.png', subtitle: '4 Players • CS Finals', tag: 'MAJOR'),
-  const GameModeItem(title: 'Bermuda Squad 4v4', banner: 'assets/banner_16.png', subtitle: '12 Squads × 4 = 48 Players', tag: 'SQUAD'),
+  const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.png', subtitle: '48 Players • Bermuda Full Map', tag: 'SURVIVAL'),
+  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banner_02.png', subtitle: '48 Players • Bermuda Full Map', tag: 'DUO'),
+  const GameModeItem(title: 'Lone Wolf 10₹ Tournament', banner: 'assets/banner_03.png', subtitle: '2 Players • Lone Wolf', tag: '10₹ ENTRY'),
+  const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.png', subtitle: '2 Players • One Tap', tag: 'ONETAP'),
+  const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.png', subtitle: '2 Players • Clash Squad', tag: '1V1'),
+  const GameModeItem(title: 'LW Headshot Tournament', banner: 'assets/banner_06.png', subtitle: '2 Players • Headshot Only', tag: 'HEADSHOT'),
+  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', subtitle: '4 Players • Clash Squad', tag: '2V2'),
+  const GameModeItem(title: 'Free Match', banner: 'assets/banner_08.png', subtitle: '48 Players • Free Entry', tag: 'FREE'),
 ];
 
 final List<TournamentMatch> kMatches = [
-  TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda #101', mode: 'SOLO SURVIVAL', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 08:00 PM', status: 'UPCOMING', roomId: '8839210', roomPassword: '777'),
-  TournamentMatch(id: 'BA-102', title: 'Solo Survival BR Purgatory #102', mode: 'SOLO SURVIVAL', map: 'Purgatory Full Map', version: 'FF MAX', banner: 'assets/banner_02.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 08:30 PM', status: 'UPCOMING', roomId: '5592183', roomPassword: '444'),
-  TournamentMatch(id: 'BA-103', title: 'CS 2v2 One Tap #103', mode: 'CS 2V2', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_03.png', prizePool: 200, perKill: 15, entryFee: 30, totalSlots: 4, filledSlots: 0, matchTime: 'Today, 08:45 PM', status: 'UPCOMING', roomId: '4410291', roomPassword: '123'),
-  TournamentMatch(id: 'BA-104', title: '1v1 Clash Squad #104', mode: '1V1 CLASH SQUAD', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_04.png', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'Today, 09:00 PM', status: 'UPCOMING', roomId: '3319028', roomPassword: '999'),
-  TournamentMatch(id: 'BA-105', title: 'Duo Bermuda Full Map #105', mode: 'DUO BERMUDA', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_05.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 09:15 PM', status: 'UPCOMING', roomId: '7729104', roomPassword: '555'),
-  TournamentMatch(id: 'BA-106', title: '4v4 Clash Squad #106', mode: '4V4 CLASH SQUAD', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_06.png', prizePool: 500, perKill: 20, entryFee: 35, totalSlots: 8, filledSlots: 0, matchTime: 'Today, 09:30 PM', status: 'UPCOMING', roomId: '6610294', roomPassword: '321'),
-  TournamentMatch(id: 'BA-107', title: '1v1 Lone Wolf Headshot #107', mode: '1V1 LONE WOLF', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_07.png', prizePool: 150, perKill: 30, entryFee: 50, totalSlots: 2, filledSlots: 0, matchTime: 'Today, 09:45 PM', status: 'UPCOMING', roomId: '9918237', roomPassword: '888'),
-  TournamentMatch(id: 'BA-108', title: 'Free Giveaway #108', mode: 'FREE GIVEAWAY', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_08.png', prizePool: 200, perKill: 5, entryFee: 0, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 10:00 PM', status: 'UPCOMING', roomId: '1102938', roomPassword: '111'),
-  TournamentMatch(id: 'BA-109', title: 'Solo High Entry Match #109', mode: 'SOLO HIGH ENTRY', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_09.png', prizePool: 2500, perKill: 60, entryFee: 100, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 10:15 PM', status: 'UPCOMING', roomId: '2201928', roomPassword: '222'),
-  TournamentMatch(id: 'BA-110', title: 'Only UMP Challenge Mode #110', mode: 'CS 4V4 UMP', map: 'CS Kalahari', version: 'FF MAX', banner: 'assets/banner_10.png', prizePool: 600, perKill: 20, entryFee: 45, totalSlots: 8, filledSlots: 0, matchTime: 'Today, 10:30 PM', status: 'UPCOMING', roomId: '3301928', roomPassword: '333'),
-  TournamentMatch(id: 'BA-111', title: 'Lose to Win #111', mode: 'LOSE TO WIN', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_11.png', prizePool: 1200, perKill: 30, entryFee: 35, totalSlots: 48, filledSlots: 0, matchTime: 'Today, 10:45 PM', status: 'UPCOMING', roomId: '4401928', roomPassword: '444'),
-  TournamentMatch(id: 'BA-112', title: 'CS 1v1 OneTap Tournament #112', mode: 'CS 1V1 ONE TAP', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_12.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'Today, 11:00 PM', status: 'UPCOMING', roomId: '5501928', roomPassword: '555'),
-  TournamentMatch(id: 'BA-113', title: '2v2 Lone Wolf Tournament #113', mode: '2V2 LONE WOLF', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_13.png', prizePool: 250, perKill: 20, entryFee: 35, totalSlots: 4, filledSlots: 0, matchTime: 'Today, 11:15 PM', status: 'UPCOMING', roomId: '6601928', roomPassword: '666'),
-  TournamentMatch(id: 'BA-114', title: '1v1 Lone Wolf Tournament #114', mode: '1V1 LONE WOLF', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_14.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'Today, 11:30 PM', status: 'UPCOMING', roomId: '7701928', roomPassword: '777'),
-  TournamentMatch(id: 'BA-115', title: '2v2 Clash Squad Tournament #115', mode: '2V2 CLASH SQUAD', map: 'CS Kalahari', version: 'FF MAX', banner: 'assets/banner_15.png', prizePool: 300, perKill: 25, entryFee: 40, totalSlots: 4, filledSlots: 0, matchTime: 'Today, 11:45 PM', status: 'UPCOMING', roomId: '8801928', roomPassword: '888'),
-  TournamentMatch(id: 'BA-116', title: 'Bermuda Squad 4v4 #116', mode: 'BERMUDA SQUAD 4V4', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_16.png', prizePool: 2000, perKill: 40, entryFee: 50, totalSlots: 48, filledSlots: 0, matchTime: 'Tonight, 12:00 AM', status: 'UPCOMING', roomId: '9901928', roomPassword: '999'),
+  TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda', mode: 'Solo Survival Bermuda', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-103', title: 'Lone Wolf 10₹ Tournament', mode: 'Lone Wolf 10₹ Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_03.png', prizePool: 20, perKill: 0, entryFee: 10, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-104', title: 'CS 1v1 OneTap Tournament', mode: 'CS 1v1 OneTap Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_04.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-105', title: 'Clash Squad 1v1 Tournament', mode: 'Clash Squad 1v1 Tournament', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_05.png', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-106', title: 'LW Headshot Tournament', mode: 'LW Headshot Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_06.png', prizePool: 150, perKill: 30, entryFee: 50, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-107', title: 'Clash Squad 2v2 Tournament', mode: 'Clash Squad 2v2 Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_07.png', prizePool: 300, perKill: 25, entryFee: 40, totalSlots: 4, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-108', title: 'Free Match', mode: 'Free Match', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_08.png', prizePool: 200, perKill: 5, entryFee: 0, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
 ];
 
 List<QueryDocumentSnapshot<Map<String, dynamic>>> _deduplicateMatchEntryDocs(
@@ -1062,14 +1046,14 @@ class _LoginScreenState extends State<LoginScreen> {
         if (user != null) {
           final isAdmin = email.toLowerCase() == AppConfig.adminEmail.toLowerCase();
           final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
-          final cleanName = rawName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-          final generatedReferral = cleanName.isEmpty
-              ? 'ARENA${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}'
-              : (cleanName.length > 10 ? cleanName.substring(0, 10) : cleanName);
+          // Referral code is the registering player's own username in uppercase.
+          // The username is kept intact; do not generate random Warrior/ARENA codes.
+          final generatedReferral = rawName.trim().toUpperCase();
 
           await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
             'uid': user.uid,
             'name': rawName,
+            'username': rawName.trim().toUpperCase(),
             'email': email,
             'phone': phone,
             'myReferralCode': generatedReferral,
@@ -1419,7 +1403,7 @@ class _MainShellState extends State<MainShell> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Image.asset(
-                        'assets/home_screen_banner_06.png',
+                        'assets/home_screen_banner_03.png',
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                           height: 150,
@@ -1504,12 +1488,12 @@ class _MainShellState extends State<MainShell> {
     if (!doc.exists) {
       final isAdmin = user.email?.toLowerCase() == AppConfig.adminEmail.toLowerCase();
       final rawName = user.email?.split('@').first ?? 'Warrior';
-      final cleanName = rawName.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
-      final fbReferral = cleanName.isEmpty ? 'ARENA2026' : (cleanName.length > 10 ? cleanName.substring(0, 10) : cleanName);
+      final fbReferral = rawName.trim().toUpperCase();
 
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         'uid': user.uid,
         'name': rawName,
+        'username': rawName.trim().toUpperCase(),
         'email': user.email,
         'phone': 'Not Provided',
         'myReferralCode': fbReferral,
@@ -2394,14 +2378,11 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   bool _showOnlyFree = false;
 
   final List<Map<String, String?>> _homeBanners = const [
-    {'image': 'assets/home_screen_banner_01.png', 'link': null},
-    {'image': 'assets/home_screen_banner_02.png', 'link': null},
-    {'image': 'assets/home_screen_banner_03.png', 'link': null},
-    {'image': 'assets/home_screen_banner_04.png', 'link': 'https://youtube.com/@battlearena_official?si=w17ezZUog3ZBEiMc'},
-    {'image': 'assets/home_screen_banner_05.png', 'link': 'https://discord.gg/yBaY6ktH'},
-    {'image': 'assets/home_screen_banner_06.png', 'link': AppConfig.whatsappChannelUrl},
-    {'image': 'assets/home_screen_banner_07.png', 'link': 'https://www.instagram.com/official_battlearena/'},
-    {'image': 'assets/home_screen_banner_08.png', 'link': 'https://t.me/the_battlearena_official'},
+    {'image': 'assets/home_screen_banner_01.png', 'link': 'https://youtube.com/@battlearena_official?si=w17ezZUog3ZBEiMc'},
+    {'image': 'assets/home_screen_banner_02.png', 'link': 'https://discord.gg/yBaY6ktH'},
+    {'image': 'assets/home_screen_banner_03.png', 'link': AppConfig.whatsappChannelUrl},
+    {'image': 'assets/home_screen_banner_04.png', 'link': 'https://www.instagram.com/official_battlearena/'},
+    {'image': 'assets/home_screen_banner_05.png', 'link': 'https://t.me/the_battlearena_official'},
   ];
 
   @override
@@ -4145,15 +4126,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final isBermudaSquad = widget.match.banner.contains('banner_16') ||
-        widget.match.title.toLowerCase().contains('bermuda squad') ||
-        widget.match.mode == 'BERMUDA SQUAD 4V4';
-    final isDuo = widget.match.banner.contains('banner_05') ||
-        widget.match.title.toLowerCase().contains('duo') ||
-        widget.match.mode.contains('DUO');
-    final is4v4CS = widget.match.totalSlots == 8;
-    final is2v2 = widget.match.totalSlots == 4;
-    final is1v1 = widget.match.totalSlots == 2;
+    // Every tournament is displayed as individual numbered slots.
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -4277,199 +4250,14 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (isBermudaSquad)
-              ...List.generate(12, (squadIdx) {
-                final squadNum = squadIdx + 1;
-                final startSlot = squadIdx * 4 + 1;
-                int squadBookedCount = 0;
-                for (int p = 0; p < 4; p++) {
-                  if (slotsMap.containsKey(startSlot + p)) squadBookedCount++;
-                }
-                final bool isSquadFull = squadBookedCount == 4;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isSquadFull
-                          ? AppColors.gold.withOpacity(0.5)
-                          : AppColors.cardBorder,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: AppColors.cyan.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(color: AppColors.cyan),
-                                ),
-                                child: Text(
-                                  'TEAM $squadNum',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 12,
-                                    color: AppColors.cyan,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text(
-                                'SQUAD',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12,
-                                  color: AppColors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: isSquadFull
-                                  ? AppColors.gold.withOpacity(0.2)
-                                  : AppColors.surfaceLight,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              isSquadFull ? 'FULL (4/4)' : '$squadBookedCount/4 FILLED',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w900,
-                                fontSize: 11,
-                                color: isSquadFull
-                                    ? AppColors.gold
-                                    : AppColors.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Divider(color: AppColors.cardBorder, height: 18),
-                      Column(
-                        children: List.generate(4, (pIdx) {
-                          final slotNum = startSlot + pIdx;
-                          final playerNum = pIdx + 1;
-                          final isBooked = slotsMap.containsKey(slotNum);
-                          final ign = slotsMap[slotNum];
-                          return _buildSlotRow(
-                            slotNum,
-                            'Team $squadNum • Player $playerNum',
-                            isBooked,
-                            ign,
-                          );
-                        }),
-                      ),
-                    ],
-                  ),
-                );
-              })
-            else if (isDuo)
-              ...List.generate(24, (teamIdx) {
-                final teamNum = teamIdx + 1;
-                final startSlot = teamIdx * 2 + 1;
-                int teamBookedCount = 0;
-                for (int p = 0; p < 2; p++) {
-                  if (slotsMap.containsKey(startSlot + p)) teamBookedCount++;
-                }
-                final bool isTeamFull = teamBookedCount == 2;
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isTeamFull
-                          ? AppColors.gold.withOpacity(0.5)
-                          : AppColors.cardBorder,
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'TEAM $teamNum (DUO)',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 13,
-                              color: AppColors.cyan,
-                            ),
-                          ),
-                          Text(
-                            isTeamFull
-                                ? 'TEAM FULL'
-                                : '$teamBookedCount/2 FILLED',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: isTeamFull
-                                  ? AppColors.gold
-                                  : AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      _buildSlotRow(
-                        startSlot,
-                        'Team $teamNum • Player 1',
-                        slotsMap.containsKey(startSlot),
-                        slotsMap[startSlot],
-                      ),
-                      _buildSlotRow(
-                        startSlot + 1,
-                        'Team $teamNum • Player 2',
-                        slotsMap.containsKey(startSlot + 1),
-                        slotsMap[startSlot + 1],
-                      ),
-                    ],
-                  ),
-                );
-              })
-            else if (is4v4CS) ...[
-              _buildTeamBlock('TEAM ALPHA (4 PLAYERS)', 1, 4, slotsMap),
-              const SizedBox(height: 14),
-              _buildTeamBlock('TEAM BRAVO (4 PLAYERS)', 5, 8, slotsMap),
-            ] else if (is2v2) ...[
-              _buildTeamBlock('TEAM ALPHA (2 PLAYERS)', 1, 2, slotsMap),
-              const SizedBox(height: 14),
-              _buildTeamBlock('TEAM BRAVO (2 PLAYERS)', 3, 4, slotsMap),
-            ] else if (is1v1) ...[
-              _buildSlotRow(
-                1,
-                'PLAYER 1',
-                slotsMap.containsKey(1),
-                slotsMap[1],
-              ),
-              const SizedBox(height: 10),
-              _buildSlotRow(
-                2,
-                'PLAYER 2',
-                slotsMap.containsKey(2),
-                slotsMap[2],
-              ),
-            ] else
-              Column(
-                children: List.generate(48, (i) {
-                  final slotNum = i + 1;
-                  final isBooked = slotsMap.containsKey(slotNum);
-                  final ign = slotsMap[slotNum];
-                  return _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign);
-                }),
-              ),
+            Column(
+              children: List.generate(widget.match.totalSlots, (i) {
+                final slotNum = i + 1;
+                final isBooked = slotsMap.containsKey(slotNum);
+                final ign = slotsMap[slotNum];
+                return _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign);
+              }),
+            ),
             const SizedBox(height: 24),
           ],
         ),
@@ -4479,41 +4267,6 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
     );
   }
 
-  Widget _buildTeamBlock(String teamTitle, int startSlot, int endSlot, Map<int, String> slotsMap) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            teamTitle,
-            style: const TextStyle(
-              fontWeight: FontWeight.w900,
-              fontSize: 13,
-              color: AppColors.cyan,
-            ),
-          ),
-          const Divider(color: AppColors.cardBorder, height: 18),
-          ...List.generate(endSlot - startSlot + 1, (idx) {
-            final slotNum = startSlot + idx;
-            final isBooked = slotsMap.containsKey(slotNum);
-            final ign = slotsMap[slotNum];
-            return _buildSlotRow(
-              slotNum,
-              'Player ${idx + 1} (Slot #$slotNum)',
-              isBooked,
-              ign,
-            );
-          }),
-        ],
-      ),
-    );
-  }
 
   Widget _buildSlotRow(int slotNum, String label, bool isBooked, String? ign) {
     return Container(
@@ -7314,7 +7067,7 @@ class EarnScreen extends StatelessWidget {
                   child: Column(children: [
                     const Icon(Icons.emoji_events, size: 64, color: AppColors.gold), 
                     const SizedBox(height: 12), 
-                    Text('INVITE YOUR SQUAD', textAlign: TextAlign.center, style: GoogleFonts.orbitron(fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.gold)), 
+                    Text('INVITE YOUR FRIENDS', textAlign: TextAlign.center, style: GoogleFonts.orbitron(fontSize: 17, fontWeight: FontWeight.w900, color: AppColors.gold)), 
                     const SizedBox(height: 8), 
                     const Text('Share your unique referral code with your friends. Play together and dominate the arena!', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4)),
                     const SizedBox(height: 20),
@@ -7330,9 +7083,9 @@ class EarnScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 Align(alignment: Alignment.centerLeft, child: Text('HOW TO INVITE', style: GoogleFonts.orbitron(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary))),
                 const SizedBox(height: 12),
-                _buildStepCard('1', 'Share Your Code', 'Invite your squad friends by sharing your unique code $referralCode.'),
+                _buildStepCard('1', 'Share Your Code', 'Invite friends by sharing your unique code $referralCode.'),
                 _buildStepCard('2', 'Friend Registers', 'Your friend installs Battle Arena and enters your referral code during sign up.'),
-                _buildStepCard('3', 'Play Together', 'Team up with your squad and dominate the tournaments together!'),
+                _buildStepCard('3', 'Play Together', 'Play tournaments together and dominate the arena!'),
                 const SizedBox(height: 30),
               ],
             ),
@@ -7482,7 +7235,7 @@ class ProfileScreen extends StatelessWidget {
       body: StreamBuilder<DocumentSnapshot>(
         stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
         builder: (context, snapshot) {
-          String name = 'Warrior', phone = 'Not provided', referralCode = 'ARENA2026';
+          String name = 'Warrior', phone = 'Not provided', referralCode = '';
           int totalMatches = 0, totalWins = 0;
           double system = 0, deposit = 0, winning = 0;
 
@@ -7490,7 +7243,7 @@ class ProfileScreen extends StatelessWidget {
             final data = snapshot.data!.data() as Map<String, dynamic>;
             name = data['name'] ?? user?.email?.split('@').first ?? 'Warrior';
             phone = data['phone'] ?? 'Not provided';
-            referralCode = data['myReferralCode'] ?? 'ARENA2026';
+            referralCode = (data['myReferralCode'] ?? data['username'] ?? name).toString().toUpperCase();
             totalMatches = ((data['totalMatches'] ?? 0) as num).toInt();
             totalWins = ((data['totalWins'] ?? 0) as num).toInt();
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
@@ -8176,7 +7929,7 @@ class StatisticsScreen extends StatelessWidget {
                 _buildStatCard('Total Eliminations (Kills)', kills.toString(), Icons.whatshot, AppColors.red),
                 _buildStatCard('Average Kills / Match', avgKills, Icons.gps_fixed, AppColors.green),
                 _buildStatCard('Win Rate Ratio', '$winRate%', Icons.pie_chart, AppColors.cyan),
-                _buildStatCard('Favorite Mode', 'Clash Squad 4v4', Icons.shield, AppColors.gold),
+                _buildStatCard('Favorite Mode', 'Clash Squad 2v2', Icons.shield, AppColors.gold),
               ],
             ),
           );
