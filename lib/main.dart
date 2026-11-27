@@ -2782,7 +2782,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             actions: [
               IconButton(
                 icon: const Icon(Icons.download_rounded, color: AppColors.cyan),
-                onPressed: () => openExternalUrl(context, AppConfig.downloadUrl),
+                onPressed: () => openExternalUrl(context, 'https://github.com/moeenpinjari668-hue/battle-arena-app/releases/tag/v.1.0.2'),
                 tooltip: 'Download Battle Arena',
               ),
               if (user != null)
