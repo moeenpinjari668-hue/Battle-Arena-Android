@@ -719,8 +719,37 @@ class BattleArenaApp extends StatelessWidget {
       navigatorKey: appNavigatorKey,
       theme: ThemeData(
         brightness: Brightness.dark,
+        useMaterial3: true,
         scaffoldBackgroundColor: AppColors.background,
         primaryColor: AppColors.cyan,
+        colorScheme: const ColorScheme.dark(
+          primary: AppColors.cyan,
+          secondary: Color(0xFF8B7CFF),
+          surface: AppColors.surface,
+          error: AppColors.red,
+        ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: AppColors.surface,
+          foregroundColor: AppColors.textPrimary,
+          elevation: 0,
+          centerTitle: false,
+          titleTextStyle: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+        ),
+        cardTheme: CardThemeData(
+          color: AppColors.surface,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: AppColors.cardBorder)),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: AppColors.surfaceLight.withOpacity(0.72),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.cardBorder)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.cardBorder)),
+          focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: AppColors.cyan, width: 1.5)),
+          labelStyle: const TextStyle(color: AppColors.textSecondary),
+          hintStyle: const TextStyle(color: AppColors.textMuted),
+        ),
         textTheme: GoogleFonts.rajdhaniTextTheme(ThemeData.dark().textTheme).apply(bodyColor: AppColors.textPrimary, displayColor: AppColors.textPrimary),
       ),
       home: const SplashScreen(),
@@ -2761,20 +2790,27 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             titleSpacing: 10,
             title: Row(
               children: [
-                buildAppLogo(size: 32, radius: 8, showGlow: false),
-                const SizedBox(width: 6),
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.cyan.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.cyan.withOpacity(0.35)),
+                  ),
+                  child: const Icon(Icons.support_agent_rounded, color: AppColors.cyan, size: 23),
+                ),
+                const SizedBox(width: 10),
                 const Expanded(
-                  child: Text(
-                    'BATTLE ARENA',
-                    style: TextStyle(
-                      fontFamily: 'Orbitron',
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.cyan,
-                      letterSpacing: 1,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Welcome to Battle Arena', maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                      SizedBox(height: 2),
+                      Text('PLAY • COMPETE • WIN', style: TextStyle(fontSize: 9, letterSpacing: 1.2, fontWeight: FontWeight.w700, color: AppColors.cyan)),
+                    ],
                   ),
                 ),
               ],
@@ -3439,23 +3475,8 @@ class TournamentMatchCard extends StatelessWidget {
                             top: 10,
                             right: 10,
                             child: _buildBadge(
-                              isCancelled ? 'CANCELLED' : (isResulted ? 'COMPLETED' : match.matchTime),
-                              isCancelled ? AppColors.red : (isResulted ? AppColors.green : AppColors.gold),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: 10,
-                            left: 12,
-                            right: 12,
-                            child: Text(
-                              match.title,
-                              style: GoogleFonts.rajdhani(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.textPrimary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                              isCancelled ? 'CANCELLED' : (isResulted ? 'COMPLETED' : (match.status == 'ONGOING' ? 'LIVE' : 'UPCOMING')),
+                              isCancelled ? AppColors.red : (isResulted ? AppColors.green : (match.status == 'ONGOING' ? AppColors.red : AppColors.gold)),
                             ),
                           ),
                         ],
@@ -3467,6 +3488,20 @@ class TournamentMatchCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Text(
+                          match.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.rajdhani(fontSize: 19, fontWeight: FontWeight.w900, color: AppColors.textPrimary, height: 1.05),
+                        ),
+                        const SizedBox(height: 5),
+                        Row(children: [
+                          const Icon(Icons.schedule_rounded, size: 14, color: AppColors.cyan),
+                          const SizedBox(width: 6),
+                          Expanded(child: Text('Match time: ${match.matchTime}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
+                        ]),
+                        const SizedBox(height: 12),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
@@ -8522,13 +8557,13 @@ class TermsScreen extends StatelessWidget {
                   ]),
                 ),
                 const Divider(color: AppColors.cardBorder, height: 1),
-                Padding(padding: const EdgeInsets.all(16), child: Text(t['desc'] as String, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.5))),
+                Padding(padding: const EdgeInsets.all(16), child: Text(t['desc'] as String, style: const TextStyle(color: AppColors.textSecondary, fontSize: 15, height: 1.7))),
               ],
             ),
           )),
           Container(
             padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: const Color(0xFF1E1B4B), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.blueAccent)),
-            child: Column(children: [const Icon(Icons.info, color: Colors.blueAccent, size: 28), const SizedBox(height: 8), const Text('📋 Important Notice', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 8), const Text('By participating in any match or contest on our platform, you agree to abide by these terms and conditions. Violation of any of these rules may result in account suspension or permanent ban.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.5))]),
+            child: Column(children: [const Icon(Icons.info, color: Colors.blueAccent, size: 28), const SizedBox(height: 8), const Text('📋 Important Notice', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)), const SizedBox(height: 8), const Text('By participating in any match or contest on our platform, you agree to abide by these terms and conditions. Violation of any of these rules may result in account suspension or permanent ban.', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 14, height: 1.65))]),
           ),
           const SizedBox(height: 30),
           const Center(child: Text('Last updated: 11/11/2026', style: TextStyle(color: AppColors.textMuted, fontSize: 11))),
@@ -8610,6 +8645,12 @@ class FaqScreen extends StatelessWidget {
       {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'When will I receive my purchased coins?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Coins are credited within 10-15 minutes after admin verifies your UTR and payment screenshot.'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'How do I join a match?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Go to Home, select a match, click Join, select an empty slot, enter your IGN & UID, and pay the entry fee.'},
       {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How do I withdraw my earnings?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Go to Wallet -> Withdraw Coins. Enter your UPI ID and amount (Min 11, Max 1000). It will be processed within 2-4 hours.'},
+      {'icon': Icons.person_outline, 'color': Colors.teal, 'title': 'How can I update my profile details?', 'tag': 'Account', 'tagColor': Colors.teal, 'ans': 'Open My Profile from the app menu. Review the available profile fields and save any changes shown there. If a detail cannot be edited, contact support with your registered account information.'},
+      {'icon': Icons.lock_outline, 'color': Colors.blueGrey, 'title': 'What should I do if I forget my password?', 'tag': 'Account', 'tagColor': Colors.blueGrey, 'ans': 'On the login screen, choose Forgot Password and enter your registered email address. Follow the password reset link sent to your inbox.'},
+      {'icon': Icons.notifications_active_outlined, 'color': Colors.deepPurple, 'title': 'How do I receive match and result alerts?', 'tag': 'Notifications', 'tagColor': Colors.deepPurple, 'ans': 'Allow Battle Arena notifications in your phone settings and keep notifications enabled inside the app, where available. Check the Notifications screen for in-app updates.'},
+      {'icon': Icons.receipt_long, 'color': Colors.cyan, 'title': 'Where can I check my deposit or withdrawal status?', 'tag': 'Coins', 'tagColor': Colors.cyan, 'ans': 'Open Wallet and view the transaction history or statement section. A transaction may show a pending, processing, approved, or completed status.'},
+      {'icon': Icons.confirmation_number_outlined, 'color': Colors.orange, 'title': 'How can I report a match or payment issue?', 'tag': 'Support', 'tagColor': Colors.orange, 'ans': 'Open Issue & Support Tickets, submit the issue with accurate details, and keep the ticket ID so you can refer to the same request later.'},
+      {'icon': Icons.videogame_asset_outlined, 'color': Colors.pink, 'title': 'Where can I find my previous match results?', 'tag': 'Matches', 'tagColor': Colors.pink, 'ans': 'Open My Matches and check the Resulted section. Select a completed match to view the result details available for that match.'},
     ];
 
     return Scaffold(
@@ -8636,7 +8677,7 @@ class FaqScreen extends StatelessWidget {
               leading: Icon(f['icon'] as IconData, color: f['color'] as Color, size: 28),
               title: Text(f['title'] as String, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
               subtitle: Container(margin: const EdgeInsets.only(top: 6), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: (f['tagColor'] as Color).withOpacity(0.2), borderRadius: BorderRadius.circular(12)), child: Text(f['tag'] as String, style: TextStyle(color: f['tagColor'] as Color, fontSize: 10, fontWeight: FontWeight.bold))),
-              children: [Padding(padding: const EdgeInsets.all(16), child: Text(f['ans'] as String, style: const TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.5)))],
+              children: [Padding(padding: const EdgeInsets.all(16), child: Text(f['ans'] as String, style: const TextStyle(color: AppColors.textSecondary, fontSize: 14, height: 1.65)))],
             )),
           )),
           const SizedBox(height: 16),
