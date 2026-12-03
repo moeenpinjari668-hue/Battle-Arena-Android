@@ -446,6 +446,7 @@ class TournamentMatch {
   bool isRoomRevealed;
   String? resultTime;
   String? resultNote;
+  final DateTime? scheduledAt;
 
   TournamentMatch({
     required this.id,
@@ -468,6 +469,7 @@ class TournamentMatch {
     this.isRoomRevealed = false,
     this.resultTime,
     this.resultNote,
+    this.scheduledAt,
   }) : banner = normalizeTournamentBannerPath(banner);
 
   TournamentMatch copyWith({
@@ -490,6 +492,7 @@ class TournamentMatch {
     bool? isRoomRevealed,
     String? resultTime,
     String? resultNote,
+    DateTime? scheduledAt,
   }) {
     return TournamentMatch(
       id: id,
@@ -512,6 +515,7 @@ class TournamentMatch {
       isRoomRevealed: isRoomRevealed ?? this.isRoomRevealed,
       resultTime: resultTime ?? this.resultTime,
       resultNote: resultNote ?? this.resultNote,
+      scheduledAt: scheduledAt ?? this.scheduledAt,
     );
   }
 }
@@ -2507,8 +2511,37 @@ DateTime? _parseMatchTime(String timeStr) {
   }
 }
 
+DateTime? _resolveMatchDateTime(TournamentMatch match) =>
+    match.scheduledAt ?? _parseMatchTime(match.matchTime);
+
+String _displayMatchTime(TournamentMatch match) {
+  final scheduled = _resolveMatchDateTime(match);
+  if (scheduled == null) return match.matchTime;
+  final now = DateTime.now();
+  final date = DateTime(scheduled.year, scheduled.month, scheduled.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final tomorrow = today.add(const Duration(days: 1));
+  String dateLabel;
+  if (date == today) {
+    dateLabel = 'Today';
+  } else if (date == tomorrow) {
+    dateLabel = 'Tomorrow';
+  } else {
+    dateLabel = '${scheduled.day.toString().padLeft(2, '0')} ${_monthShortNames[scheduled.month - 1]} ${scheduled.year}';
+  }
+  final hour = scheduled.hour % 12 == 0 ? 12 : scheduled.hour % 12;
+  final minute = scheduled.minute.toString().padLeft(2, '0');
+  final period = scheduled.hour >= 12 ? 'PM' : 'AM';
+  return '$dateLabel, $hour:$minute $period';
+}
+
+const List<String> _monthShortNames = <String>[
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
 bool _isMatchStarted(TournamentMatch match) {
-  final matchTime = _parseMatchTime(match.matchTime);
+  final matchTime = _resolveMatchDateTime(match);
   if (matchTime == null) return false;
   // Agar current time, match time se aage nikal gaya hai, toh match start ho chuka hai
   return DateTime.now().isAfter(matchTime);
@@ -2517,7 +2550,7 @@ bool _isMatchStarted(TournamentMatch match) {
 bool _checkRoomTiming(TournamentMatch match) {
   if (match.status != 'UPCOMING' && match.status != 'ONGOING') return false;
 
-  final matchTime = _parseMatchTime(match.matchTime);
+  final matchTime = _resolveMatchDateTime(match);
   if (matchTime == null) return false;
 
   // Credentials unlock at exactly T-minus 5 minutes. Milliseconds avoid
@@ -2573,7 +2606,7 @@ class _MatchRoomUnlockBuilderState extends State<MatchRoomUnlockBuilder> {
     }
 
     if (unlocked || (match.status != 'UPCOMING' && match.status != 'ONGOING')) return;
-    final matchTime = _parseMatchTime(match.matchTime);
+    final matchTime = _resolveMatchDateTime(match);
     if (matchTime == null) return;
     final unlockAt = matchTime.subtract(const Duration(minutes: 5));
     final delay = unlockAt.difference(DateTime.now());
@@ -2622,7 +2655,7 @@ class _MatchCountdownTimerState extends State<MatchCountdownTimer> {
   }
 
   void _calculateTimeLeft() {
-    final matchTime = _parseMatchTime(widget.match.matchTime);
+    final matchTime = _resolveMatchDateTime(widget.match);
     if (matchTime == null) {
       setState(() => _isInvalidTime = true);
       return;
@@ -2741,7 +2774,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             if (data['isDeleted'] == true && data['status'] != 'RESULTED') continue;
 
             String currentStatus = data['status'] ?? 'UPCOMING';
-            final matchTime = _parseMatchTime(data['matchTime'] ?? '');
+            final storedSchedule = data['scheduledAt'] is Timestamp
+                ? (data['scheduledAt'] as Timestamp).toDate()
+                : (data['matchDateTime'] is Timestamp ? (data['matchDateTime'] as Timestamp).toDate() : null);
+            final matchTime = storedSchedule ?? _parseMatchTime((data['matchTime'] ?? '').toString());
             if (matchTime != null && DateTime.now().isAfter(matchTime) && currentStatus == 'UPCOMING') {
               currentStatus = 'ONGOING';
               doc.reference.update({'status': 'ONGOING'});
@@ -2765,6 +2801,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
               filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
               matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+              scheduledAt: storedSchedule,
               status: currentStatus,
               roomId: data['roomId'] ?? 'TBD',
               roomPassword: data['roomPassword'] ?? 'TBD',
@@ -2775,8 +2812,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         }
 
         dynamicMatches.sort((a, b) {
-          final tA = _parseMatchTime(a.matchTime);
-          final tB = _parseMatchTime(b.matchTime);
+          final tA = _resolveMatchDateTime(a);
+          final tB = _resolveMatchDateTime(b);
           if (tA == null) return 1;
           if (tB == null) return -1;
           return tA.compareTo(tB);
@@ -3324,6 +3361,7 @@ class ModeContestsScreen extends StatelessWidget {
                   totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
                   filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
                   matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+                  scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : (data['matchDateTime'] is Timestamp ? (data['matchDateTime'] as Timestamp).toDate() : null),
                   status: data['status'] ?? 'UPCOMING',
                   roomId: data['roomId'] ?? 'TBD',
                   roomPassword: data['roomPassword'] ?? 'TBD',
@@ -3341,8 +3379,8 @@ class ModeContestsScreen extends StatelessWidget {
                 .toList();
 
             myModeMatches.sort((a, b) {
-              final tA = _parseMatchTime(a.matchTime);
-              final tB = _parseMatchTime(b.matchTime);
+              final tA = _resolveMatchDateTime(a);
+              final tB = _resolveMatchDateTime(b);
               if (tA == null) return 1;
               if (tB == null) return -1;
               return tA.compareTo(tB);
@@ -3498,7 +3536,7 @@ class TournamentMatchCard extends StatelessWidget {
                         Row(children: [
                           const Icon(Icons.schedule_rounded, size: 14, color: AppColors.cyan),
                           const SizedBox(width: 6),
-                          Expanded(child: Text('Match time: ${match.matchTime}', maxLines: 1, overflow: TextOverflow.ellipsis,
+                          Expanded(child: Text('Match time: ${_displayMatchTime(match)}', maxLines: 1, overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary, fontWeight: FontWeight.w600))),
                         ]),
                         const SizedBox(height: 12),
@@ -3560,7 +3598,7 @@ class TournamentMatchCard extends StatelessWidget {
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      'Start: ${match.matchTime}',
+                                      'Start: ${_displayMatchTime(match)}',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         color: AppColors.textSecondary,
@@ -4047,7 +4085,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
   Future<void> _scheduleMatchNotifications(TournamentMatch match) async {
     try {
-      final matchTime = _parseMatchTime(match.matchTime);
+      final matchTime = _resolveMatchDateTime(match);
       if (matchTime == null) return;
       final now = DateTime.now();
       if (matchTime.isBefore(now)) return;
@@ -4096,7 +4134,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
     }
   }
 
-  void _joinPositionDialog(int slotNumber, String positionLabel) {
+  Future<void> _joinPositionDialog(int slotNumber, String positionLabel) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       showCustomDialog(
@@ -4106,6 +4144,31 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         icon: Icons.lock_clock,
         color: AppColors.cyan,
       );
+      return;
+    }
+
+    try {
+      final profile = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      final role = (profile.data()?['role'] ?? 'player').toString().toLowerCase();
+      if (role == 'admin' ||
+          (user.email ?? '').toLowerCase() == AppConfig.adminEmail.toLowerCase()) {
+        if (mounted) {
+          showCustomDialog(
+            context: context,
+            title: 'ADMIN ACCOUNT',
+            message: 'Admin accounts manage tournaments and cannot enter matches as players.',
+            icon: Icons.admin_panel_settings,
+            color: AppColors.gold,
+          );
+        }
+        return;
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not verify account permissions. Please try again.')),
+        );
+      }
       return;
     }
 
@@ -4336,7 +4399,13 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             final matchData = matchDoc.data() as Map<String, dynamic>;
                             final latestStatus = (matchData['status'] ?? widget.match.status).toString().toUpperCase();
                             final latestMatchTime = (matchData['matchTime'] ?? widget.match.matchTime).toString();
-                            final latestMatch = widget.match.copyWith(matchTime: latestMatchTime);
+                            final latestScheduledAt = matchData['scheduledAt'] is Timestamp
+                                ? (matchData['scheduledAt'] as Timestamp).toDate()
+                                : widget.match.scheduledAt;
+                            final latestMatch = widget.match.copyWith(
+                              matchTime: latestMatchTime,
+                              scheduledAt: latestScheduledAt,
+                            );
                             if (latestStatus == 'RESULTED' || latestStatus == 'CANCELLED' ||
                                 latestStatus == 'ONGOING' || _isMatchStarted(latestMatch)) {
                               throw Exception('This match is already live or closed. Entry is not available.');
@@ -4349,9 +4418,16 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
                             final userData = userDoc.data() as Map<String, dynamic>;
                             final joinedMatches = List<String>.from(userData['joinedMatches'] ?? const <String>[]);
+                            final userRole = (userData['role'] ?? 'player').toString().toLowerCase();
+                            final isAdminAccount = userRole == 'admin' ||
+                                (user.email ?? '').toLowerCase() == AppConfig.adminEmail.toLowerCase();
+                            if (isAdminAccount) {
+                              throw Exception('Admin accounts cannot join matches as players.');
+                            }
+                            // joinedMatches is a cache; stale IDs must not block a new entry.
+                            // Deterministic and verified legacy entry records are authoritative.
                             if (userMatchEntryDoc.exists ||
-                                legacyUsedUsers.contains(user.uid) ||
-                                joinedMatches.contains(widget.match.id)) {
+                                legacyUsedUsers.contains(user.uid)) {
                               throw Exception('STRICT ENTRY LOCK: This account has already entered this match. A second entry is not allowed.');
                             }
                             if (selectedSlotDoc.exists || legacyUsedSlots.contains(slotNumber)) {
@@ -4626,14 +4702,63 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            Column(
-              children: List.generate(widget.match.totalSlots, (i) {
-                final slotNum = i + 1;
-                final isBooked = slotsMap.containsKey(slotNum);
-                final ign = slotsMap[slotNum];
-                return _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign);
-              }),
-            ),
+            Builder(builder: (slotContext) {
+              final modeText = '${widget.match.mode} ${widget.match.title}'.toLowerCase();
+              final pairedLayout = (modeText.contains('duo') && modeText.contains('br')) ||
+                  modeText.contains('2v2') ||
+                  modeText.contains('2 v 2');
+              if (!pairedLayout) {
+                return Column(
+                  children: List.generate(widget.match.totalSlots, (i) {
+                    final slotNum = i + 1;
+                    return _buildSlotRow(
+                      slotNum, 'Slot #$slotNum', slotsMap.containsKey(slotNum), slotsMap[slotNum],
+                    );
+                  }),
+                );
+              }
+              // Visual pair grouping only; each slot remains independently joinable.
+              return Column(
+                children: List.generate((widget.match.totalSlots + 1) ~/ 2, (pairIndex) {
+                  final firstSlot = pairIndex * 2 + 1;
+                  final secondSlot = firstSlot + 1;
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(left: 4, bottom: 8),
+                          child: Text(
+                            'PAIR ${ (pairIndex + 1).toString().padLeft(2, '0') }',
+                            style: GoogleFonts.orbitron(
+                              color: AppColors.gold, fontSize: 10, fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        Column(
+                          children: [
+                            _buildSlotRow(
+                              firstSlot, 'Slot #$firstSlot', slotsMap.containsKey(firstSlot), slotsMap[firstSlot],
+                            ),
+                            if (secondSlot <= widget.match.totalSlots)
+                              _buildSlotRow(
+                                secondSlot, 'Slot #$secondSlot', slotsMap.containsKey(secondSlot), slotsMap[secondSlot],
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              );
+            }),
             const SizedBox(height: 24),
           ],
         ),
@@ -6189,6 +6314,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'prizePool': newPrize,
                           'perKill': newKill,
                           'matchTime': newTime,
+                          if (_parseMatchTime(newTime) != null) 'scheduledAt': Timestamp.fromDate(_parseMatchTime(newTime)!),
                           'roomId': newRoom,
                           'roomPassword': newPass,
                           'updatedAt': FieldValue.serverTimestamp(),
@@ -6926,13 +7052,17 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   try {
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
+                    final parsedSchedule = _parseMatchTime(_createTimeCtrl.text.trim());
+                    if (parsedSchedule == null) {
+                      throw Exception('Enter a valid schedule, e.g. Tomorrow, 8:00 PM.');
+                    }
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
                       'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
                       'mode': _selectedCreateMode!.toUpperCase(), 
                       'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'scheduledAt': Timestamp.fromDate(parsedSchedule), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -6955,7 +7085,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   stream: FirebaseFirestore.instance.collection('users').snapshots(),
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
-                    final users = snapshot.data!.docs.where((doc) { final d = doc.data() as Map<String, dynamic>; if (d['role'] == 'admin') return false; final name = (d['name'] ?? '').toString().toLowerCase(); final email = (d['email'] ?? '').toString().toLowerCase(); final phone = (d['phone'] ?? '').toString().toLowerCase(); return name.contains(_searchQuery) || email.contains(_searchQuery) || phone.contains(_searchQuery); }).toList();
+                    final users = snapshot.data!.docs.where((doc) { final d = doc.data() as Map<String, dynamic>; if (d['role'] == 'admin') return false; final name = (d['name'] ?? '').toString().toLowerCase(); final email = (d['email'] ?? '').toString().toLowerCase(); final phone = (d['phone'] ?? '').toString().toLowerCase(); final uid = doc.id.toLowerCase(); return name.contains(_searchQuery) || email.contains(_searchQuery) || phone.contains(_searchQuery) || uid.contains(_searchQuery); }).toList();
                     if (users.isEmpty) return const Center(child: Text('No users found.', style: TextStyle(color: AppColors.textSecondary)));
 
                     return ListView.builder(
@@ -7430,7 +7560,14 @@ class EarnScreen extends StatelessWidget {
           String referralCode = 'ARENA2026';
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
-            if (data['myReferralCode'] != null && data['myReferralCode'].toString().isNotEmpty) referralCode = data['myReferralCode'].toString().toUpperCase();
+            final storedCode = (data['myReferralCode'] ?? '').toString().trim();
+            final username = (data['username'] ?? data['name'] ?? '').toString().trim();
+            if (username.isNotEmpty) {
+              // Referral identity is the player's username, never a generated alias.
+              referralCode = username.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+            } else if (storedCode.isNotEmpty) {
+              referralCode = storedCode.toUpperCase();
+            }
           }
 
           return SingleChildScrollView(
@@ -7452,7 +7589,22 @@ class EarnScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 Row(children: [
-                  Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.share, size: 18), label: const Text('WhatsApp Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () { Clipboard.setData(ClipboardData(text: 'Join Battle Arena Esports with code: $referralCode and compete for cash prizes!')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('WhatsApp invite message copied!'))); })),
+                  Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.share, size: 18), label: const Text('WhatsApp Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () async {
+                     final message = 'Join Battle Arena Esports and compete in tournaments!\\n'
+                         'Download the app: ${AppConfig.downloadUrl}\\n'
+                         'Use my referral code: $referralCode';
+                     final uri = Uri.parse('https://wa.me/?text=${Uri.encodeComponent(message)}');
+                     try {
+                       final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+                       if (!launched && context.mounted) {
+                         await Clipboard.setData(ClipboardData(text: message));
+                         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('WhatsApp could not open. Invite message copied instead.')));
+                       }
+                     } catch (_) {
+                       await Clipboard.setData(ClipboardData(text: message));
+                       if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Invite message copied.')));
+                     }
+                   })),
                   const SizedBox(width: 10),
                   Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0088CC), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.send, size: 18), label: const Text('Telegram Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () { Clipboard.setData(ClipboardData(text: 'Battle Arena Tournament referral code: $referralCode')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Telegram invite link copied!'))); })),
                 ]),
@@ -7779,7 +7931,7 @@ class _MatchHistoryCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(match.status == 'RESULTED' ? (match.resultTime ?? match.matchTime) : match.matchTime, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), const SizedBox(height: 4), Row(children: [const Icon(Icons.gps_fixed, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('${kills > 0 ? kills : "-"} Kills', style: const TextStyle(fontSize: 11, color: AppColors.gold)), const SizedBox(width: 12), const Icon(Icons.emoji_events, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('Rank ${rank > 0 ? rank : "-"}', style: const TextStyle(fontSize: 11, color: AppColors.cyan))])]),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(match.status == 'RESULTED' ? (match.resultTime ?? _displayMatchTime(match)) : _displayMatchTime(match), style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), const SizedBox(height: 4), Row(children: [const Icon(Icons.gps_fixed, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('${kills > 0 ? kills : "-"} Kills', style: const TextStyle(fontSize: 11, color: AppColors.gold)), const SizedBox(width: 12), const Icon(Icons.emoji_events, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('Rank ${rank > 0 ? rank : "-"}', style: const TextStyle(fontSize: 11, color: AppColors.cyan))])]),
                     Row(children: [Column(children: [const Text('Paid', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${match.entryFee} C', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary))]), const SizedBox(width: 20), Column(children: [const Text('Won', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${prizeWon > 0 ? prizeWon.toStringAsFixed(0) : 0} C', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isWin ? AppColors.green : AppColors.textSecondary))])]),
                   ]),
                 ),
