@@ -1,1 +1,230 @@
 
+name: Send Specific Match Push Notifications
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 * * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: match-push-dispatcher
+  cancel-in-progress: false
+
+jobs:
+  send-match-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firebase Admin SDK
+        run: npm install --no-save --no-package-lock firebase-admin
+
+      - name: Send specific match notifications
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          node <<'NODE'
+          const admin = require('firebase-admin');
+
+          async function main() {
+            if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
+              throw new Error('Firebase service account secret is missing.');
+            }
+
+            const serviceAccount = JSON.parse(
+              process.env.FIREBASE_SERVICE_ACCOUNT
+            );
+
+            admin.initializeApp({
+              credential: admin.credential.cert(serviceAccount)
+            });
+
+            const db = admin.firestore();
+            const messaging = admin.messaging();
+            const FieldValue = admin.firestore.FieldValue;
+
+            const jobs = await db.collection('push_notifications')
+              .where('status', '==', 'PENDING')
+              .limit(20)
+              .get();
+
+            console.log(`Found ${jobs.size} pending jobs.`);
+
+            for (const jobDoc of jobs.docs) {
+              const jobRef = jobDoc.ref;
+              let claimed = false;
+
+              try {
+                await db.runTransaction(async (tx) => {
+                  const fresh = await tx.get(jobRef);
+
+                  if (!fresh.exists ||
+                      fresh.data().status !== 'PENDING') {
+                    return;
+                  }
+
+                  tx.update(jobRef, {
+                    status: 'PROCESSING',
+                    processingAt: FieldValue.serverTimestamp()
+                  });
+
+                  claimed = true;
+                });
+
+                if (!claimed) continue;
+
+                const job = (await jobRef.get()).data();
+
+                if (job.target !== 'USERS' ||
+                    typeof job.matchId !== 'string' ||
+                    !job.matchId.trim()) {
+                  throw new Error(
+                    'Only valid specific-match USER jobs are supported.'
+                  );
+                }
+
+                // Verify recipients from actual match entries.
+                const entries = await db.collection('match_entries')
+                  .where('matchId', '==', job.matchId)
+                  .get();
+
+                const joinedIds = [...new Set(
+                  entries.docs
+                    .map(doc => String(doc.data().userId || '').trim())
+                    .filter(Boolean)
+                )];
+
+                const requestedIds = Array.isArray(job.userIds)
+                  ? new Set(job.userIds.map(String))
+                  : new Set();
+
+                const recipientIds = joinedIds.filter(
+                  uid => requestedIds.has(uid)
+                );
+
+                if (recipientIds.length === 0) {
+                  throw new Error(
+                    'No verified joined players found for this match.'
+                  );
+                }
+
+                const userRefs = recipientIds.map(
+                  uid => db.collection('users').doc(uid)
+                );
+
+                const userDocs = await db.getAll(...userRefs);
+
+                const tokenOwners = [];
+
+                for (const userDoc of userDocs) {
+                  if (!userDoc.exists) continue;
+
+                  const token = String(
+                    userDoc.data().fcmToken || ''
+                  ).trim();
+
+                  if (token) {
+                    tokenOwners.push({
+                      uid: userDoc.id,
+                      token
+                    });
+                  }
+                }
+
+                if (tokenOwners.length === 0) {
+                  throw new Error(
+                    'No FCM tokens found for joined players.'
+                  );
+                }
+
+                let successCount = 0;
+                let failureCount = recipientIds.length -
+                  tokenOwners.length;
+
+                for (let i = 0; i < tokenOwners.length; i += 500) {
+                  const chunk = tokenOwners.slice(i, i + 500);
+
+                  const response = await messaging.sendEachForMulticast({
+                    tokens: chunk.map(item => item.token),
+
+                    notification: {
+                      title: String(job.title || 'MATCH ROOM DETAILS'),
+                      body: String(job.body || 'Your match room is ready.')
+                    },
+
+                    data: {
+                      type: 'MATCH',
+                      matchId: String(job.matchId)
+                    },
+
+                    android: {
+                      priority: 'high',
+                      notification: {
+                        channelId: 'high_importance_channel',
+                        sound: 'default'
+                      }
+                    }
+                  });
+
+                  successCount += response.successCount;
+                  failureCount += response.failureCount;
+
+                  for (let j = 0; j < response.responses.length; j++) {
+                    const result = response.responses[j];
+
+                    if (!result.success &&
+                        result.error &&
+                        [
+                          'messaging/registration-token-not-registered',
+                          'messaging/invalid-registration-token'
+                        ].includes(result.error.code)) {
+                      await db.collection('users')
+                        .doc(chunk[j].uid)
+                        .update({
+                          fcmToken: FieldValue.delete()
+                        });
+                    }
+                  }
+                }
+
+                await jobRef.update({
+                  status: failureCount === 0 ? 'SENT' : 'PARTIAL',
+                  successCount,
+                  failureCount,
+                  sentAt: FieldValue.serverTimestamp()
+                });
+
+                console.log(
+                  `Job ${jobDoc.id}: ${successCount} sent, ` +
+                  `${failureCount} failed.`
+                );
+
+              } catch (error) {
+                console.error(`Job ${jobDoc.id} failed:`, error);
+
+                if (claimed) {
+                  await jobRef.update({
+                    status: 'FAILED',
+                    error: String(error.message || error),
+                    failedAt: FieldValue.serverTimestamp()
+                  });
+                }
+              }
+            }
+
+            console.log('Dispatcher finished.');
+          }
+
+          main().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
