@@ -3775,7 +3775,7 @@ class MatchDetailScreen extends StatelessWidget {
                         padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
                         child: MatchRoomUnlockBuilder(
                           match: currentMatch,
-                          builder: (roomContext, isRoomVisible) => StreamBuilder<DocumentSnapshot>(
+                          builder: (roomContext, isRoomVisible) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                           stream: user == null ? null : FirebaseFirestore.instance.collection('match_entries')
                             .where('matchId', isEqualTo: currentMatch.id)
                             .where('userId', isEqualTo: user.uid).limit(1).snapshots(),
@@ -6479,7 +6479,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   final data = doc.data() as Map<String, dynamic>;
                   if (data['status'] == 'RESULTED' || data['status'] == 'CANCELLED') {
                     final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
-                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: effectiveStatus, roomId: 'TBD', roomPassword: 'TBD', scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null, rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
+                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: data['status'] ?? 'RESULTED', roomId: 'TBD', roomPassword: 'TBD', scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null, rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
                   }
                 }
               }
