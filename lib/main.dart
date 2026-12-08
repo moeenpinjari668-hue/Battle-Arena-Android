@@ -12,6 +12,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:crypto/crypto.dart' as crypto;
+import 'secure_backend.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -24,6 +26,14 @@ import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+Future<bool> _hasAdminClaim() async {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) return false;
+  final token = await user.getIdTokenResult(true);
+  return token.claims?['admin'] == true;
+}
+
 
 const FirebaseOptions kFirebaseOptions = FirebaseOptions(
   apiKey: 'AIzaSyAx-SBwbOQR8NPnnC2cbc38gMeiTIIhvc4',
@@ -47,9 +57,6 @@ class AppConfig {
   static const int minWithdraw = 11;
   static const int maxWithdraw = 1000;
 
-  static const String depositAdminPassword = 'gt_pss_tysr6148';
-  static const String withdrawAdminPassword = 'wdrwl_pss_tysr_8416';
-  static const String adminPanelPassword = 'in-to-go_admpnldpspetc.1tozero';
 
   static const String youtubeUrl = 'https://youtube.com/@battlearena_official?si=w17ezZUog3ZBEiMc';
   static const String telegramUrl = 'https://t.me/the_battlearena_official';
@@ -536,12 +543,15 @@ TournamentMatch applyMatchOverrides(TournamentMatch base, Map<String, dynamic>? 
     matchTime: (data['matchTime'] as String?) ?? base.matchTime,
     status: (data['status'] as String?) ?? base.status,
     winner: (data['winner'] as String?) ?? base.winner,
-    roomId: (data['roomId'] as String?) ?? base.roomId,
-    roomPassword: (data['roomPassword'] as String?) ?? base.roomPassword,
+    roomId: 'TBD',
+    roomPassword: 'TBD',
     rejectReason: (data['rejectReason'] as String?) ?? base.rejectReason,
     isRoomRevealed: (data['isRoomRevealed'] as bool?) ?? base.isRoomRevealed,
     resultTime: (data['resultTime'] as String?) ?? base.resultTime,
     resultNote: (data['resultNote'] as String?) ?? base.resultNote,
+    scheduledAt: data['scheduledAt'] is Timestamp
+        ? (data['scheduledAt'] as Timestamp).toDate()
+        : base.scheduledAt,
   );
 }
 
@@ -1295,68 +1305,12 @@ class _LoginScreenState extends State<LoginScreen> {
         final user = cred.user;
         
         if (user != null) {
-          final isAdmin = email.toLowerCase() == AppConfig.adminEmail.toLowerCase();
           final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
-          // Referral code is the registering player's own username in uppercase.
-          // The username is kept intact; do not generate random Warrior/ARENA codes.
-          final generatedReferral = rawName.trim().toUpperCase();
-
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-            'uid': user.uid,
-            'name': rawName,
-            'username': rawName.trim().toUpperCase(),
-            'email': email,
-            'phone': phone,
-            'myReferralCode': generatedReferral,
-            'depositBalance': 0.0,
-            'winningBalance': 0.0,
-            'totalWonCoins': 0.0,
-            'systemBalance': 0.0,
-            'totalBalance': 0.0,
-            'totalMatches': 0,
-            'totalWins': 0,
-            'totalKills': 0,
-            'joinedMatches': <String>[],
-            'role': isAdmin ? 'admin' : 'player',
-            'isAdmin': isAdmin,
-            'isBlocked': false,
-            'hasSeenTutorial': false,
-            'lastBonusDate': '',
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-
-          final refCode = _referral.text.trim().toUpperCase();
-          if (refCode.isNotEmpty) {
-            try {
-              final referrerQuery = await FirebaseFirestore.instance
-                  .collection('users')
-                  .where('myReferralCode', isEqualTo: refCode)
-                  .get();
-              if (referrerQuery.docs.isNotEmpty) {
-                await referrerQuery.docs.first.reference.update({
-                  'winningBalance': FieldValue.increment(5),
-                  'totalBalance': FieldValue.increment(5),
-                });
-                await FirebaseFirestore.instance.collection('passbook').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'type': 'REFERRAL_BONUS',
-                  'amount': 5.0,
-                  'title': 'Referral Bonus from $rawName',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-                await FirebaseFirestore.instance.collection('notifications').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'title': 'Referral Bonus! 🎁',
-                  'desc': 'You earned 5 Coins because $rawName joined using your code.',
-                  'cat': 'WALLET',
-                  'color': 'green',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-              }
-            } catch (e) {
-              debugPrint('Referral error: $e');
-            }
-          }
+          await SecureBackend.instance.ensureProfile(
+            name: rawName,
+            phone: phone,
+            referralCode: _referral.text.trim(),
+          );
         }
       } else {
         await FirebaseAuth.instance
@@ -1796,32 +1750,26 @@ class _MainShellState extends State<MainShell> {
     final userDocument = FirebaseFirestore.instance.collection('users').doc(user.uid);
     final doc = await userDocument.get();
     if (!doc.exists) {
-      final isAdmin = user.email?.toLowerCase() == AppConfig.adminEmail.toLowerCase();
       final rawName = user.email?.split('@').first ?? 'Warrior';
-      final fbReferral = rawName.trim().toUpperCase();
-
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'uid': user.uid,
-        'name': rawName,
-        'username': rawName.trim().toUpperCase(),
-        'email': user.email,
-        'phone': 'Not Provided',
-        'myReferralCode': fbReferral,
-        'depositBalance': 0.0,
-        'winningBalance': 0.0,
-        'totalWonCoins': 0.0,
-        'systemBalance': 0.0,
-        'joinedMatches': <String>[],
-        'role': isAdmin ? 'admin' : 'player',
-        'isAdmin': isAdmin,
-        'isBlocked': false,
-        'hasSeenTutorial': false,
-        'lastBonusDate': '',
-      });
-      _showTutorial();
+      try {
+        await SecureBackend.instance.ensureProfile(name: rawName, phone: 'Not Provided');
+        _showTutorial();
+      } catch (e) {
+        debugPrint('Profile setup requires the trusted backend: $e');
+        if (mounted) showCustomDialog(context: context, title: 'PROFILE SETUP UNAVAILABLE', message: 'Your sign-in succeeded, but the secure profile service is not available yet. Please try again after the Battle Arena backend is enabled.', icon: Icons.cloud_off, color: AppColors.orange);
+        return;
+      }
     } else {
       final data = doc.data() as Map<String, dynamic>;
       if (data['hasSeenTutorial'] == false) _showTutorial();
+      try {
+        await SecureBackend.instance.ensureProfile(
+          name: (data['name'] ?? user.email?.split('@').first ?? 'Warrior').toString(),
+          phone: (data['phone'] ?? 'Not Provided').toString(),
+        );
+      } catch (e) {
+        debugPrint('Profile security metadata reconciliation deferred: $e');
+      }
     }
 
     // Save the current FCM token only after the user profile document exists.
@@ -2556,7 +2504,8 @@ bool _checkRoomTiming(TournamentMatch match) {
   // Credentials unlock at exactly T-minus 5 minutes. Milliseconds avoid
   // inSeconds truncation, which could otherwise reveal them almost 1 second early.
   final remainingMilliseconds = matchTime.difference(DateTime.now()).inMilliseconds;
-  return remainingMilliseconds <= const Duration(minutes: 5).inMilliseconds;
+  return remainingMilliseconds <= const Duration(minutes: 5).inMilliseconds &&
+      remainingMilliseconds >= -const Duration(minutes: 5).inMilliseconds;
 }
 
 typedef MatchRoomUnlockBuilderCallback = Widget Function(BuildContext context, bool isUnlocked);
@@ -2590,6 +2539,7 @@ class _MatchRoomUnlockBuilderState extends State<MatchRoomUnlockBuilder> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.match.id != widget.match.id ||
         oldWidget.match.matchTime != widget.match.matchTime ||
+        oldWidget.match.scheduledAt != widget.match.scheduledAt ||
         oldWidget.match.status != widget.match.status) {
       _refreshUnlockState();
     }
@@ -2605,14 +2555,14 @@ class _MatchRoomUnlockBuilderState extends State<MatchRoomUnlockBuilder> {
       _isUnlocked = unlocked;
     }
 
-    if (unlocked || (match.status != 'UPCOMING' && match.status != 'ONGOING')) return;
+    if (match.status != 'UPCOMING' && match.status != 'ONGOING') return;
     final matchTime = _resolveMatchDateTime(match);
     if (matchTime == null) return;
-    final unlockAt = matchTime.subtract(const Duration(minutes: 5));
-    final delay = unlockAt.difference(DateTime.now());
-    if (delay > Duration.zero) {
-      _unlockTimer = Timer(delay, _refreshUnlockState);
-    }
+    final nextBoundary = unlocked
+        ? matchTime.add(const Duration(minutes: 5))
+        : matchTime.subtract(const Duration(minutes: 5));
+    final delay = nextBoundary.difference(DateTime.now());
+    if (delay > Duration.zero) _unlockTimer = Timer(delay, _refreshUnlockState);
   }
 
   @override
@@ -2779,8 +2729,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 : (data['matchDateTime'] is Timestamp ? (data['matchDateTime'] as Timestamp).toDate() : null);
             final matchTime = storedSchedule ?? _parseMatchTime((data['matchTime'] ?? '').toString());
             if (matchTime != null && DateTime.now().isAfter(matchTime) && currentStatus == 'UPCOMING') {
+              // Status is derived for display only; player clients cannot mutate match lifecycle fields.
               currentStatus = 'ONGOING';
-              doc.reference.update({'status': 'ONGOING'});
             }
 
             final modeData = kGameModes.firstWhere(
@@ -2803,8 +2753,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
               scheduledAt: storedSchedule,
               status: currentStatus,
-              roomId: data['roomId'] ?? 'TBD',
-              roomPassword: data['roomPassword'] ?? 'TBD',
+              roomId: 'TBD',
+              roomPassword: 'TBD',
               isRoomRevealed: data['isRoomRevealed'] ?? false,
               resultNote: data['resultNote'] as String?,
             ));
@@ -3347,6 +3297,13 @@ class ModeContestsScreen extends StatelessWidget {
                   (g) => g.title == data['mode'],
                   orElse: () => kGameModes.first,
                 );
+                final scheduleValue = data['scheduledAt'] is Timestamp
+                    ? (data['scheduledAt'] as Timestamp).toDate()
+                    : (data['matchDateTime'] is Timestamp ? (data['matchDateTime'] as Timestamp).toDate() : null);
+                final storedStatus = (data['status'] ?? 'UPCOMING').toString();
+                final effectiveStatus = storedStatus == 'UPCOMING' && scheduleValue != null && DateTime.now().isAfter(scheduleValue)
+                    ? 'ONGOING'
+                    : storedStatus;
 
                 allDynamicMatches.add(TournamentMatch(
                   id: doc.id,
@@ -3361,10 +3318,10 @@ class ModeContestsScreen extends StatelessWidget {
                   totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
                   filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
                   matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
-                  scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : (data['matchDateTime'] is Timestamp ? (data['matchDateTime'] as Timestamp).toDate() : null),
-                  status: data['status'] ?? 'UPCOMING',
-                  roomId: data['roomId'] ?? 'TBD',
-                  roomPassword: data['roomPassword'] ?? 'TBD',
+                  scheduledAt: scheduleValue,
+                  status: effectiveStatus,
+                  roomId: 'TBD',
+                  roomPassword: 'TBD',
                   isRoomRevealed: data['isRoomRevealed'] ?? false,
                   resultNote: data['resultNote'] as String?,
                 ));
@@ -3611,30 +3568,16 @@ class TournamentMatchCard extends StatelessWidget {
                                 const SizedBox(height: 8),
                                 const Divider(color: AppColors.cardBorder, height: 1),
                                 const SizedBox(height: 8),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      !isJoined
-                                          ? 'ID: Join to view'
-                                          : (isRoomVisible ? 'ID: ${match.roomId}' : 'ID: Locked 🔒'),
-                                      style: TextStyle(
-                                        color: (!isJoined || !isRoomVisible) ? AppColors.orange : AppColors.cyan,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      !isJoined
-                                          ? 'Pass: Join to view'
-                                          : (isRoomVisible ? 'Pass: ${match.roomPassword}' : 'Pass: Locked 🔒'),
-                                      style: TextStyle(
-                                        color: (!isJoined || !isRoomVisible) ? AppColors.orange : AppColors.cyan,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
+                                Text(
+                                  !isJoined
+                                      ? 'Join the match to unlock room details.'
+                                      : (isRoomVisible ? 'ROOM DETAILS AVAILABLE — OPEN MATCH DETAILS' : 'ROOM DETAILS LOCKED 🔒'),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: (!isJoined || !isRoomVisible) ? AppColors.orange : AppColors.cyan,
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ],
                             ),
@@ -3789,15 +3732,14 @@ class MatchDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final int slotsLeft = match.totalSlots - match.filledSlots;
-    final bool isStarted = _isMatchStarted(match); // 🔥 Entry Lock Check
-
     return StreamBuilder<DocumentSnapshot>(
       stream: FirebaseFirestore.instance.collection('matches').doc(match.id).snapshots(),
       builder: (context, matchSnap) {
         final currentMatch = (matchSnap.hasData && matchSnap.data!.exists)
             ? applyMatchOverrides(match, matchSnap.data!.data() as Map<String, dynamic>)
             : match;
+        final slotsLeft = currentMatch.totalSlots - currentMatch.filledSlots;
+        final isStarted = _isMatchStarted(currentMatch);
 
         return Scaffold(
           backgroundColor: AppColors.background,
@@ -3834,11 +3776,12 @@ class MatchDetailScreen extends StatelessWidget {
                         child: MatchRoomUnlockBuilder(
                           match: currentMatch,
                           builder: (roomContext, isRoomVisible) => StreamBuilder<DocumentSnapshot>(
-                          stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
+                          stream: user == null ? null : FirebaseFirestore.instance.collection('match_entries')
+                            .where('matchId', isEqualTo: currentMatch.id)
+                            .where('userId', isEqualTo: user.uid).limit(1).snapshots(),
                           builder: (ctx, snap) {
-                            bool isJoined = false;
-                            if (snap.hasData && snap.data!.exists) { isJoined = List.from((snap.data!.data() as Map)['joinedMatches'] ?? []).contains(currentMatch.id); }
-                            bool showCredentials = isJoined && isRoomVisible;
+                            final isJoined = snap.hasData && snap.data!.docs.isNotEmpty;
+                            final showCredentials = isJoined && isRoomVisible;
 
                             return Column(
                               children: [
@@ -3848,11 +3791,20 @@ class MatchDetailScreen extends StatelessWidget {
                                 const SizedBox(height: 10),
                                 if (!isJoined) const Text('You have not joined this match yet. Join to view room details.', style: TextStyle(color: AppColors.orange, fontSize: 12))
                                 else if (!isRoomVisible) const Text('Room ID & Password will be unlocked 5 minutes before match start time.', style: TextStyle(color: AppColors.orange, fontSize: 12))
-                                else Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                                  Text('ID: ${currentMatch.roomId}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan)),
-                                  Text('Pass: ${currentMatch.roomPassword}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan)),
-                                  IconButton(icon: const Icon(Icons.copy, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: 'Room ID: ${currentMatch.roomId} Password: ${currentMatch.roomPassword}')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied!'))); }),
-                                ]),
+                                else FutureBuilder<Map<String, dynamic>>(
+                                  future: SecureBackend.instance.getMatchSecret(currentMatch.id),
+                                  builder: (secretContext, secretSnap) {
+                                    final roomId = (secretSnap.data?['roomId'] ?? '').toString();
+                                    final roomPassword = (secretSnap.data?['roomPassword'] ?? '').toString();
+                                    if (secretSnap.hasError) return const Text('Room details are unavailable outside the secure release window.', style: TextStyle(color: AppColors.orange, fontSize: 12));
+                                    if (!secretSnap.hasData || roomId.isEmpty || roomPassword.isEmpty) return const Text('Loading secure room details…', style: TextStyle(color: AppColors.orange, fontSize: 12));
+                                    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                                      Expanded(child: Text('ID: $roomId', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.cyan))),
+                                      Expanded(child: Text('Pass: $roomPassword', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.cyan))),
+                                      IconButton(icon: const Icon(Icons.copy, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: 'Room ID: $roomId Password: $roomPassword')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied!'))); }),
+                                    ]);
+                                  },
+                                ),
                               ],
                             );
                           },
@@ -3970,7 +3922,7 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: FirebaseFirestore.instance
-                    .collection('match_entries')
+                    .collection('match_roster')
                     .where('matchId', isEqualTo: match.id)
                     .snapshots(),
                 builder: (context, snap) {
@@ -4115,7 +4067,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         await flutterLocalNotificationsPlugin.zonedSchedule(
           match.id.hashCode + 2,
           '🔑 Room Details Available!',
-          'Room ID: ${match.roomId} | Pass: ${match.roomPassword}\nJoin now!',
+          'Open Battle Arena to view your room details securely.',
           tz.TZDateTime.from(fiveMinBefore, tz.local),
           const NotificationDetails(
             android: AndroidNotificationDetails(
@@ -4349,165 +4301,13 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
                         setModalState(() => _isJoining = true);
                         try {
-                          final db = FirebaseFirestore.instance;
-                          final userRef = db.collection('users').doc(user.uid);
-                          final matchRef = db.collection('matches').doc(widget.match.id);
-                          final entriesCollection = db.collection('match_entries');
-                          // A deterministic document per match+slot makes two clients
-                          // competing for the same slot contend on the same Firestore doc.
-                          final slotEntryRef = entriesCollection.doc('${widget.match.id}__slot_$slotNumber');
-                          final passbookRef = db.collection('passbook').doc();
-
-                          // FlutterFire 4.x transactions support document reads, not query reads.
-                          // Fetch legacy random-ID entries first; the transaction below then
-                          // protects new claims using the deterministic slot document and the
-                          // shared user/match documents.
-                          final legacyEntriesSnapshot = await entriesCollection
-                              .where('matchId', isEqualTo: widget.match.id)
-                              .get();
-                          final legacyUsedUsers = <String>{};
-                          final legacyUsedSlots = <int>{};
-                          for (final entryDoc in legacyEntriesSnapshot.docs) {
-                            final entryData = entryDoc.data();
-                            final existingUserId = (entryData['userId'] ?? '').toString();
-                            final existingSlot = (entryData['slot'] as num?)?.toInt();
-                            if (existingUserId.isNotEmpty) legacyUsedUsers.add(existingUserId);
-                            if (existingSlot != null) legacyUsedSlots.add(existingSlot);
-                          }
-
-                          await db.runTransaction((transaction) async {
-                            // Every transaction read is a document read and occurs before writes.
-                            // The match document serializes joins to different slots in this match;
-                            // the deterministic slot document prevents two users claiming one slot.
-                            final userDoc = await transaction.get(userRef);
-                            final matchDoc = await transaction.get(matchRef);
-                            final selectedSlotDoc = await transaction.get(slotEntryRef);
-                            // One immutable deterministic claim per authenticated UID + match.
-                            // This blocks a second slot claim even if joinedMatches is stale/missing.
-                            final userMatchEntryRef = entriesCollection.doc(
-                              '${widget.match.id}__user_${user.uid}',
-                            );
-                            final userMatchEntryDoc = await transaction.get(userMatchEntryRef);
-
-                            if (!userDoc.exists) {
-                              throw Exception('Your player profile is not ready. Please sign in again.');
-                            }
-                            if (!matchDoc.exists) {
-                              throw Exception('This match is no longer available. Refresh and try again.');
-                            }
-
-                            final matchData = matchDoc.data() as Map<String, dynamic>;
-                            final latestStatus = (matchData['status'] ?? widget.match.status).toString().toUpperCase();
-                            final latestMatchTime = (matchData['matchTime'] ?? widget.match.matchTime).toString();
-                            final latestScheduledAt = matchData['scheduledAt'] is Timestamp
-                                ? (matchData['scheduledAt'] as Timestamp).toDate()
-                                : widget.match.scheduledAt;
-                            final latestMatch = widget.match.copyWith(
-                              matchTime: latestMatchTime,
-                              scheduledAt: latestScheduledAt,
-                            );
-                            if (latestStatus == 'RESULTED' || latestStatus == 'CANCELLED' ||
-                                latestStatus == 'ONGOING' || _isMatchStarted(latestMatch)) {
-                              throw Exception('This match is already live or closed. Entry is not available.');
-                            }
-                            final latestTotalSlots = (matchData['totalSlots'] as num?)?.toInt() ?? widget.match.totalSlots;
-                            final latestEntryFee = (matchData['entryFee'] as num?)?.toInt() ?? widget.match.entryFee;
-                            if (slotNumber < 1 || slotNumber > latestTotalSlots) {
-                              throw Exception('This position is not valid for this match.');
-                            }
-
-                            final userData = userDoc.data() as Map<String, dynamic>;
-                            final joinedMatches = List<String>.from(userData['joinedMatches'] ?? const <String>[]);
-                            final userRole = (userData['role'] ?? 'player').toString().toLowerCase();
-                            final isAdminAccount = userRole == 'admin' ||
-                                (user.email ?? '').toLowerCase() == AppConfig.adminEmail.toLowerCase();
-                            if (isAdminAccount) {
-                              throw Exception('Admin accounts cannot join matches as players.');
-                            }
-                            // joinedMatches is a cache; stale IDs must not block a new entry.
-                            // Deterministic and verified legacy entry records are authoritative.
-                            if (userMatchEntryDoc.exists ||
-                                legacyUsedUsers.contains(user.uid)) {
-                              throw Exception('STRICT ENTRY LOCK: This account has already entered this match. A second entry is not allowed.');
-                            }
-                            if (selectedSlotDoc.exists || legacyUsedSlots.contains(slotNumber)) {
-                              throw Exception('This slot has already been booked by another player. Please select an empty slot.');
-                            }
-                            final savedFilledSlots = (matchData['filledSlots'] as num?)?.toInt() ?? 0;
-                            final currentFilledSlots = savedFilledSlots > legacyUsedSlots.length
-                                ? savedFilledSlots
-                                : legacyUsedSlots.length;
-                            if (currentFilledSlots >= latestTotalSlots) {
-                              throw Exception('All slots are full.');
-                            }
-
-                            double deposit = ((userData['depositBalance'] ?? 0) as num).toDouble();
-                            double winning = ((userData['winningBalance'] ?? 0) as num).toDouble();
-                            double system = ((userData['systemBalance'] ?? 0) as num).toDouble();
-                            final total = deposit + winning + system;
-                            if (total < latestEntryFee) {
-                              throw Exception('INSUFFICIENT_COINS:${(latestEntryFee - total).toStringAsFixed(0)}:${total.toStringAsFixed(0)}');
-                            }
-
-                            double remaining = latestEntryFee.toDouble();
-                            if (system >= remaining) {
-                              system -= remaining;
-                              remaining = 0;
-                            } else {
-                              remaining -= system;
-                              system = 0;
-                            }
-                            if (remaining > 0) {
-                              if (deposit >= remaining) {
-                                deposit -= remaining;
-                                remaining = 0;
-                              } else {
-                                remaining -= deposit;
-                                deposit = 0;
-                              }
-                              if (remaining > 0) winning -= remaining;
-                            }
-
-                            joinedMatches.add(widget.match.id);
-                            final occupiedCountAfterJoin = currentFilledSlots + 1;
-                            transaction.update(userRef, {
-                              'depositBalance': deposit,
-                              'winningBalance': winning,
-                              'systemBalance': system,
-                              'totalBalance': deposit + winning + system,
-                              'totalMatches': ((userData['totalMatches'] ?? 0) as num).toInt() + 1,
-                              'joinedMatches': joinedMatches,
-                            });
-                            final entryData = <String, dynamic>{
-                              'matchId': widget.match.id,
-                              'userId': user.uid,
-                              'userEmail': user.email,
-                              'ign': ign,
-                              'gameUid': uidVal,
-                              'slot': slotNumber,
-                              'position': positionLabel,
-                              'joinedAt': FieldValue.serverTimestamp(),
-                              'result': 'PENDING',
-                              'kills': 0,
-                              'rank': 0,
-                              'prizeWon': 0,
-                            };
-                            transaction.set(slotEntryRef, entryData);
-                            // Written atomically with the slot and wallet deduction.
-                            // Concurrent joins from the same account contend on this exact doc.
-                            transaction.set(userMatchEntryRef, entryData);
-                            transaction.set(passbookRef, {
-                              'userId': user.uid,
-                              'type': 'MATCH_ENTRY',
-                              'amount': latestEntryFee,
-                              'title': 'Entry Fee: ${widget.match.title}',
-                              'createdAt': FieldValue.serverTimestamp(),
-                            });
-                            transaction.update(matchRef, {
-                              'filledSlots': occupiedCountAfterJoin,
-                            });
-                          });
-
+                          await SecureBackend.instance.joinMatch(
+                            matchId: widget.match.id,
+                            ign: ign,
+                            gameUid: uidVal,
+                            slot: slotNumber,
+                            position: positionLabel,
+                          );
                           await _scheduleMatchNotifications(widget.match);
                           if (!mounted) return;
                           // First close the join form, then automatically return one
@@ -4639,7 +4439,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -4975,164 +4775,34 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final utr = _utrCtrl.text.trim();
-    final amount = int.tryParse(_customAmountCtrl.text.trim());
-
-    if (amount == null || amount < 11 || amount > 1000) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID AMOUNT',
-        message: 'Enter a valid deposit amount between 11 and 1,000 Coins.',
-        icon: Icons.error_outline,
-        color: AppColors.red,
-      );
+    final value = int.tryParse(_customAmountCtrl.text.trim());
+    if (value == null || value < 11 || value > 1000) {
+      showCustomDialog(context: context, title: 'INVALID AMOUNT', message: 'Enter a valid deposit amount between 11 and 1,000 Coins.', icon: Icons.error_outline, color: AppColors.red);
       return;
     }
     if (utr.length < 10) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID UTR NUMBER',
-        message: 'Please enter valid 12-digit UPI Ref / UTR Number.',
-        icon: Icons.receipt_long,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'INVALID UTR NUMBER', message: 'Please enter valid UPI Ref / UTR Number.', icon: Icons.receipt_long, color: AppColors.orange);
       return;
     }
     if (_screenshotBase64 == null) {
-      showCustomDialog(
-        context: context,
-        title: 'PROOF REQUIRED',
-        message: 'Please attach your payment screenshot.',
-        icon: Icons.add_photo_alternate,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'PROOF REQUIRED', message: 'Please attach your payment screenshot.', icon: Icons.add_photo_alternate, color: AppColors.orange);
       return;
     }
-
-    final amountConfirmed = await _showExactAmountConfirmation(
-      context,
-      title: 'CONFIRM DEPOSIT AMOUNT',
-      amount: amount.toString(),
-      description: 'Type the exact amount you selected and paid. The request will not be submitted if it does not match.',
-    );
-    if (!amountConfirmed) return;
-
+    final confirmed = await _showExactAmountConfirmation(context, title: 'CONFIRM DEPOSIT AMOUNT', amount: value.toString(), description: 'Type the exact amount you selected and paid. The request will not be submitted if it does not match.');
+    if (!confirmed) return;
     setState(() => _isSubmitting = true);
-
     try {
-      final duplicateCheck = await FirebaseFirestore.instance
-          .collection('deposit_requests')
-          .where('userId', isEqualTo: user.uid)
-          .where('status', isEqualTo: 'PENDING')
-          .get();
-
-      bool isDuplicate = false;
-      for (var doc in duplicateCheck.docs) {
-        if (doc['utr'] == utr) {
-          isDuplicate = true;
-          break;
-        }
-      }
-
-      if (isDuplicate) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DUPLICATE REQUEST',
-          message:
-              'This UTR number has already been submitted and is pending approval. Please wait or use a different transaction.',
-          icon: Icons.warning_amber,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      final twentyFourHoursAgo =
-          DateTime.now().subtract(const Duration(hours: 24));
-      final recentDeposits = await FirebaseFirestore.instance
-          .collection('deposit_requests')
-          .where('userId', isEqualTo: user.uid)
-          .where('createdAt', isGreaterThan: Timestamp.fromDate(twentyFourHoursAgo))
-          .get();
-
-      if (recentDeposits.docs.length >= 8) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DAILY LIMIT REACHED',
-          message:
-              'You have reached the maximum limit of 8 deposit requests in the last 24 hours. Please try again later.',
-          icon: Icons.block,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      String userName = 'Warrior';
-      String userPhone = '';
-      try {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-        if (userDoc.exists) {
-          final d = userDoc.data()!;
-          userName = d['name'] ?? 'Warrior';
-          userPhone = d['phone'] ?? '';
-        }
-      } catch (_) {}
-
-      await FirebaseFirestore.instance.collection('deposit_requests').add({
-        'userId': user.uid,
-        'userName': userName,
-        'userPhone': userPhone,
-        'userEmail': user.email ?? '',
-        'amount': amount,
-        'utr': utr,
-        'screenshotBase64': _screenshotBase64 ?? '',
-        'hasScreenshot': true,
-        'screenshotName': _screenshotName ?? 'Payment_Proof.jpg',
-        'status': 'PENDING',
-        'timestamp': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 10));
-
-      await FirebaseFirestore.instance.collection('deposits').add({
-        'userId': user.uid,
-        'userEmail': user.email,
-        'amount': amount,
-        'utr': utr,
-        'status': 'PENDING',
-        'createdAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 10));
-
+      await SecureBackend.instance.submitDeposit(
+        amount: value,
+        utr: utr,
+        screenshotBase64: _screenshotBase64!,
+        screenshotName: _screenshotName ?? 'Payment_Proof.jpg',
+      );
       _utrCtrl.clear();
-      setState(() {
-        _screenshotBytes = null;
-        _screenshotBase64 = null;
-        _screenshotName = null;
-      });
-
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'DEPOSIT DISPATCHED! 🚀',
-          message:
-              'Your deposit request of $amount Coins with UTR: $utr has been sent to Admin.',
-          icon: Icons.verified,
-          color: AppColors.green,
-          btnText: 'OK',
-        );
-      }
+      setState(() { _screenshotBytes = null; _screenshotBase64 = null; _screenshotName = null; });
+      if (mounted) showCustomDialog(context: context, title: 'DEPOSIT DISPATCHED! 🚀', message: 'Your deposit request of $value Coins with UTR: $utr has been sent to Admin.', icon: Icons.verified, color: AppColors.green, btnText: 'OK');
     } catch (e) {
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'SUBMISSION FAILED',
-          message: 'Network issue: $e',
-          icon: Icons.error,
-          color: AppColors.red,
-        );
-      }
+      if (mounted) showCustomDialog(context: context, title: 'SUBMISSION FAILED', message: '$e', icon: Icons.error, color: AppColors.red);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -5142,106 +4812,26 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
     final upi = _withdrawUpiCtrl.text.trim();
-    final amount = int.tryParse(_withdrawAmountCtrl.text.trim()) ?? 0;
-
-    if (amount < 11 || amount > 1000) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID AMOUNT',
-        message: 'Withdrawal amount must be between 11 and 1,000 Coins only.',
-        icon: Icons.error_outline,
-        color: AppColors.red,
-      );
+    final value = int.tryParse(_withdrawAmountCtrl.text.trim()) ?? 0;
+    if (value < 11 || value > 1000) {
+      showCustomDialog(context: context, title: 'INVALID AMOUNT', message: 'Withdrawal amount must be between 11 and 1,000 Coins only.', icon: Icons.error_outline, color: AppColors.red);
       return;
     }
-    if (amount > winningBalance) {
-      showCustomDialog(
-        context: context,
-        title: 'INSUFFICIENT WINNINGS',
-        message:
-            'You can only withdraw from your Winning Coins. Current: ${winningBalance.toStringAsFixed(0)} Coins',
-        icon: Icons.account_balance_wallet,
-        color: AppColors.orange,
-      );
+    if (value > winningBalance) {
+      showCustomDialog(context: context, title: 'INSUFFICIENT WINNINGS', message: 'You can only withdraw from your Winning Coins. Current: ${winningBalance.toStringAsFixed(0)} Coins', icon: Icons.account_balance_wallet, color: AppColors.orange);
       return;
     }
     if (upi.isEmpty) {
-      showCustomDialog(
-        context: context,
-        title: 'UPI REQUIRED',
-        message: 'Please enter your registered UPI ID.',
-        icon: Icons.phone_android,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'UPI REQUIRED', message: 'Please enter your registered UPI ID.', icon: Icons.phone_android, color: AppColors.orange);
       return;
     }
-
     setState(() => _isSubmitting = true);
     try {
-      final twentyFourHoursAgo =
-          DateTime.now().subtract(const Duration(hours: 24));
-      final recentWithdrawals = await FirebaseFirestore.instance
-          .collection('withdrawals')
-          .where('userId', isEqualTo: user.uid)
-          .where('createdAt', isGreaterThan: Timestamp.fromDate(twentyFourHoursAgo))
-          .get();
-
-      if (recentWithdrawals.docs.length >= 5) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DAILY LIMIT REACHED',
-          message:
-              'You have reached the maximum limit of 5 withdrawal requests in the last 24 hours. Please try again later.',
-          icon: Icons.block,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      await FirebaseFirestore.instance.collection('withdrawals').add({
-        'userId': user.uid,
-        'userEmail': user.email,
-        'amount': amount,
-        'upiId': upi,
-        'status': 'PENDING',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-        'winningBalance': winningBalance - amount,
-      });
-
-      await FirebaseFirestore.instance.collection('passbook').add({
-        'userId': user.uid,
-        'type': 'WITHDRAWAL_REQUEST',
-        'amount': amount,
-        'title': 'Payout Request to $upi',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      _withdrawAmountCtrl.clear();
-      _withdrawUpiCtrl.clear();
-
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'WITHDRAWAL INITIATED 💸',
-          message: '$amount Coins payout request submitted to $upi.',
-          icon: Icons.account_balance,
-          color: AppColors.green,
-        );
-      }
+      await SecureBackend.instance.submitWithdrawal(amount: value, upiId: upi);
+      _withdrawAmountCtrl.clear(); _withdrawUpiCtrl.clear();
+      if (mounted) showCustomDialog(context: context, title: 'WITHDRAWAL INITIATED 💸', message: '$value Coins payout request submitted to $upi.', icon: Icons.account_balance, color: AppColors.green);
     } catch (e) {
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'WITHDRAWAL ERROR',
-          message: '$e',
-          icon: Icons.error,
-          color: AppColors.red,
-        );
-      }
+      if (mounted) showCustomDialog(context: context, title: 'WITHDRAWAL ERROR', message: '$e', icon: Icons.error, color: AppColors.red);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -6018,11 +5608,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     final matchSnapshot = await FirebaseFirestore.instance.collection('matches').doc(matchId).get();
     if (!matchSnapshot.exists) throw Exception('Selected match no longer exists.');
     final matchData = matchSnapshot.data() as Map<String, dynamic>;
-    final roomId = (matchData['roomId'] ?? '').toString().trim();
-    final roomPassword = (matchData['roomPassword'] ?? '').toString().trim();
-    if (roomId.isEmpty || roomPassword.isEmpty || roomId == 'TBD' || roomPassword == 'TBD') {
-      throw Exception('Set the Room ID and Password for this match before sending its player alert.');
-    }
 
     final entries = await FirebaseFirestore.instance
         .collection('match_entries')
@@ -6036,7 +5621,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     if (userIds.isEmpty) throw Exception('No joined players were found for this match.');
 
     final matchTitle = (matchData['title'] ?? matchId).toString();
-    final completeMessage = '$message\n\nMatch: $matchTitle\nRoom ID: $roomId\nRoom Password: $roomPassword';
+    final completeMessage = '$message\n\nMatch: $matchTitle\nOpen Battle Arena to view room details securely.';
     await _writeNotificationAndPushQueue(
       title: title,
       message: completeMessage,
@@ -6197,15 +5782,12 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       ElevatedButton(
                         onPressed: () async {
                           Navigator.pop(c);
-                          await doc.reference.update({selectedBal: FieldValue.increment(amt)});
-                          await FirebaseFirestore.instance.collection('passbook').add({
-                            'userId': doc.id,
-                            'type': amt > 0 ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
-                            'amount': amt.abs().toDouble(),
-                            'title': 'Admin Adjustment',
-                            'reason': reason,
-                            'createdAt': FieldValue.serverTimestamp(),
-                          });
+                          await SecureBackend.instance.adminAdjustWallet(
+                            userId: doc.id,
+                            bucket: selectedBal,
+                            delta: amt.toDouble(),
+                            reason: reason,
+                          );
                           if (context.mounted) {
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -6227,17 +5809,23 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
   }
 
-  void _editMatchDialog(BuildContext context, TournamentMatch match) {
+  Future<void> _editMatchDialog(BuildContext context, TournamentMatch match) async {
+    Map<String, dynamic> existingSecret = {};
+    try {
+      existingSecret = await SecureBackend.instance.adminGetMatchSecret(match.id);
+    } catch (e) {
+      debugPrint('Could not load existing room credentials: $e');
+    }
     final titleCtrl = TextEditingController(text: match.title);
     final mapCtrl = TextEditingController(text: match.map);
     final entryCtrl = TextEditingController(text: match.entryFee.toString());
     final prizeCtrl = TextEditingController(text: match.prizePool.toString());
     final perKillCtrl = TextEditingController(text: match.perKill.toString());
     final timeCtrl = TextEditingController(text: match.matchTime);
-    final roomCtrl = TextEditingController(text: match.roomId);
-    final passCtrl = TextEditingController(text: match.roomPassword);
+    final roomCtrl = TextEditingController(text: (existingSecret['roomId'] ?? '').toString());
+    final passCtrl = TextEditingController(text: (existingSecret['roomPassword'] ?? '').toString());
 
-    showModalBottomSheet(
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -6303,10 +5891,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       final newPrize = int.tryParse(prizeCtrl.text.trim()) ?? match.prizePool;
                       final newKill = int.tryParse(perKillCtrl.text.trim()) ?? match.perKill;
                       final newTime = timeCtrl.text.trim().isEmpty ? match.matchTime : timeCtrl.text.trim();
-                      final newRoom = roomCtrl.text.trim().isEmpty ? match.roomId : roomCtrl.text.trim();
-                      final newPass = passCtrl.text.trim().isEmpty ? match.roomPassword : passCtrl.text.trim();
+                      final newRoom = roomCtrl.text.trim();
+                      final newPass = passCtrl.text.trim();
                       
                       try {
+                        if (newRoom.isNotEmpty != newPass.isNotEmpty) {
+                          throw Exception('Enter both Room ID and Room Password together.');
+                        }
                         await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
                           'title': newTitle,
                           'map': newMap,
@@ -6315,10 +5906,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'perKill': newKill,
                           'matchTime': newTime,
                           if (_parseMatchTime(newTime) != null) 'scheduledAt': Timestamp.fromDate(_parseMatchTime(newTime)!),
-                          'roomId': newRoom,
-                          'roomPassword': newPass,
                           'updatedAt': FieldValue.serverTimestamp(),
                         }, SetOptions(merge: true));
+                        if (newRoom.isNotEmpty && newPass.isNotEmpty) {
+                          await SecureBackend.instance.adminSaveMatchSecrets(matchId: match.id, roomId: newRoom, roomPassword: newPass);
+                        }
                         
                         if (context.mounted) {
                           Navigator.pop(ctx);
@@ -6341,6 +5933,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         );
       },
     );
+    titleCtrl.dispose();
+    mapCtrl.dispose();
+    entryCtrl.dispose();
+    prizeCtrl.dispose();
+    perKillCtrl.dispose();
+    timeCtrl.dispose();
+    roomCtrl.dispose();
+    passCtrl.dispose();
   }
 
     void _viewScreenshotDialog(BuildContext context, String? base64String, String utr, String amount, String userName) {
@@ -6426,37 +6026,26 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   void _promptAdminPassword(String type, VoidCallback onSuccess) {
-    final pwdCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: Text('SECURITY CHECK', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: pwdCtrl,
-          obscureText: true,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: InputDecoration(
-            labelText: 'Enter $type Password',
-            filled: true,
-            fillColor: AppColors.surfaceLight,
-            border: const OutlineInputBorder(),
-          ),
-        ),
+        title: const Text('ADMIN CLAIM CHECK', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+        content: Text('Verify your signed-in Firebase admin claim to continue with $type review.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black),
-            onPressed: () {
-              final pwd = pwdCtrl.text.trim();
-              if (type == 'Deposit' && pwd == AppConfig.depositAdminPassword) {
-                Navigator.pop(ctx);
-                onSuccess();
-              } else if (type == 'Withdrawal' && pwd == AppConfig.withdrawAdminPassword) {
-                Navigator.pop(ctx);
-                onSuccess();
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('Incorrect Password!')));
+            onPressed: () async {
+              try {
+                if (await _hasAdminClaim()) {
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  onSuccess();
+                } else {
+                  if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Admin claim not found. Ask the project owner to provision your Auth UID.')));
+                }
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Could not verify admin claim: $e')));
               }
             },
             child: const Text('VERIFY'),
@@ -6472,65 +6061,25 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: Text('REJECT $type', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLines: 3,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: InputDecoration(
-            labelText: 'Reason for Rejection',
-            filled: true,
-            fillColor: AppColors.surfaceLight,
-            border: const OutlineInputBorder(),
-          ),
-        ),
+        title: Text('REJECT $type', style: const TextStyle(color: AppColors.red, fontWeight: FontWeight.bold)),
+        content: TextField(controller: reasonCtrl, maxLines: 3, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Reason for Rejection', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white),
             onPressed: () async {
               final reason = reasonCtrl.text.trim();
-              if (reason.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a reason.')));
-                return;
-              }
-              Navigator.pop(ctx);
+              if (reason.isEmpty) { ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Please enter a reason.'))); return; }
               try {
                 if (type == 'Deposit') {
-                  await doc.reference.update({'status': 'REJECTED', 'rejectReason': reason, 'rejectedAt': FieldValue.serverTimestamp()});
-                  await FirebaseFirestore.instance.collection('notifications').add({
-                    'userId': doc['userId'],
-                    'title': 'Deposit Rejected',
-                    'desc': 'Your deposit of ${doc['amount']} Coins was rejected. Reason: $reason',
-                    'cat': 'WALLET',
-                    'color': 'red',
-                    'createdAt': FieldValue.serverTimestamp(),
-                  });
+                  await SecureBackend.instance.adminReviewDeposit(requestId: doc.id, approve: false, reason: reason);
                 } else {
-                  final uRef = FirebaseFirestore.instance.collection('users').doc(doc['userId']);
-                  final uSnap = await uRef.get();
-                  if (uSnap.exists) {
-                    final curWin = ((uSnap.data()!['winningBalance'] ?? 0) as num).toDouble();
-                    final refund = ((doc['amount'] as num)).toDouble();
-                    await uRef.update({'winningBalance': curWin + refund});
-                  }
-                  await doc.reference.update({'status': 'REJECTED', 'rejectReason': reason, 'rejectedAt': FieldValue.serverTimestamp()});
-                  await FirebaseFirestore.instance.collection('notifications').add({
-                    'userId': doc['userId'],
-                    'title': 'Withdrawal Rejected',
-                    'desc': 'Your withdrawal of ${doc['amount']} Coins was rejected & refunded. Reason: $reason',
-                    'cat': 'WALLET',
-                    'color': 'red',
-                    'createdAt': FieldValue.serverTimestamp(),
-                  });
+                  await SecureBackend.instance.adminReviewWithdrawal(requestId: doc.id, approve: false, reason: reason);
                 }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Request Rejected Successfully')));
-                }
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Request rejected safely.')));
               } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-                }
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Rejection failed: $e')));
               }
             },
             child: const Text('REJECT'),
@@ -6542,71 +6091,28 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
   Future<void> _approveDeposit(BuildContext context, DocumentSnapshot doc) async {
     final data = doc.data() as Map<String, dynamic>;
-    if (data['status'] == 'APPROVED') {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('This deposit is already approved!')));
-      }
+    if (data['status'] != 'PENDING') {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This deposit is no longer pending.')));
       return;
     }
-    final userId = data['userId'] as String;
-    final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
-    final exactAmountText = amount == amount.truncateToDouble()
-        ? amount.toInt().toString()
-        : amount.toString();
-    final amountConfirmed = await _showExactAmountConfirmation(
-      context,
-      title: 'VERIFY BANK DEPOSIT',
-      amount: exactAmountText,
-      description: 'Check the bank/UPI statement first, then type the exact received amount to approve this deposit.',
-    );
-    if (!amountConfirmed) return;
-
+    final value = (data['amount'] as num).toDouble();
+    final amountText = value == value.truncateToDouble() ? value.toInt().toString() : value.toString();
+    final confirmed = await _showExactAmountConfirmation(context, title: 'VERIFY BANK DEPOSIT', amount: amountText, description: 'Check the bank/UPI statement first, then type the exact received amount to approve this deposit.');
+    if (!confirmed) return;
     try {
-      final userRef = FirebaseFirestore.instance.collection('users').doc(userId);
-      final requestRef = doc.reference;
-
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        DocumentSnapshot requestSnap = await transaction.get(requestRef);
-        if (requestSnap.get('status') == 'APPROVED') {
-          throw Exception('This deposit is already approved!');
-        }
-        transaction.set(userRef, {'depositBalance': FieldValue.increment(amount), 'totalBalance': FieldValue.increment(amount)}, SetOptions(merge: true));
-        final passRef = FirebaseFirestore.instance.collection('passbook').doc();
-        transaction.set(passRef, {'userId': userId, 'type': 'DEPOSIT_APPROVED', 'amount': amount, 'title': 'Deposit Approved (UTR: $utr)', 'createdAt': FieldValue.serverTimestamp()});
-        final notifRef = FirebaseFirestore.instance.collection('notifications').doc();
-        transaction.set(notifRef, {'title': 'Deposit Approved: $amount Coins', 'desc': 'Your UTR $utr has been approved and $amount Coins credited.', 'cat': 'WALLET', 'color': 'gold', 'createdAt': FieldValue.serverTimestamp(), 'userId': userId});
-        transaction.update(requestRef, {'status': 'APPROVED', 'approvedAt': FieldValue.serverTimestamp()});
-      });
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount Coins approved!')));
-      }
+      await SecureBackend.instance.adminReviewDeposit(requestId: doc.id, approve: true);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Deposit approved and credited exactly once.')));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error approving: ${e.toString().replaceAll('Exception: ', '')}')));
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Deposit approval failed: $e')));
     }
   }
 
   void _approveWithdrawal(BuildContext context, DocumentSnapshot doc) async {
     try {
-      await doc.reference.update({'status': 'COMPLETED', 'completedAt': FieldValue.serverTimestamp()});
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'userId': doc['userId'],
-        'title': 'Withdrawal Approved 💸',
-        'desc': 'Your withdrawal of ${doc['amount']} Coins has been processed to your UPI ID.',
-        'cat': 'WALLET',
-        'color': 'green',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Withdrawal Marked as PAID!')));
-      }
+      await SecureBackend.instance.adminReviewWithdrawal(requestId: doc.id, approve: true);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Withdrawal marked as paid.')));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Withdrawal update failed: $e')));
     }
   }
 
@@ -6781,8 +6287,24 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
           onPressed: () {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+            final cloneData = Map<String, dynamic>.from(d)
+              ..remove('scheduledAt')
+              ..remove('roomId')
+              ..remove('roomPassword')
+              ..remove('resultTime')
+              ..remove('resultNote')
+              ..remove('cancelReason')
+              ..remove('isRoomRevealed');
+            FirebaseFirestore.instance.collection('matches').doc(newId).set({
+              ...cloneData,
+              // Room credentials belong only in the admin-only match_secrets collection.
+              'status': 'UPCOMING',
+              'filledSlots': 0,
+              'matchTime': 'TBD',
+              'createdAt': FieldValue.serverTimestamp(),
+              'isDeleted': false,
+            });
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please set a new time and room details.')));
           }
         ),
       ],
@@ -6834,16 +6356,12 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                                       final reason = reasonCtrl.text.trim();
                                       if (reason.isEmpty) return;
                                       Navigator.pop(c);
-                                      final entries = await FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: doc.id).get();
-                                      final uniqueEntries = _deduplicateMatchEntryDocs(entries.docs);
-                                      for (var e in uniqueEntries) {
-                                        final uId = e['userId'];
-                                        await FirebaseFirestore.instance.collection('users').doc(uId).update({'depositBalance': FieldValue.increment(d['entryFee'])}); 
-                                        await FirebaseFirestore.instance.collection('passbook').add({'userId': uId, 'type': 'MATCH_CANCELLED', 'amount': d['entryFee'], 'title': 'Refund: Match Cancelled', 'reason': reason, 'createdAt': FieldValue.serverTimestamp()});
-                                        await FirebaseFirestore.instance.collection('notifications').add({'userId': uId, 'title': 'Match Cancelled', 'desc': 'Match ${doc.id} was cancelled. Reason: $reason. ${d['entryFee']} Coins refunded.', 'createdAt': FieldValue.serverTimestamp()});
+                                      try {
+                                        await SecureBackend.instance.adminCancelMatch(matchId: doc.id, reason: reason);
+                                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match cancelled. Refunds processed exactly once where wallet debit history is available.')));
+                                      } catch (e) {
+                                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Cancellation blocked: $e')));
                                       }
-                                      await doc.reference.update({'status': 'CANCELLED', 'cancelReason': reason});
-                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
                                     }, child: const Text('CANCEL & REFUND'))
                                   ]
                                 ));
@@ -6858,7 +6376,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultEntryScreen(match: m)));
                               }, 
                               child: const Text('RESULT', style: TextStyle(fontSize: 11))
@@ -6866,7 +6384,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: d['roomId'] ?? 'TBD', roomPassword: d['roomPassword'] ?? 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 _editMatchDialog(context, m);
                               }, 
                               child: const Text('EDIT', style: TextStyle(fontSize: 11))
@@ -6961,7 +6479,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   final data = doc.data() as Map<String, dynamic>;
                   if (data['status'] == 'RESULTED' || data['status'] == 'CANCELLED') {
                     final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
-                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
+                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: effectiveStatus, roomId: 'TBD', roomPassword: 'TBD', scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null, rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
                   }
                 }
               }
@@ -7062,7 +6580,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'scheduledAt': Timestamp.fromDate(parsedSchedule), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'scheduledAt': Timestamp.fromDate(parsedSchedule), 'status': 'UPCOMING', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -7105,7 +6623,18 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                               const SizedBox(width: 12),
                               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(d['name'] ?? 'Warrior', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Text(d['email'] ?? '', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), Text('Phone: ${d['phone'] ?? 'N/A'}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)), if (isBlocked && d['blockReason'] != null) Text('Reason: ${d['blockReason']}', style: const TextStyle(fontSize: 10, color: AppColors.red, fontWeight: FontWeight.bold))])),
                               IconButton(icon: const Icon(Icons.info_outline, color: AppColors.gold), onPressed: () => _showUserDetailsDialog(doc)),
-                              Switch(value: isBlocked, activeColor: AppColors.red, onChanged: (val) { if (val) { _showBlockReasonDialog(doc); } else { doc.reference.update({'isBlocked': false, 'blockReason': FieldValue.delete()}); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('User Unblocked!'))); } }),
+                              Switch(value: isBlocked, activeColor: AppColors.red, onChanged: (val) async {
+                                if (val) {
+                                  _showBlockReasonDialog(doc);
+                                } else {
+                                  try {
+                                    await SecureBackend.instance.adminSetUserBlocked(userId: doc.id, blocked: false);
+                                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('User Unblocked!')));
+                                  } catch (e) {
+                                    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unblock failed: $e')));
+                                  }
+                                }
+                              }),
                             ],
                           ),
                         );
@@ -7236,7 +6765,16 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         content: TextField(controller: reasonCtrl, maxLines: 3, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Reason for Blocking', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () async { final reason = reasonCtrl.text.trim(); if (reason.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a reason.'))); return; } await doc.reference.update({'isBlocked': true, 'blockReason': reason}); if (ctx.mounted) { Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('User Blocked!'))); } }, child: const Text('BLOCK USER')),
+          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () async {
+            final reason = reasonCtrl.text.trim();
+            if (reason.isEmpty) { ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Please enter a reason.'))); return; }
+            try {
+              await SecureBackend.instance.adminSetUserBlocked(userId: doc.id, blocked: true, reason: reason);
+              if (ctx.mounted) { Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('User Blocked!'))); }
+            } catch (e) {
+              if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Block failed: $e')));
+            }
+          }, child: const Text('BLOCK USER')),
         ],
       ),
     );
@@ -7290,48 +6828,24 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
 
   void _submitResults(List<QueryDocumentSnapshot<Map<String, dynamic>>> entries, Map<String, TextEditingController> killsCtrl, Map<String, TextEditingController> prizeCtrl, Map<String, TextEditingController> rankCtrl) async {
     setState(() => _isProcessing = true);
-    final batch = FirebaseFirestore.instance.batch();
     try {
-      for (var doc in entries) {
-        final data = doc.data() as Map<String, dynamic>;
-        final userId = data['userId'];
-        final kills = int.tryParse(killsCtrl[doc.id]!.text) ?? 0;
-        final prize = double.tryParse(prizeCtrl[doc.id]!.text) ?? 0.0;
-        final rank = int.tryParse(rankCtrl[doc.id]!.text) ?? 0; // 🔥 Manual Rank
-
-        if (kills > 0 || prize > 0 || rank > 0) {
-          batch.update(doc.reference, {'kills': kills, 'prizeWon': prize, 'result': prize > 0 ? 'WIN' : 'LOSS', 'rank': rank});
-          final userRef = FirebaseFirestore.instance.collection('users').doc(userId);
-          final userSnapshot = await userRef.get();
-          final userData = userSnapshot.data() ?? <String, dynamic>{};
-          final lifetimeWonBefore = (userData['totalWonCoins'] as num?)?.toDouble() ??
-              (userData['winningBalance'] as num?)?.toDouble() ?? 0.0;
-          batch.set(userRef, {
-            'winningBalance': FieldValue.increment(prize),
-            'totalBalance': FieldValue.increment(prize),
-            'totalWonCoins': lifetimeWonBefore + prize,
-            'totalKills': FieldValue.increment(kills),
-            'totalWins': prize > 0 ? FieldValue.increment(1) : FieldValue.increment(0),
-          }, SetOptions(merge: true));
-          
-          if (prize > 0) {
-            final passRef = FirebaseFirestore.instance.collection('passbook').doc();
-            batch.set(passRef, {'userId': userId, 'type': 'MATCH_WON', 'amount': prize, 'title': 'Prize Won: ${widget.match.title}', 'createdAt': FieldValue.serverTimestamp()});
-            final notifRef = FirebaseFirestore.instance.collection('notifications').doc();
-            batch.set(notifRef, {'userId': userId, 'title': 'Match Result Published!', 'desc': 'You won $prize Coins in ${widget.match.title}.', 'cat': 'RESULT', 'color': 'green', 'createdAt': FieldValue.serverTimestamp()});
-          }
-        }
+      final results = <Map<String, dynamic>>[];
+      final seenUsers = <String>{};
+      for (final doc in entries) {
+        final data = doc.data();
+        final uid = (data['userId'] ?? '').toString();
+        if (uid.isEmpty || !seenUsers.add(uid)) continue;
+        final kills = int.tryParse(killsCtrl[doc.id]?.text ?? '0') ?? 0;
+        final prize = double.tryParse(prizeCtrl[doc.id]?.text ?? '0') ?? 0;
+        final rank = int.tryParse(rankCtrl[doc.id]?.text ?? '0') ?? 0;
+        if (kills < 0 || prize < 0 || rank < 0) throw Exception('Kills, prize and rank cannot be negative.');
+        results.add({'userId': uid, 'kills': kills, 'prize': prize, 'rank': rank});
       }
-      final matchRef = FirebaseFirestore.instance.collection('matches').doc(widget.match.id);
-      
-      // 🔥 Result Time Save karne ka logic
-      final now = DateTime.now();
-      final formattedTime = '${now.day}/${now.month}/${now.year} at ${now.hour}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}';
-      
-      batch.set(matchRef, {'status': 'RESULTED', 'resultTime': formattedTime, 'resultNote': _resultNoteCtrl.text.trim(), 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-
-      await batch.commit();
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ All Results Submitted & Coins Distributed!'))); Navigator.pop(context); }
+      await SecureBackend.instance.adminSettleMatch(matchId: widget.match.id, resultNote: _resultNoteCtrl.text.trim(), results: results);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Results submitted and wallet payouts settled exactly once.')));
+        Navigator.pop(context);
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error: $e')));
     } finally {
@@ -7440,7 +6954,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('users').where('isAdmin', isEqualTo: false).snapshots(),
+              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
@@ -7457,7 +6971,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   if (_selectedFilter == 1 && won <= 0) continue;
                   realList.add(LeaderboardEntry(
                     rank: 0,
-                    name: data['name'] ?? 'Warrior',
+                    name: data['displayName'] ?? 'Warrior',
                     kills: kills,
                     won: won,
                     avatar: '⚡',
@@ -7562,11 +7076,10 @@ class EarnScreen extends StatelessWidget {
             final data = snapshot.data!.data() as Map<String, dynamic>;
             final storedCode = (data['myReferralCode'] ?? '').toString().trim();
             final username = (data['username'] ?? data['name'] ?? '').toString().trim();
-            if (username.isNotEmpty) {
-              // Referral identity is the player's username, never a generated alias.
-              referralCode = username.toUpperCase().replaceAll(RegExp(r'\s+'), '');
-            } else if (storedCode.isNotEmpty) {
+            if (storedCode.isNotEmpty) {
               referralCode = storedCode.toUpperCase();
+            } else if (username.isNotEmpty) {
+              referralCode = username.toUpperCase().replaceAll(RegExp(r'\s+'), '');
             }
           }
 
@@ -7645,26 +7158,29 @@ class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
 
   void _showAdminPasswordDialog(BuildContext context) {
-    final pwdCtrl = TextEditingController();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface, 
+        backgroundColor: AppColors.surface,
         title: const Text('ADMIN SECURITY', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-        content: TextField(controller: pwdCtrl, obscureText: true, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Enter Admin Panel Password', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+        content: const Text('The admin panel is protected by your Firebase Authentication custom claim.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black), 
-            onPressed: () { 
-              if (pwdCtrl.text.trim() == AppConfig.adminPanelPassword) { 
-                Navigator.pop(ctx); 
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen())); 
-              } else { 
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('Incorrect Password!'))); 
-              } 
-            }, 
-            child: const Text('VERIFY')
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+            onPressed: () async {
+              try {
+                if (await _hasAdminClaim()) {
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (context.mounted) Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen()));
+                } else if (ctx.mounted) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(const SnackBar(content: Text('Admin claim missing. Provision this Firebase Auth UID first.')));
+                }
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('Admin verification failed: $e')));
+              }
+            },
+            child: const Text('VERIFY'),
           ),
         ],
       ),
@@ -7867,14 +7383,16 @@ class MyMatchesScreen extends StatelessWidget {
                 for(var id in joinedIds) {
                   if(fsMatches.containsKey(id)) {
                     final data = fsMatches[id]!;
+                    if (data['isDeleted'] == true) continue;
                     final mData = kGameModes.firstWhere((g) => g.title == data['mode'], orElse: () => kGameModes.first);
-                    
-                    // 🔥 Yahan isDeleted filter nahi lagaya taaki result tab se match delete na ho
+                    final storedStatus = (data['status'] ?? 'UPCOMING').toString();
+                    final scheduledTime = data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null;
+                    final effectiveStatus = storedStatus == 'UPCOMING' && scheduledTime != null && DateTime.now().isAfter(scheduledTime) ? 'ONGOING' : storedStatus;
                     myMatches.add(TournamentMatch(
                       id: id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? mData.banner, 
                       prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, 
                       totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', 
-                      status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']
+                      status: effectiveStatus, roomId: 'TBD', roomPassword: 'TBD', scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null, rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']
                     ));
                   }
                 }
@@ -8040,14 +7558,15 @@ class MatchResultDetailScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('MATCH RESULT', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface, elevation: 0),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: match.id).snapshots(),
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: match.id).snapshots(),
         builder: (context, snap) {
           if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
           
-          final allEntries = _deduplicateMatchEntryDocs(snap.data!.docs).map((d) => d.data()).toList();
+          final allEntries = snap.data!.docs.map((d) => d.data()).toList();
           if (allEntries.isEmpty) return const Center(child: Text('Result data not found.', style: TextStyle(color: AppColors.textSecondary)));
 
-          final myEntry = allEntries.firstWhere((e) => e['userId'] == user?.uid, orElse: () => {});
+          final myPlayerKey = user == null ? '' : crypto.sha256.convert(utf8.encode('${match.id}|${user.uid}')).toString();
+          final myEntry = allEntries.firstWhere((e) => e['playerKey'] == myPlayerKey, orElse: () => {});
           final bool isWin = myEntry['result'] == 'WIN'; final int myKills = (myEntry['kills'] as num?)?.toInt() ?? 0; final int myRank = (myEntry['rank'] as num?)?.toInt() ?? 0; final double myPrize = (myEntry['prizeWon'] as num?)?.toDouble() ?? 0.0;
 
           allEntries.sort((a, b) {
@@ -8504,15 +8023,19 @@ class NotificationsScreen extends StatelessWidget {
                 style: TextStyle(color: AppColors.textSecondary),
               ),
             )
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              // Do not read the entire collection and filter it on the device.
-              // Player security rules commonly allow only their own notifications
-              // plus documents addressed to ALL; the unrestricted query is denied.
-              stream: FirebaseFirestore.instance
-                  .collection('notifications')
-                  .where('userId', whereIn: [user.uid, 'ALL'])
-                  .snapshots(),
-              builder: (ctx, snap) {
+          : FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              future: FirebaseFirestore.instance.collection('users').doc(user.uid).get(),
+              builder: (ctx, profileSnap) {
+                if (!profileSnap.hasData || !profileSnap.data!.exists) return const Center(child: PremiumLoadingView(compact: true));
+                final createdAt = profileSnap.data!.data()?['createdAt'];
+                if (createdAt is! Timestamp) return const Center(child: Text('Account notification history is being prepared.', style: TextStyle(color: AppColors.textSecondary)));
+                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  // Query includes the account creation boundary required by Firestore Rules.
+                  stream: FirebaseFirestore.instance.collection('notifications')
+                    .where('userId', whereIn: [user.uid, 'ALL'])
+                    .where('createdAt', isGreaterThanOrEqualTo: createdAt)
+                    .snapshots(),
+                  builder: (ctx, snap) {
                 if (snap.hasError) {
                   debugPrint('Notifications stream error: ${snap.error}');
                   return const Center(
@@ -8636,6 +8159,8 @@ class NotificationsScreen extends StatelessWidget {
                         ],
                       ),
                     );
+                  },
+                );
                   },
                 );
               },

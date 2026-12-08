@@ -1,0 +1,14 @@
+{
+  "name": "battle-arena-functions",
+  "private": true,
+  "main": "index.js",
+  "engines": { "node": "20" },
+  "scripts": {
+    "lint": "node --check index.js && node --check domain.js",
+    "test": "node --test ../tests/backend.unit.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.1"
+  }
+}

@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+'use strict';
+// DRY RUN by default. Builds safe leaderboard and match_roster projections from legacy records.
+// No wallet, passbook, or match_entries document is changed or deleted.
+const fs = require('node:fs');
+const path = require('node:path');
+const admin = require('firebase-admin');
+const crypto = require('node:crypto');
+const hash = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+async function main() {
+  const apply = process.argv.includes('--apply');
+  const key = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  if (!key || !fs.existsSync(path.resolve(key))) throw new Error('Set GOOGLE_APPLICATION_CREDENTIALS to a private service-account JSON file.');
+  admin.initializeApp({ credential: admin.credential.cert(require(path.resolve(key))) });
+  const db = admin.firestore();
+  const [users, entries] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get()]);
+  let leaderboardCreated = 0, rosterCreated = 0, skipped = 0;
+  for (const doc of users.docs) {
+    const u = doc.data();
+    if (u.role === 'admin' || u.isAdmin === true || u.isBlocked === true) continue;
+    const ref = db.collection('leaderboard').doc(hash(doc.id)); const old = await ref.get();
+    if (old.exists) continue;
+    leaderboardCreated++;
+    if (apply) await ref.create({ displayName: String(u.username || u.name || 'Player').slice(0, 80), totalKills: Number(u.totalKills || 0), totalWonCoins: Number(u.totalWonCoins || 0), updatedAt: admin.firestore.FieldValue.serverTimestamp() });
+  }
+  const selected = new Map();
+  for (const doc of entries.docs) {
+    const row = doc.data();
+    if (!row.matchId || !row.userId) { skipped++; continue; }
+    const keyId = `${row.matchId}__${hash(`${row.matchId}|${row.userId}`)}`;
+    if (!selected.has(keyId)) selected.set(keyId, row);
+    else {
+      const old = selected.get(keyId);
+      const oldSlot = Number(old.slot || 0), newSlot = Number(row.slot || 0);
+      if (newSlot && (!oldSlot || newSlot < oldSlot)) selected.set(keyId, row);
+    }
+  }
+  for (const [id, row] of selected) {
+    const ref = db.collection('match_roster').doc(id); const old = await ref.get();
+    if (old.exists) continue;
+    rosterCreated++;
+    const user = users.docs.find((u) => u.id === row.userId)?.data() || {};
+    const safe = {
+      matchId: row.matchId, playerKey: hash(`${row.matchId}|${row.userId}`),
+      displayName: String(user.username || user.name || 'Player').slice(0, 80),
+      ign: String(row.ign || 'Player').slice(0, 80), slot: Number(row.slot || 0),
+      position: String(row.position || ''), result: String(row.result || 'PENDING'),
+      kills: Number(row.kills || 0), rank: Number(row.rank || 0), prizeWon: Number(row.prizeWon || 0)
+    };
+    if (apply) await ref.create(safe);
+  }
+  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, leaderboardCreated, rosterCreated, skipped }, null, 2));
+}
+main().catch((error) => { console.error(error.message); process.exit(1); });

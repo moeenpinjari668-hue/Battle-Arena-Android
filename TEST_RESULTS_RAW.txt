@@ -1,0 +1,100 @@
+=== npm run test:unit ===
+
+> test:unit
+> node --test tests/backend.unit.test.js
+
+TAP version 13
+# Subtest: wallet debit preserves system -> deposit -> winning priority and exact bucket breakdown
+ok 1 - wallet debit preserves system -> deposit -> winning priority and exact bucket breakdown
+  ---
+  duration_ms: 5.181878
+  type: 'test'
+  ...
+# Subtest: wallet debit refuses insufficient funds without producing a partial debit
+ok 2 - wallet debit refuses insufficient funds without producing a partial debit
+  ---
+  duration_ms: 0.649527
+  type: 'test'
+  ...
+# Subtest: amount validation rejects NaN, negative, and excessive values
+ok 3 - amount validation rejects NaN, negative, and excessive values
+  ---
+  duration_ms: 0.251329
+  type: 'test'
+  ...
+# Subtest: UTR normalization is case-insensitive and hashes normalized value
+ok 4 - UTR normalization is case-insensitive and hashes normalized value
+  ---
+  duration_ms: 0.920265
+  type: 'test'
+  ...
+# Subtest: rolling 24-hour rate limit retains recent timestamps and expires old timestamps
+ok 5 - rolling 24-hour rate limit retains recent timestamps and expires old timestamps
+  ---
+  duration_ms: 0.502306
+  type: 'test'
+  ...
+# Subtest: domain helpers do not expose raw UTR in claim identifier
+ok 6 - domain helpers do not expose raw UTR in claim identifier
+  ---
+  duration_ms: 0.294973
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 112.297618
+
+=== npm run lint:backend ===
+
+> lint:backend
+> node --check functions/index.js && node --check functions/domain.js
+
+
+=== node syntax checks ===
+PASS scripts/backfill-account-created-at.js
+PASS scripts/backfill-phone-claims.js
+PASS scripts/backfill-referral-codes.js
+PASS scripts/backfill-safe-projections.js
+PASS scripts/backfill-utr-claims.js
+PASS scripts/migrate-match-secrets.js
+PASS scripts/provision-admin-claim.js
+PASS tests/backend.unit.test.js
+PASS tests/firestore.rules.test.js
+PASS functions/index.js
+PASS functions/domain.js
+
+=== JSON/YAML parse ===
+PASS firebase.json
+PASS firestore.indexes.json
+PASS package.json
+PASS functions/package.json
+PASS .firebaserc
+PASS pubspec.yaml
+
+=== Static source guards ===
+PASS no client wallet field writes detected in main.dart
+PASS no room secrets read from match docs in main.dart
+
+=== Tool availability ===
+NOT AVAILABLE: firebase CLI missing
+NOT AVAILABLE: Flutter SDK missing
+NOT AVAILABLE: Dart SDK missing
+NOT TESTED: Firestore Emulator assertions and Flutter build/analyze.
+
+=== npm run test:rules attempt ===
+
+> test:rules
+> firebase emulators:exec --project demo-battle-arena-rules --only firestore "node --test tests/firestore.rules.test.js"
+
+sh: 1: firebase: not found
+EXIT_CODE=127
+PASS balanced delimiters (limited static scan only)
+
+=== Flutter callable name cross-check ===
+PASS all 12 SecureBackend callable names have matching onCall exports.
