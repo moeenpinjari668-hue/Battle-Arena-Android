@@ -7560,7 +7560,19 @@ class MatchResultDetailScreen extends StatelessWidget {
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: match.id).snapshots(),
         builder: (context, snap) {
-          if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
+          if (snap.hasError) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Unable to load match results. Please check your connection and try again.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppColors.red),
+                  ),
+                ),
+              );
+            }
+            if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
           
           final allEntries = snap.data!.docs.map((d) => d.data()).toList();
           if (allEntries.isEmpty) return const Center(child: Text('Result data not found.', style: TextStyle(color: AppColors.textSecondary)));
