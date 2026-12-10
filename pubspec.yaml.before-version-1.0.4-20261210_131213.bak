@@ -1,0 +1,39 @@
+
+name: battle_arena
+description: "Battle Arena - Ultra Premium Esports Tournament App"
+publish_to: "none"
+version: 1.0.3+5
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  google_fonts: ^6.1.0
+
+  firebase_core: ^2.27.0
+  firebase_auth: ^4.17.8
+  cloud_firestore: ^4.15.8
+  cloud_functions: ^4.6.8
+  crypto: ^3.0.3
+
+  url_launcher: ^6.3.0
+  image_picker: ^1.0.7
+
+  firebase_messaging: ^14.7.10
+  firebase_crashlytics: ^3.4.9
+
+  package_info_plus: ^8.0.0
+  flutter_local_notifications: ^17.1.2
+  connectivity_plus: ^6.0.3
+  shared_preferences: ^2.2.3
+  timezone: ^0.9.4
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/
+    

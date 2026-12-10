@@ -22,6 +22,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'secure_backend.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -571,6 +572,11 @@ final List<TournamentMatch> kMatches = [
 ];
 
 String _normalizeModeKey(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+bool _isDuoTournament(TournamentMatch match) {
+  final modeKey = _normalizeModeKey('${match.mode} ${match.title}');
+  return modeKey.contains('duo');
+}
 
 bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
   final selected = _normalizeModeKey(mode.title);
@@ -1288,74 +1294,17 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         final cred = await FirebaseAuth.instance
-            .createUserWithEmailAndPassword(email: email, password: password);
-        final user = cred.user;
-        
-        if (user != null) {
-          final isAdmin = email.toLowerCase() == AppConfig.adminEmail.toLowerCase();
-          final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
-          // Referral code is the registering player's own username in uppercase.
-          // The username is kept intact; do not generate random Warrior/ARENA codes.
-          final generatedReferral = rawName.trim().toUpperCase();
-
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-            'uid': user.uid,
-            'name': rawName,
-            'username': rawName.trim().toUpperCase(),
-            'email': email,
-            'phone': phone,
-            'myReferralCode': generatedReferral,
-            'depositBalance': 0.0,
-            'winningBalance': 0.0,
-            'totalWonCoins': 0.0,
-            'systemBalance': 0.0,
-            'totalBalance': 0.0,
-            'totalMatches': 0,
-            'totalWins': 0,
-            'totalKills': 0,
-            'joinedMatches': <String>[],
-            'role': isAdmin ? 'admin' : 'player',
-            'isAdmin': isAdmin,
-            'isBlocked': false,
-            'hasSeenTutorial': false,
-            'lastBonusDate': '',
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-
-          final refCode = _referral.text.trim().toUpperCase();
-          if (refCode.isNotEmpty) {
-            try {
-              final referrerQuery = await FirebaseFirestore.instance
-                  .collection('users')
-                  .where('myReferralCode', isEqualTo: refCode)
-                  .get();
-              if (referrerQuery.docs.isNotEmpty) {
-                await referrerQuery.docs.first.reference.update({
-                  'winningBalance': FieldValue.increment(5),
-                  'totalBalance': FieldValue.increment(5),
-                });
-                await FirebaseFirestore.instance.collection('passbook').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'type': 'REFERRAL_BONUS',
-                  'amount': 5.0,
-                  'title': 'Referral Bonus from $rawName',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-                await FirebaseFirestore.instance.collection('notifications').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'title': 'Referral Bonus! 🎁',
-                  'desc': 'You earned 5 Coins because $rawName joined using your code.',
-                  'cat': 'WALLET',
-                  'color': 'green',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-              }
-            } catch (e) {
-              debugPrint('Referral error: $e');
-            }
+                  .createUserWithEmailAndPassword(email: email, password: password);
+          final user = cred.user;
+          if (user != null) {
+            final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
+            await SecureBackend.instance.ensureProfile(
+              name: rawName,
+              phone: phone,
+              referralCode: _referral.text.trim().toUpperCase(),
+            );
           }
-        }
-      } else {
+        } else {
         await FirebaseAuth.instance
             .signInWithEmailAndPassword(email: email, password: password);
       }
@@ -4634,6 +4583,8 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
     final ignCtrl = TextEditingController();
     final uidCtrl = TextEditingController();
+    final teamCodeCtrl = TextEditingController();
+    final isDuoMatch = _isDuoTournament(widget.match);
     _acceptRules = false;
 
     showModalBottomSheet(
@@ -4724,6 +4675,24 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                   ),
+                  if (isDuoMatch) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: teamCodeCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      style: const TextStyle(color: AppColors.textPrimary),
+                      decoration: InputDecoration(
+                        labelText: 'Friend Team ID (optional)',
+                        hintText: 'DUO-XXXXXXXXXXXX',
+                        helperText: 'Enter your friend’s Team ID for this same match.',
+                        labelStyle: const TextStyle(color: AppColors.textMuted),
+                        prefixIcon: const Icon(Icons.groups, color: AppColors.gold),
+                        filled: true,
+                        fillColor: AppColors.surfaceLight,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
@@ -4809,6 +4778,37 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
                         setModalState(() => _isJoining = true);
                         try {
+                          if (isDuoMatch) {
+                            final result = await SecureBackend.instance.joinMatch(
+                              matchId: widget.match.id,
+                              ign: ign,
+                              gameUid: uidVal,
+                              slot: slotNumber,
+                              position: positionLabel,
+                              teamCode: teamCodeCtrl.text.trim().toUpperCase(),
+                            );
+                            final createdTeamCode = (result['teamCode'] ?? '').toString();
+                            final joinedTeamSize = (result['teamSize'] ?? 1).toString();
+                            await _scheduleMatchNotifications(widget.match);
+                            if (!mounted) return;
+                            final appNavigator = appNavigatorKey.currentState;
+                            Navigator.pop(ctx);
+                            appNavigator?.pop();
+                            final popupContext = appNavigatorKey.currentContext;
+                            if (popupContext != null) {
+                              showCustomDialog(
+                                context: popupContext,
+                                title: 'DUO TEAM CONFIRMED! ⚔️',
+                                message: teamCodeCtrl.text.trim().isEmpty
+                                    ? 'Your Duo Team ID: $createdTeamCode\nShare this ID with your friend so they can join your team. Team members: $joinedTeamSize/2.'
+                                    : 'You joined Duo Team: $createdTeamCode\nYour team now has $joinedTeamSize/2 players.',
+                                icon: Icons.groups,
+                                color: AppColors.green,
+                              );
+                            }
+                            return;
+                          }
+
                           final db = FirebaseFirestore.instance;
                           final userRef = db.collection('users').doc(user.uid);
                           final matchRef = db.collection('matches').doc(widget.match.id);
@@ -5086,7 +5086,9 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        stream: _isDuoTournament(widget.match)
+            ? FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots()
+            : FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -5094,12 +5096,21 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
           if (!entriesSnapshot.hasData) {
             return const Center(child: PremiumLoadingView(compact: true));
           }
+          final isDuoMatch = _isDuoTournament(widget.match);
           final slotsMap = <int, String>{};
-          if (entriesSnapshot.hasData) {
-            for (final entryDoc in _deduplicateMatchEntryDocs(entriesSnapshot.data!.docs)) {
-              final entryData = entryDoc.data();
-              final slot = (entryData['slot'] as num?)?.toInt();
-              if (slot != null) slotsMap[slot] = (entryData['ign'] ?? 'Unknown').toString();
+          final teamGroups = <String>{};
+          final entryDocs = isDuoMatch
+              ? entriesSnapshot.data!.docs
+              : _deduplicateMatchEntryDocs(entriesSnapshot.data!.docs);
+          for (final entryDoc in entryDocs) {
+            final entryData = entryDoc.data();
+            final slot = (entryData['slot'] as num?)?.toInt();
+            if (slot != null) {
+              slotsMap[slot] = (entryData['ign'] ?? 'Unknown').toString();
+              final teamGroup = (entryData['teamGroup'] ?? '').toString();
+              if (isDuoMatch && teamGroup.isNotEmpty) {
+                teamGroups.add(teamGroup);
+              }
             }
           }
           return SingleChildScrollView(
@@ -5132,7 +5143,9 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
+                        isDuoMatch
+                            ? 'Filled: ${slotsMap.length}/${widget.match.totalSlots} Players • Teams: ${teamGroups.length}/${widget.match.totalSlots ~/ 2}'
+                            : 'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
                         style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                       ),
                     ],
@@ -6701,10 +6714,22 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       final newPrize = int.tryParse(prizeCtrl.text.trim()) ?? match.prizePool;
                       final newKill = int.tryParse(perKillCtrl.text.trim()) ?? match.perKill;
                       final newTime = timeCtrl.text.trim().isEmpty ? match.matchTime : timeCtrl.text.trim();
-                      final newRoom = roomCtrl.text.trim().isEmpty ? match.roomId : roomCtrl.text.trim();
-                      final newPass = passCtrl.text.trim().isEmpty ? match.roomPassword : passCtrl.text.trim();
-                      
+                      final newRoom = roomCtrl.text.trim();
+                      final newPass = passCtrl.text.trim();
+                      final parsedSchedule = _parseMatchTime(newTime);
+                      if (parsedSchedule == null ||
+                          (match.status.toUpperCase() == 'UPCOMING' &&
+                              !parsedSchedule.isAfter(DateTime.now()))) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Enter a valid future match time.')),
+                        );
+                        return;
+                      }
+
                       try {
+                        if (newRoom.isEmpty != newPass.isEmpty) {
+                          throw Exception('Enter both Room ID and Room Password, or leave both empty.');
+                        }
                         await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
                           'title': newTitle,
                           'map': newMap,
@@ -6712,11 +6737,20 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'prizePool': newPrize,
                           'perKill': newKill,
                           'matchTime': newTime,
-                          'roomId': newRoom,
-                          'roomPassword': newPass,
+                          'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                          'roomId': FieldValue.delete(),
+                          'roomPassword': FieldValue.delete(),
                           'updatedAt': FieldValue.serverTimestamp(),
                         }, SetOptions(merge: true));
-                        
+
+                        if (newRoom.isNotEmpty && newPass.isNotEmpty) {
+                          await SecureBackend.instance.adminSaveMatchSecrets(
+                            matchId: match.id,
+                            roomId: newRoom,
+                            roomPassword: newPass,
+                          );
+                        }
+
                         if (context.mounted) {
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -7442,21 +7476,41 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 const SizedBox(height: 12),
                 Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
                 const SizedBox(height: 12),
-                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: _selectedCreateMode != null && _normalizeModeKey(_selectedCreateMode!).contains('duo') ? 'Total Players (24 or 48)' : 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: const OutlineInputBorder())))]),
+                if (_selectedCreateMode != null && _normalizeModeKey(_selectedCreateMode!).contains('duo'))
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: Text('Duo capacity: 12 Teams × 2 = 24 players, or 24 Teams × 2 = 48 players. Team count is calculated automatically.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                  ),
                 const SizedBox(height: 24),
                 SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
                   if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
+                  final isDuoCreate = _normalizeModeKey(_selectedCreateMode!).contains('duo');
+                  final totalSlots = int.tryParse(_createSlotsCtrl.text) ?? 48;
+                  if (isDuoCreate && (totalSlots < 2 || totalSlots > 100 || totalSlots.isOdd)) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Duo player capacity must be an even number between 2 and 100.')));
+                    return;
+                  }
+                  final parsedDuoSchedule = isDuoCreate ? _parseMatchTime(_createTimeCtrl.text.trim()) : null;
+                  if (isDuoCreate && (parsedDuoSchedule == null || !parsedDuoSchedule.isAfter(DateTime.now()))) {
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid future Duo match time.')));
+                    return;
+                  }
                   try {
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
-                    await FirebaseFirestore.instance.collection('matches').doc(newId).set({
-                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
-                      'mode': _selectedCreateMode!.toUpperCase(), 
-                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
+                    final matchData = <String, dynamic>{
+                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
+                      'mode': _selectedCreateMode!.toUpperCase(),
+                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
-                    });
+                      'totalSlots': totalSlots, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                    };
+                    if (isDuoCreate) {
+                      matchData['scheduledAt'] = Timestamp.fromDate(parsedDuoSchedule!);
+                    }
+                    await FirebaseFirestore.instance.collection('matches').doc(newId).set(matchData);
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Match Created Successfully!')));

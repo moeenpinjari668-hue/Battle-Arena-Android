@@ -151,7 +151,14 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
   const position = text(request.data?.position || `SLOT ${request.data?.slot}`, 'position', 40);
   const slot = Number(request.data?.slot);
   const operation = opId(request.data?.operationId);
+  const requestedTeamCode = typeof request.data?.teamCode === 'string'
+    ? request.data.teamCode.trim().toUpperCase()
+    : '';
+  if (requestedTeamCode && !/^DUO-[A-F0-9]{12}$/.test(requestedTeamCode)) {
+    throw new HttpsError('invalid-argument', 'Invalid Duo Team ID.');
+  }
   if (!Number.isInteger(slot) || slot < 1 || slot > 100) throw new HttpsError('invalid-argument', 'Invalid slot.');
+
   const userRef = db.collection('users').doc(uid);
   const matchRef = db.collection('matches').doc(matchId);
   const opRef = db.collection('wallet_operations').doc(operation);
@@ -160,22 +167,70 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
   const passRef = db.collection('passbook').doc(operation);
   const playerKey = hash(`${matchId}|${uid}`);
   const rosterRef = db.collection('match_roster').doc(`${matchId}__${playerKey}`);
-  await db.runTransaction(async (tx) => {
+
+  const result = await db.runTransaction(async (tx) => {
     const [opSnap, userSnap, matchSnap, slotSnap, userEntrySnap, legacySnap] = await Promise.all([
       tx.get(opRef), tx.get(userRef), tx.get(matchRef), tx.get(slotRef), tx.get(userEntryRef),
       tx.get(db.collection('match_entries').where('matchId', '==', matchId).limit(300))
     ]);
-    if (opSnap.exists) return;
+    if (opSnap.exists) return opSnap.data().result || { matchId, slot };
     if (!userSnap.exists || !matchSnap.exists) throw new HttpsError('not-found', 'Player profile or match not found.');
-    const user = userSnap.data(); activePlayer(user);
+
+    const user = userSnap.data();
+    activePlayer(user);
     const match = matchSnap.data();
-    if (String(match.status || '').toUpperCase() !== 'UPCOMING' || match.isDeleted === true) throw new HttpsError('failed-precondition', 'Match is closed for joining.');
-    if (!(match.scheduledAt instanceof TS) || match.scheduledAt.toMillis() <= Date.now()) throw new HttpsError('failed-precondition', 'Match schedule is missing or has already started.');
+    if (String(match.status || '').toUpperCase() !== 'UPCOMING' || match.isDeleted === true) {
+      throw new HttpsError('failed-precondition', 'Match is closed for joining.');
+    }
+    if (!(match.scheduledAt instanceof TS) || match.scheduledAt.toMillis() <= Date.now()) {
+      throw new HttpsError('failed-precondition', 'Match schedule is missing or has already started.');
+    }
+
+    const modeKey = `${match.mode || ''} ${match.title || ''}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isDuo = modeKey.includes('duo');
+    if (!isDuo && requestedTeamCode) {
+      throw new HttpsError('invalid-argument', 'Team IDs are only valid for Duo matches.');
+    }
+
     const capacity = Number(match.totalSlots || 0);
     const fee = amount(match.entryFee || 0, 'entryFee');
-    if (!Number.isInteger(capacity) || capacity < 1 || slot > capacity) throw new HttpsError('invalid-argument', 'Slot is outside match capacity.');
-    if (slotSnap.exists || userEntrySnap.exists) throw new HttpsError('already-exists', 'Slot or player already joined.');
-    const legacyUsers = new Set(); const legacySlots = new Set();
+    if (!Number.isInteger(capacity) || capacity < 1 || slot > capacity) {
+      throw new HttpsError('invalid-argument', 'Slot is outside match capacity.');
+    }
+    if (isDuo && capacity % 2 !== 0) {
+      throw new HttpsError('failed-precondition', 'Duo match player capacity must be an even number.');
+    }
+    if (slotSnap.exists || userEntrySnap.exists) {
+      throw new HttpsError('already-exists', 'Slot or player already joined.');
+    }
+
+    let teamCode = '';
+    let teamRef = null;
+    let teamSnap = null;
+    let teamSize = 0;
+    if (isDuo) {
+      teamCode = requestedTeamCode || `DUO-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+      teamRef = db.collection('match_teams').doc(`${matchId}__${teamCode}`);
+      teamSnap = await tx.get(teamRef);
+      if (requestedTeamCode) {
+        if (!teamSnap.exists) throw new HttpsError('not-found', 'Duo Team ID was not found for this match.');
+        const team = teamSnap.data();
+        const members = Array.isArray(team.memberUids) ? team.memberUids : [];
+        if (team.matchId !== matchId || members.length !== 1 || Number(team.memberCount || members.length) !== 1) {
+          throw new HttpsError('failed-precondition', 'This Duo team is already full or unavailable.');
+        }
+        if (members.includes(uid)) {
+          throw new HttpsError('already-exists', 'You are already a member of this Duo team.');
+        }
+        teamSize = 2;
+      } else {
+        if (teamSnap.exists) throw new HttpsError('aborted', 'Could not generate a unique Team ID. Please try again.');
+        teamSize = 1;
+      }
+    }
+
+    const legacyUsers = new Set();
+    const legacySlots = new Set();
     for (const d of legacySnap.docs) {
       const row = d.data();
       if (row.userId) legacyUsers.add(row.userId);
@@ -183,14 +238,21 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
     }
     if (legacyUsers.has(uid)) throw new HttpsError('already-exists', 'You have already joined this match.');
     if (legacySlots.has(slot)) throw new HttpsError('already-exists', 'This slot is already occupied.');
+
     const filled = Math.max(Number(match.filledSlots || 0), legacySlots.size);
     if (filled >= capacity) throw new HttpsError('failed-precondition', 'All match slots are full.');
     const debit = debitWallet(user, fee);
+
     const entry = {
       matchId, userId: uid, userEmail: user.email || '', ign, gameUid, slot,
       position, joinedAt: serverTime(), result: 'PENDING', kills: 0,
       rank: 0, prizeWon: 0, walletDebit: debit.breakdown, operationId: operation
     };
+    if (isDuo) {
+      entry.teamId = teamRef.id;
+      entry.teamCode = teamCode;
+    }
+
     tx.update(userRef, {
       depositBalance: debit.deposit, winningBalance: debit.winning, systemBalance: debit.system,
       totalBalance: debit.deposit + debit.winning + debit.system,
@@ -199,12 +261,54 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
     });
     tx.create(slotRef, entry);
     tx.create(userEntryRef, entry);
-    tx.create(passRef, { userId: uid, type: 'MATCH_ENTRY', amount: fee, title: `Entry Fee: ${match.title || matchId}`, operationId: operation, createdAt: serverTime() });
-    tx.create(rosterRef, { matchId, playerKey, displayName: String(user.username || user.name || 'Player').slice(0, 80), ign, slot, position, result: 'PENDING', kills: 0, rank: 0, prizeWon: 0 });
+    tx.create(passRef, {
+      userId: uid, type: 'MATCH_ENTRY', amount: fee,
+      title: `Entry Fee: ${match.title || matchId}`, operationId: operation, createdAt: serverTime()
+    });
+
+    const rosterEntry = {
+      matchId, playerKey,
+      displayName: String(user.username || user.name || 'Player').slice(0, 80),
+      ign, slot, position, result: 'PENDING', kills: 0, rank: 0, prizeWon: 0
+    };
+    if (isDuo) {
+      rosterEntry.teamGroup = hash(`${matchId}|${teamCode}`);
+      if (requestedTeamCode) {
+        const team = teamSnap.data();
+        tx.update(teamRef, {
+          memberUids: [...team.memberUids, uid],
+          memberCount: 2,
+          secondJoinedAt: serverTime(),
+          updatedAt: serverTime()
+        });
+      } else {
+        tx.create(teamRef, {
+          matchId,
+          teamId: teamRef.id,
+          teamCode,
+          memberUids: [uid],
+          memberCount: 1,
+          createdBy: uid,
+          createdAt: serverTime(),
+          updatedAt: serverTime()
+        });
+      }
+    }
+    tx.create(rosterRef, rosterEntry);
     tx.update(matchRef, { filledSlots: filled + 1 });
-    tx.create(opRef, { userId: uid, type: 'MATCH_JOIN', status: 'COMPLETED', amount: fee, result: { ok: true, matchId, slot }, createdAt: serverTime() });
+
+    const operationResult = {
+      ok: true, matchId, slot,
+      ...(isDuo ? { teamId: teamRef.id, teamCode, teamSize } : {})
+    };
+    tx.create(opRef, {
+      userId: uid, type: 'MATCH_JOIN', status: 'COMPLETED',
+      amount: fee, result: operationResult, createdAt: serverTime()
+    });
+    return operationResult;
   });
-  return { ok: true, matchId, slot };
+
+  return { ok: true, ...result };
 });
 
 exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (request) => {

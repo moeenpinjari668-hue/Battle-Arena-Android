@@ -25,10 +25,22 @@ class SecureBackend {
     await _call('ensureProfile', {'name': name, 'phone': phone, 'referralCode': referralCode});
   }
 
-  Future<void> joinMatch({required String matchId, required String ign, required String gameUid, required int slot, required String position}) async {
-    await _call('joinMatch', {
-      'matchId': matchId, 'ign': ign, 'gameUid': gameUid, 'slot': slot,
-      'position': position, 'operationId': newOperationId('JOIN'),
+  Future<Map<String, dynamic>> joinMatch({
+    required String matchId,
+    required String ign,
+    required String gameUid,
+    required int slot,
+    required String position,
+    String teamCode = '',
+  }) async {
+    return _call('joinMatch', {
+      'matchId': matchId,
+      'ign': ign,
+      'gameUid': gameUid,
+      'slot': slot,
+      'position': position,
+      if (teamCode.trim().isNotEmpty) 'teamCode': teamCode.trim().toUpperCase(),
+      'operationId': newOperationId('JOIN'),
     });
   }
 
