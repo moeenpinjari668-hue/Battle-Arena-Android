@@ -5088,10 +5088,8 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (widget.match.mode == 'Duo BR Full Map Tournament' ||
-                widget.match.title == 'Duo BR Full Map Tournament' ||
-                widget.match.mode == 'Clash Squad 2v2 Tournament' ||
-                widget.match.title == 'Clash Squad 2v2 Tournament')
+            if (widget.match.banner == 'assets/banner_02.png' ||
+                widget.match.banner == 'assets/banner_07.png')
               Column(
                 children: List.generate(widget.match.totalSlots, (i) {
                   final slotNum = i + 1;
@@ -5099,9 +5097,16 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                   final ign = slotsMap[slotNum];
                   return Column(
                     children: [
-                      _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign),
-                      if (slotNum.isEven && slotNum < widget.match.totalSlots)
-                        const SizedBox(height: 40),
+                      _buildSlotRow(
+                        slotNum,
+                        'Slot #$slotNum',
+                        isBooked,
+                        ign,
+                        cardHeight: 52,
+                        bottomMargin: 0,
+                      ),
+                      if (slotNum < widget.match.totalSlots)
+                        SizedBox(height: slotNum.isEven ? 52 : 8),
                     ],
                   );
                 }),
@@ -5125,9 +5130,17 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
   }
 
 
-  Widget _buildSlotRow(int slotNum, String label, bool isBooked, String? ign) {
+  Widget _buildSlotRow(
+    int slotNum,
+    String label,
+    bool isBooked,
+    String? ign, {
+    double? cardHeight,
+    double bottomMargin = 8,
+  }) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      height: cardHeight,
+      margin: EdgeInsets.only(bottom: bottomMargin),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
         color: isBooked ? AppColors.surfaceLight : AppColors.surface,
