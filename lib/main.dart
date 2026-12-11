@@ -5093,35 +5093,16 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                 widget.match.mode == 'Clash Squad 2v2 Tournament' ||
                 widget.match.title == 'Clash Squad 2v2 Tournament')
               Column(
-                children: List.generate((widget.match.totalSlots + 1) ~/ 2, (i) {
-                  final firstSlot = (i * 2) + 1;
-                  final secondSlot = firstSlot + 1;
-                  return Padding(
-                    padding: EdgeInsets.only(
-                      bottom: i == ((widget.match.totalSlots + 1) ~/ 2) - 1 ? 0 : 18,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: _buildPairedSlotCard(
-                            firstSlot,
-                            slotsMap.containsKey(firstSlot),
-                            slotsMap[firstSlot],
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: secondSlot <= widget.match.totalSlots
-                              ? _buildPairedSlotCard(
-                                  secondSlot,
-                                  slotsMap.containsKey(secondSlot),
-                                  slotsMap[secondSlot],
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ),
+                children: List.generate(widget.match.totalSlots, (i) {
+                  final slotNum = i + 1;
+                  final isBooked = slotsMap.containsKey(slotNum);
+                  final ign = slotsMap[slotNum];
+                  return Column(
+                    children: [
+                      _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign),
+                      if (slotNum.isEven && slotNum < widget.match.totalSlots)
+                        const SizedBox(height: 40),
+                    ],
                   );
                 }),
               )
@@ -5143,107 +5124,6 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
     );
   }
 
-
-  Widget _buildPairedSlotCard(int slotNum, bool isBooked, String? ign) {
-    final label = 'Slot #$slotNum';
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: isBooked ? AppColors.surfaceLight : AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: isBooked
-              ? AppColors.green.withOpacity(0.5)
-              : AppColors.cyan.withOpacity(0.3),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: isBooked ? AppColors.green : AppColors.cyan,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (isBooked && ign != null) ...[
-            const SizedBox(height: 5),
-            Text(
-              'IGN: $ign',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10,
-                color: AppColors.green,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 7),
-            const Row(
-              children: [
-                Icon(Icons.lock, size: 11, color: AppColors.green),
-                SizedBox(width: 4),
-                Text(
-                  'CONFIRMED',
-                  style: TextStyle(
-                    color: AppColors.green,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 10,
-                  ),
-                ),
-              ],
-            ),
-          ] else if (isBooked) ...[
-            const SizedBox(height: 7),
-            const Text(
-              'CONFIRMED',
-              style: TextStyle(
-                color: AppColors.green,
-                fontWeight: FontWeight.w900,
-                fontSize: 10,
-              ),
-            ),
-          ] else ...[
-            const SizedBox(height: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.cyan,
-                foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-              ),
-              onPressed: () => _joinPositionDialog(slotNum, label),
-              child: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  'EMPTY • JOIN',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 
   Widget _buildSlotRow(int slotNum, String label, bool isBooked, String? ign) {
     return Container(
