@@ -22,6 +22,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'secure_backend.dart';
 
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -37,7 +38,7 @@ const FirebaseOptions kFirebaseOptions = FirebaseOptions(
 class AppConfig {
   static const String appName = 'Battle Arena';
   static const String downloadUrl = 'https://www.mediafire.com/file/3oyhq26hm20kpy0/Battel_Arena.apk/file';
-  static const String referralShareUrl = 'https://github.com/moeenpinjari668-hue/battle-arena-app/releases/tag/v.1.0.2';
+  static const String referralShareUrl = 'https://battle-arena-site2.vercel.app/';
   static const String upiNumber = '218853273';
   static const String upiId = '9763151620@ybl';
   static const String supportEmail = 'herebattlearenasupport@gmail.com';
@@ -1288,74 +1289,17 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         final cred = await FirebaseAuth.instance
-            .createUserWithEmailAndPassword(email: email, password: password);
-        final user = cred.user;
-        
-        if (user != null) {
-          final isAdmin = email.toLowerCase() == AppConfig.adminEmail.toLowerCase();
-          final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
-          // Referral code is the registering player's own username in uppercase.
-          // The username is kept intact; do not generate random Warrior/ARENA codes.
-          final generatedReferral = rawName.trim().toUpperCase();
-
-          await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-            'uid': user.uid,
-            'name': rawName,
-            'username': rawName.trim().toUpperCase(),
-            'email': email,
-            'phone': phone,
-            'myReferralCode': generatedReferral,
-            'depositBalance': 0.0,
-            'winningBalance': 0.0,
-            'totalWonCoins': 0.0,
-            'systemBalance': 0.0,
-            'totalBalance': 0.0,
-            'totalMatches': 0,
-            'totalWins': 0,
-            'totalKills': 0,
-            'joinedMatches': <String>[],
-            'role': isAdmin ? 'admin' : 'player',
-            'isAdmin': isAdmin,
-            'isBlocked': false,
-            'hasSeenTutorial': false,
-            'lastBonusDate': '',
-            'createdAt': FieldValue.serverTimestamp(),
-          });
-
-          final refCode = _referral.text.trim().toUpperCase();
-          if (refCode.isNotEmpty) {
-            try {
-              final referrerQuery = await FirebaseFirestore.instance
-                  .collection('users')
-                  .where('myReferralCode', isEqualTo: refCode)
-                  .get();
-              if (referrerQuery.docs.isNotEmpty) {
-                await referrerQuery.docs.first.reference.update({
-                  'winningBalance': FieldValue.increment(5),
-                  'totalBalance': FieldValue.increment(5),
-                });
-                await FirebaseFirestore.instance.collection('passbook').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'type': 'REFERRAL_BONUS',
-                  'amount': 5.0,
-                  'title': 'Referral Bonus from $rawName',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-                await FirebaseFirestore.instance.collection('notifications').add({
-                  'userId': referrerQuery.docs.first.id,
-                  'title': 'Referral Bonus! 🎁',
-                  'desc': 'You earned 5 Coins because $rawName joined using your code.',
-                  'cat': 'WALLET',
-                  'color': 'green',
-                  'createdAt': FieldValue.serverTimestamp(),
-                });
-              }
-            } catch (e) {
-              debugPrint('Referral error: $e');
-            }
+                  .createUserWithEmailAndPassword(email: email, password: password);
+          final user = cred.user;
+          if (user != null) {
+            final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
+            await SecureBackend.instance.ensureProfile(
+              name: rawName,
+              phone: phone,
+              referralCode: _referral.text.trim().toUpperCase(),
+            );
           }
-        }
-      } else {
+        } else {
         await FirebaseAuth.instance
             .signInWithEmailAndPassword(email: email, password: password);
       }
@@ -2817,11 +2761,6 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               ],
             ),
             actions: [
-              IconButton(
-                icon: const Icon(Icons.download_rounded, color: AppColors.cyan),
-                onPressed: () => openExternalUrl(context, 'https://github.com/moeenpinjari668-hue/battle-arena-app/releases/tag/v.1.0.2'),
-                tooltip: 'Download Battle Arena',
-              ),
               if (user != null)
                 StreamBuilder<DocumentSnapshot>(
                   stream: FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
@@ -5149,14 +5088,52 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            Column(
-              children: List.generate(widget.match.totalSlots, (i) {
-                final slotNum = i + 1;
-                final isBooked = slotsMap.containsKey(slotNum);
-                final ign = slotsMap[slotNum];
-                return _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign);
-              }),
-            ),
+            if (widget.match.mode == 'Duo BR Full Map Tournament' ||
+                widget.match.title == 'Duo BR Full Map Tournament' ||
+                widget.match.mode == 'Clash Squad 2v2 Tournament' ||
+                widget.match.title == 'Clash Squad 2v2 Tournament')
+              Column(
+                children: List.generate((widget.match.totalSlots + 1) ~/ 2, (i) {
+                  final firstSlot = (i * 2) + 1;
+                  final secondSlot = firstSlot + 1;
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      bottom: i == ((widget.match.totalSlots + 1) ~/ 2) - 1 ? 0 : 18,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _buildPairedSlotCard(
+                            firstSlot,
+                            slotsMap.containsKey(firstSlot),
+                            slotsMap[firstSlot],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: secondSlot <= widget.match.totalSlots
+                              ? _buildPairedSlotCard(
+                                  secondSlot,
+                                  slotsMap.containsKey(secondSlot),
+                                  slotsMap[secondSlot],
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              )
+            else
+              Column(
+                children: List.generate(widget.match.totalSlots, (i) {
+                  final slotNum = i + 1;
+                  final isBooked = slotsMap.containsKey(slotNum);
+                  final ign = slotsMap[slotNum];
+                  return _buildSlotRow(slotNum, 'Slot #$slotNum', isBooked, ign);
+                }),
+              ),
             const SizedBox(height: 24),
           ],
         ),
@@ -5166,6 +5143,107 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
     );
   }
 
+
+  Widget _buildPairedSlotCard(int slotNum, bool isBooked, String? ign) {
+    final label = 'Slot #$slotNum';
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: isBooked ? AppColors.surfaceLight : AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isBooked
+              ? AppColors.green.withOpacity(0.5)
+              : AppColors.cyan.withOpacity(0.3),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
+                color: isBooked ? AppColors.green : AppColors.cyan,
+                size: 16,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isBooked && ign != null) ...[
+            const SizedBox(height: 5),
+            Text(
+              'IGN: $ign',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10,
+                color: AppColors.green,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 7),
+            const Row(
+              children: [
+                Icon(Icons.lock, size: 11, color: AppColors.green),
+                SizedBox(width: 4),
+                Text(
+                  'CONFIRMED',
+                  style: TextStyle(
+                    color: AppColors.green,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ] else if (isBooked) ...[
+            const SizedBox(height: 7),
+            const Text(
+              'CONFIRMED',
+              style: TextStyle(
+                color: AppColors.green,
+                fontWeight: FontWeight.w900,
+                fontSize: 10,
+              ),
+            ),
+          ] else ...[
+            const SizedBox(height: 8),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.cyan,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+              ),
+              onPressed: () => _joinPositionDialog(slotNum, label),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'EMPTY • JOIN',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _buildSlotRow(int slotNum, String label, bool isBooked, String? ign) {
     return Container(
@@ -6701,10 +6779,22 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       final newPrize = int.tryParse(prizeCtrl.text.trim()) ?? match.prizePool;
                       final newKill = int.tryParse(perKillCtrl.text.trim()) ?? match.perKill;
                       final newTime = timeCtrl.text.trim().isEmpty ? match.matchTime : timeCtrl.text.trim();
-                      final newRoom = roomCtrl.text.trim().isEmpty ? match.roomId : roomCtrl.text.trim();
-                      final newPass = passCtrl.text.trim().isEmpty ? match.roomPassword : passCtrl.text.trim();
-                      
+                      final newRoom = roomCtrl.text.trim();
+                      final newPass = passCtrl.text.trim();
+                      final parsedSchedule = _parseMatchTime(newTime);
+                      if (parsedSchedule == null ||
+                          (match.status.toUpperCase() == 'UPCOMING' &&
+                              !parsedSchedule.isAfter(DateTime.now()))) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Enter a valid future match time.')),
+                        );
+                        return;
+                      }
+
                       try {
+                        if (newRoom.isEmpty != newPass.isEmpty) {
+                          throw Exception('Enter both Room ID and Room Password, or leave both empty.');
+                        }
                         await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
                           'title': newTitle,
                           'map': newMap,
@@ -6712,11 +6802,20 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'prizePool': newPrize,
                           'perKill': newKill,
                           'matchTime': newTime,
-                          'roomId': newRoom,
-                          'roomPassword': newPass,
+                          'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                          'roomId': FieldValue.delete(),
+                          'roomPassword': FieldValue.delete(),
                           'updatedAt': FieldValue.serverTimestamp(),
                         }, SetOptions(merge: true));
-                        
+
+                        if (newRoom.isNotEmpty && newPass.isNotEmpty) {
+                          await SecureBackend.instance.adminSaveMatchSecrets(
+                            matchId: match.id,
+                            roomId: newRoom,
+                            roomPassword: newPass,
+                          );
+                        }
+
                         if (context.mounted) {
                           Navigator.pop(ctx);
                           ScaffoldMessenger.of(context).showSnackBar(
@@ -7977,7 +8076,7 @@ class EarnScreen extends StatelessWidget {
                 Row(children: [
                   Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.share, size: 18), label: const Text('WhatsApp Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () => openExternalUrl(context, 'https://wa.me/?text=${Uri.encodeComponent('Join Battle Arena Esports with code: $referralCode and compete for cash prizes!\nDownload: ${AppConfig.referralShareUrl}')}'))),
                   const SizedBox(width: 10),
-                  Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0088CC), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.send, size: 18), label: const Text('Telegram Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () { Clipboard.setData(ClipboardData(text: 'Battle Arena Tournament referral code: $referralCode')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Telegram invite link copied!'))); })),
+                  Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0088CC), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.send, size: 18), label: const Text('Telegram Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () { Clipboard.setData(ClipboardData(text: 'Battle Arena Tournament referral code: $referralCode\nJoin here: ${AppConfig.referralShareUrl}')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Telegram invite link copied!'))); })),
                 ]),
                 const SizedBox(height: 24),
                 Align(alignment: Alignment.centerLeft, child: Text('HOW TO INVITE', style: GoogleFonts.orbitron(fontSize: 14, fontWeight: FontWeight.bold, color: AppColors.textPrimary))),
