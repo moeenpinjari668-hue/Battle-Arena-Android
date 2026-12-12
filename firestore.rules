@@ -11,7 +11,7 @@ service cloud.firestore {
     // Firestore admin reads/writes without Firebase Auth custom claims.
     function admin() {
       return signedIn()
-        && (request.auth.token.admin == true
+        && (request.auth.token.get('admin', false) == true
           || (exists(profilePath(request.auth.uid))
             && (get(profilePath(request.auth.uid)).data.role == 'admin'
               || get(profilePath(request.auth.uid)).data.isAdmin == true)));
