@@ -6712,6 +6712,53 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
 
+  void _showReplyDialog(BuildContext context, DocumentSnapshot doc) {
+    final remarkCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Reply to Ticket', style: TextStyle(color: AppColors.cyan)),
+        content: TextField(
+          controller: remarkCtrl,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Admin Remark / Resolution',
+            filled: true,
+            fillColor: AppColors.surfaceLight,
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () async {
+              final remark = remarkCtrl.text.trim();
+              if (remark.isEmpty) return;
+              try {
+                await doc.reference.update({
+                  'status': 'Resolved',
+                  'adminRemark': remark,
+                  'resolvedAt': FieldValue.serverTimestamp(),
+                });
+                if (context.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(backgroundColor: AppColors.red, content: Text('Reply failed: $e')),
+                  );
+                }
+              } finally {
+                remarkCtrl.dispose();
+              }
+            },
+            child: const Text('Submit Reply'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
