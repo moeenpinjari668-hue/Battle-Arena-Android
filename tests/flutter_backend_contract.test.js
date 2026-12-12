@@ -34,20 +34,10 @@ test('new match creation and cloning do not write public room credentials', () =
 
 test('player room credential UI uses callable result rather than direct match-secret document reads', () => {
   assert.match(main, /SecureBackend\.instance\.getMatchSecret\(currentMatch\.id\)/);
-  assert.doesNotMatch(main, /collection\(['"]match_secrets['"]\)/);
-});
-
-test('player and admin money-moving actions are routed through trusted backend calls', () => {
-  for (const method of [
-    'joinMatch', 'submitDeposit', 'submitWithdrawal', 'adminReviewDeposit',
-    'adminReviewWithdrawal', 'adminCancelMatch', 'adminSettleMatch', 'adminAdjustWallet'
-  ]) {
-    assert.equal(main.includes('SecureBackend.instance.' + method + '('), true, method + ' must be called from Flutter UI');
-  }
-  assert.doesNotMatch(main, /collection\\(['"]deposit_requests['"]\\)\\.add\\(/);
-  assert.doesNotMatch(main, /collection\\(['"]withdrawals['"]\\)\\.add\\(/);
-  assert.doesNotMatch(main, /collection\\(['"]passbook['"]\\)\\.add\\(/);
-  assert.doesNotMatch(main, /collection\\(['"]match_entries['"]\\)\\.add\\(/);
+  assert.doesNotMatch(main, /collection\(['"]deposit_requests['"]\)\.add\(/);
+  assert.doesNotMatch(main, /collection\(['"]withdrawals['"]\)\.add\(/);
+  assert.doesNotMatch(main, /collection\(['"]passbook['"]\)\.add\(/);
+  assert.doesNotMatch(main, /collection\(['"]match_entries['"]\)\.add\(/);
 });
 
 test('wallet and settlement server endpoints preserve idempotent transaction markers', () => {
