@@ -29,12 +29,17 @@ test('new match creation and cloning do not write public room credentials', () =
   assert.equal(main.includes("'roomId': 'TBD'"), false);
   assert.equal(main.includes("'roomPassword': 'TBD'"), false);
   assert.match(main, /adminSaveMatchSecrets/);
-  assert.match(main, /adminGetMatchSecret/);
+  assert.match(secure, /adminGetMatchSecret/);
 });
 
 test('player room credential UI uses callable result rather than direct match-secret document reads', () => {
   assert.match(main, /SecureBackend\.instance\.getMatchSecret\(currentMatch\.id\)/);
   assert.doesNotMatch(main, /collection\(['"]match_secrets['"]\)/);
+});
+
+test('profile creation is delegated to the trusted backend', () => {
+  assert.match(main, /SecureBackend\.instance\.ensureProfile\(name: rawName/);
+  assert.doesNotMatch(main, /collection\(['"]users['"]\)\.doc\(user\.uid\)\.set\(\{/);
 });
 
 test('player and admin money-moving actions are routed through trusted backend calls', () => {
