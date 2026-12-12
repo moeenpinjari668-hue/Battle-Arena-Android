@@ -9,6 +9,7 @@ const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const main = read('lib/main.dart');
 const secure = read('lib/secure_backend.dart');
 const functions = read('functions/index.js');
+const migration = read('scripts/backfill-safe-projections.js');
 
 test('every Flutter callable wrapper has a matching deployed callable export', () => {
   const clientNames = new Set([...secure.matchAll(/_call\('([^']+)'/g)].map((m) => m[1]));
@@ -67,6 +68,13 @@ test('wallet and settlement server endpoints preserve idempotent transaction mar
   }
   assert.match(functions, /calculateWalletDebit/);
   assert.match(functions, /validateWalletDebitBreakdown/);
+});
+
+test('legacy public room secrets are removed only by explicit migration apply', () => {
+  assert.match(migration, /const apply = process\.argv\.includes\('--apply'\)/);
+  assert.match(migration, /roomId: admin\.firestore\.FieldValue\.delete\(\)/);
+  assert.match(migration, /roomPassword: admin\.firestore\.FieldValue\.delete\(\)/);
+  assert.doesNotMatch(main, /Room ID: \$\{match\.roomId\}/);
 });
 
 test('public slot and result screens use the safe roster projection', () => {
