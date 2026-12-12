@@ -4774,151 +4774,13 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
 
                         setModalState(() => _isJoining = true);
                         try {
-                          final db = FirebaseFirestore.instance;
-                          final userRef = db.collection('users').doc(user.uid);
-                          final matchRef = db.collection('matches').doc(widget.match.id);
-                          final entriesCollection = db.collection('match_entries');
-                          // A deterministic document per match+slot makes two clients
-                          // competing for the same slot contend on the same Firestore doc.
-                          final slotEntryRef = entriesCollection.doc('${widget.match.id}__slot_$slotNumber');
-                          final passbookRef = db.collection('passbook').doc();
-
-                          // FlutterFire 4.x transactions support document reads, not query reads.
-                          // Fetch legacy random-ID entries first; the transaction below then
-                          // protects new claims using the deterministic slot document and the
-                          // shared user/match documents.
-                          final legacyEntriesSnapshot = await entriesCollection
-                              .where('matchId', isEqualTo: widget.match.id)
-                              .get();
-                          final legacyUsedUsers = <String>{};
-                          final legacyUsedSlots = <int>{};
-                          for (final entryDoc in legacyEntriesSnapshot.docs) {
-                            final entryData = entryDoc.data();
-                            final existingUserId = (entryData['userId'] ?? '').toString();
-                            final existingSlot = (entryData['slot'] as num?)?.toInt();
-                            if (existingUserId.isNotEmpty) legacyUsedUsers.add(existingUserId);
-                            if (existingSlot != null) legacyUsedSlots.add(existingSlot);
-                          }
-
-                          await db.runTransaction((transaction) async {
-                            // Every transaction read is a document read and occurs before writes.
-                            // The match document serializes joins to different slots in this match;
-                            // the deterministic slot document prevents two users claiming one slot.
-                            final userDoc = await transaction.get(userRef);
-                            final matchDoc = await transaction.get(matchRef);
-                            final selectedSlotDoc = await transaction.get(slotEntryRef);
-                            // One immutable deterministic claim per authenticated UID + match.
-                            // This blocks a second slot claim even if joinedMatches is stale/missing.
-                            final userMatchEntryRef = entriesCollection.doc(
-                              '${widget.match.id}__user_${user.uid}',
-                            );
-                            final userMatchEntryDoc = await transaction.get(userMatchEntryRef);
-
-                            if (!userDoc.exists) {
-                              throw Exception('Your player profile is not ready. Please sign in again.');
-                            }
-                            if (!matchDoc.exists) {
-                              throw Exception('This match is no longer available. Refresh and try again.');
-                            }
-
-                            final matchData = matchDoc.data() as Map<String, dynamic>;
-                            final latestStatus = (matchData['status'] ?? widget.match.status).toString().toUpperCase();
-                            final latestMatchTime = (matchData['matchTime'] ?? widget.match.matchTime).toString();
-                            final latestMatch = widget.match.copyWith(matchTime: latestMatchTime);
-                            if (latestStatus == 'RESULTED' || latestStatus == 'CANCELLED' ||
-                                latestStatus == 'ONGOING' || _isMatchStarted(latestMatch)) {
-                              throw Exception('This match is already live or closed. Entry is not available.');
-                            }
-                            final latestTotalSlots = (matchData['totalSlots'] as num?)?.toInt() ?? widget.match.totalSlots;
-                            final latestEntryFee = (matchData['entryFee'] as num?)?.toInt() ?? widget.match.entryFee;
-                            if (slotNumber < 1 || slotNumber > latestTotalSlots) {
-                              throw Exception('This position is not valid for this match.');
-                            }
-
-                            final userData = userDoc.data() as Map<String, dynamic>;
-                            final joinedMatches = List<String>.from(userData['joinedMatches'] ?? const <String>[]);
-                            if (userMatchEntryDoc.exists ||
-                                legacyUsedUsers.contains(user.uid) ||
-                                joinedMatches.contains(widget.match.id)) {
-                              throw Exception('STRICT ENTRY LOCK: This account has already entered this match. A second entry is not allowed.');
-                            }
-                            if (selectedSlotDoc.exists || legacyUsedSlots.contains(slotNumber)) {
-                              throw Exception('This slot has already been booked by another player. Please select an empty slot.');
-                            }
-                            final savedFilledSlots = (matchData['filledSlots'] as num?)?.toInt() ?? 0;
-                            final currentFilledSlots = savedFilledSlots > legacyUsedSlots.length
-                                ? savedFilledSlots
-                                : legacyUsedSlots.length;
-                            if (currentFilledSlots >= latestTotalSlots) {
-                              throw Exception('All slots are full.');
-                            }
-
-                            double deposit = ((userData['depositBalance'] ?? 0) as num).toDouble();
-                            double winning = ((userData['winningBalance'] ?? 0) as num).toDouble();
-                            double system = ((userData['systemBalance'] ?? 0) as num).toDouble();
-                            final total = deposit + winning + system;
-                            if (total < latestEntryFee) {
-                              throw Exception('INSUFFICIENT_COINS:${(latestEntryFee - total).toStringAsFixed(0)}:${total.toStringAsFixed(0)}');
-                            }
-
-                            double remaining = latestEntryFee.toDouble();
-                            if (system >= remaining) {
-                              system -= remaining;
-                              remaining = 0;
-                            } else {
-                              remaining -= system;
-                              system = 0;
-                            }
-                            if (remaining > 0) {
-                              if (deposit >= remaining) {
-                                deposit -= remaining;
-                                remaining = 0;
-                              } else {
-                                remaining -= deposit;
-                                deposit = 0;
-                              }
-                              if (remaining > 0) winning -= remaining;
-                            }
-
-                            joinedMatches.add(widget.match.id);
-                            final occupiedCountAfterJoin = currentFilledSlots + 1;
-                            transaction.update(userRef, {
-                              'depositBalance': deposit,
-                              'winningBalance': winning,
-                              'systemBalance': system,
-                              'totalBalance': deposit + winning + system,
-                              'totalMatches': ((userData['totalMatches'] ?? 0) as num).toInt() + 1,
-                              'joinedMatches': joinedMatches,
-                            });
-                            final entryData = <String, dynamic>{
-                              'matchId': widget.match.id,
-                              'userId': user.uid,
-                              'userEmail': user.email,
-                              'ign': ign,
-                              'gameUid': uidVal,
-                              'slot': slotNumber,
-                              'position': positionLabel,
-                              'joinedAt': FieldValue.serverTimestamp(),
-                              'result': 'PENDING',
-                              'kills': 0,
-                              'rank': 0,
-                              'prizeWon': 0,
-                            };
-                            transaction.set(slotEntryRef, entryData);
-                            // Written atomically with the slot and wallet deduction.
-                            // Concurrent joins from the same account contend on this exact doc.
-                            transaction.set(userMatchEntryRef, entryData);
-                            transaction.set(passbookRef, {
-                              'userId': user.uid,
-                              'type': 'MATCH_ENTRY',
-                              'amount': latestEntryFee,
-                              'title': 'Entry Fee: ${widget.match.title}',
-                              'createdAt': FieldValue.serverTimestamp(),
-                            });
-                            transaction.update(matchRef, {
-                              'filledSlots': occupiedCountAfterJoin,
-                            });
-                          });
+                          await SecureBackend.instance.joinMatch(
+                            matchId: widget.match.id,
+                            ign: ign,
+                            gameUid: uidVal,
+                            slot: slotNumber,
+                            position: positionLabel,
+                          );
 
                           await _scheduleMatchNotifications(widget.match);
                           if (!mounted) return;
@@ -6883,16 +6745,12 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                                       final reason = reasonCtrl.text.trim();
                                       if (reason.isEmpty) return;
                                       Navigator.pop(c);
-                                      final entries = await FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: doc.id).get();
-                                      final uniqueEntries = _deduplicateMatchEntryDocs(entries.docs);
-                                      for (var e in uniqueEntries) {
-                                        final uId = e['userId'];
-                                        await FirebaseFirestore.instance.collection('users').doc(uId).update({'depositBalance': FieldValue.increment(d['entryFee'])}); 
-                                        await FirebaseFirestore.instance.collection('passbook').add({'userId': uId, 'type': 'MATCH_CANCELLED', 'amount': d['entryFee'], 'title': 'Refund: Match Cancelled', 'reason': reason, 'createdAt': FieldValue.serverTimestamp()});
-                                        await FirebaseFirestore.instance.collection('notifications').add({'userId': uId, 'title': 'Match Cancelled', 'desc': 'Match ${doc.id} was cancelled. Reason: $reason. ${d['entryFee']} Coins refunded.', 'createdAt': FieldValue.serverTimestamp()});
+                                      try {
+                                        await SecureBackend.instance.adminCancelMatch(matchId: doc.id, reason: reason);
+                                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
+                                      } catch (e) {
+                                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Cancellation failed: $e')));
                                       }
-                                      await doc.reference.update({'status': 'CANCELLED', 'cancelReason': reason});
-                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
                                     }, child: const Text('CANCEL & REFUND'))
                                   ]
                                 ));
