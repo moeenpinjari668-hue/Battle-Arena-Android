@@ -33,6 +33,7 @@ beforeEach(async () => {
     const db = context.firestore();
     await setDoc(doc(db, 'users/alice'), { uid: 'alice', name: 'Alice', username: 'ALICE', phone: '1234567890', role: 'player', isAdmin: false, isBlocked: false, createdAt, depositBalance: 20, winningBalance: 5, systemBalance: 0, totalBalance: 25 });
     await setDoc(doc(db, 'users/bob'), { uid: 'bob', name: 'Bob', username: 'BOB', phone: '1234567891', role: 'player', isAdmin: false, isBlocked: false, createdAt, depositBalance: 10, winningBalance: 0, systemBalance: 0, totalBalance: 10 });
+    await setDoc(doc(db, 'users/root-admin'), { uid: 'root-admin', name: 'Root Admin', username: 'ROOT', role: 'admin', isAdmin: true, isBlocked: false, createdAt });
     await setDoc(doc(db, 'matches/m1'), { title: 'Match 1', status: 'UPCOMING', scheduledAt: Timestamp.fromMillis(now) });
     await setDoc(doc(db, 'match_entries/m1__user_alice'), { matchId: 'm1', userId: 'alice', slot: 1 });
     await setDoc(doc(db, 'match_entries/m1__slot_1'), { matchId: 'm1', userId: 'alice', slot: 1 });
@@ -110,6 +111,20 @@ test('deposit request client writes are denied; own request reads are allowed', 
   await assertFails(setDoc(doc(alice, 'deposit_requests/forged'), { userId: 'alice', amount: 1000, status: 'PENDING' }));
   await assertFails(setDoc(doc(alice, 'wallet_operations/forged'), { userId: 'alice', type: 'CREDIT', amount: 1000 }));
   await assertFails(setDoc(doc(alice, 'operation_dedup/forged'), { userId: 'alice' }));
+});
+
+test('protected Firestore admin profile can read and resolve support tickets without custom claims', async () => {
+  const alice = env.authenticatedContext('alice').firestore();
+  const admin = env.authenticatedContext('root-admin').firestore();
+  await assertSucceeds(setDoc(doc(alice, 'support_tickets/t-profile-admin'), {
+    userId: 'alice', status: 'Submitted', subject: 'Help', description: 'Need help'
+  }));
+  const tickets = await assertSucceeds(getDocs(collection(admin, 'support_tickets')));
+  assert.equal(tickets.docs.length, 1);
+  await assertSucceeds(updateDoc(doc(admin, 'support_tickets/t-profile-admin'), {
+    status: 'Resolved', adminRemark: 'Resolved'
+  }));
+  await assertFails(updateDoc(doc(admin, 'users/root-admin'), { role: 'player', isAdmin: false }));
 });
 
 test('support ticket create requires the authenticated owner', async () => {
