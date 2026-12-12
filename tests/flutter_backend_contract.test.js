@@ -34,10 +34,10 @@ test('new match creation and cloning do not write public room credentials', () =
   assert.match(secure, /adminGetMatchSecret/);
 });
 
-test('player room credential UI uses callable result and keeps secrets private', () => {
-  assert.match(main, /SecureBackend\.instance\.getMatchSecret\(widget\.matchId\)/);
+test('player room credential UI uses the joined-match Firestore rule for secrets', () => {
+  assert.match(main, /collection\(['"]match_secrets['"]\)\.doc\(widget\.matchId\)\.get\(\)/);
   assert.match(main, /MatchRoomCredentials\(matchId: match\.id/);
-  assert.match(secure, /collection\(['"]match_secrets['"]\)/);
+  assert.match(secure, /adminGetMatchSecret/);
 });
 
 test('profile creation is delegated to the trusted backend', () => {
