@@ -7,10 +7,10 @@ service cloud.firestore {
     // Firestore admin reads/writes without Firebase Auth custom claims.
     function admin() {
       return signedIn()
-        && exists(profilePath(request.auth.uid))
-        && (get(profilePath(request.auth.uid)).data.role == 'admin'
-          || get(profilePath(request.auth.uid)).data.isAdmin == true
-          || request.auth.token.admin == true);
+        && (request.auth.token.admin == true
+          || (exists(profilePath(request.auth.uid))
+            && (get(profilePath(request.auth.uid)).data.role == 'admin'
+              || get(profilePath(request.auth.uid)).data.isAdmin == true)));
     }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
     function profilePath(uid) { return /databases/$(database)/documents/users/$(uid); }
