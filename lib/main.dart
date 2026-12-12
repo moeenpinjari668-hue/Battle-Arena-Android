@@ -4596,7 +4596,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         await flutterLocalNotificationsPlugin.zonedSchedule(
           match.id.hashCode + 2,
           '🔑 Room Details Available!',
-          'Room ID: ${match.roomId} | Pass: ${match.roomPassword}\nJoin now!',
+          'Your room details are unlocked. Open Battle Arena to view them securely.',
           tz.TZDateTime.from(fiveMinBefore, tz.local),
           const NotificationDetails(
             android: AndroidNotificationDetails(
