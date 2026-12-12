@@ -6842,11 +6842,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
   }
 
-  void _promptAdminPassword(VoidCallback onSuccess) {
-    // Authorization is enforced by Firestore Rules and callable backend.
-    // Never embed reusable admin passwords in a distributable APK.
-    onSuccess();
-  }
 
   void _showRejectReasonDialog(String type, DocumentSnapshot doc) {
     final reasonCtrl = TextEditingController();
@@ -7592,7 +7587,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: AppColors.cyan, side: const BorderSide(color: AppColors.cyan)), icon: const Icon(Icons.image, size: 16), label: const Text('View Screenshot', style: TextStyle(fontSize: 12)), onPressed: () => _viewScreenshotDialog(context, base64Img, utr, amount.toString(), userName)),
                     const Spacer(),
                     if (status == 'PENDING') ...[
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword(() => _approveDeposit(context, doc)), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _approveDeposit(context, doc), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
                       const SizedBox(width: 8),
                       ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Deposit', doc), child: const Text('REJECT', style: TextStyle(fontWeight: FontWeight.w900))),
                     ],
@@ -7641,7 +7636,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   const SizedBox(height: 8),
                   if (status == 'PENDING')
                     Row(children: [
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword(() => _approveWithdrawal(context, doc)), child: const Text('MARK AS PAID')),
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _approveWithdrawal(context, doc), child: const Text('MARK AS PAID')),
                       const SizedBox(width: 8),
                       ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Withdrawal', doc), child: const Text('REJECT & REFUND')),
                     ]),
