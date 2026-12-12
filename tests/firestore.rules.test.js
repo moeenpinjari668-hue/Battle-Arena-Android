@@ -81,7 +81,9 @@ test('Admin claim can read private users but client writes to isBlocked remain d
 test('players can only read their own match entry and passbook rows', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   await assertSucceeds(getDoc(doc(alice, 'match_entries/m1__user_alice')));
-  await assertSucceeds(getDoc(doc(alice, 'match_entries/m1__slot_1')));\n  const bob = env.authenticatedContext('bob').firestore();\n  await assertFails(getDoc(doc(bob, 'match_entries/m1__slot_1')));
+  await assertSucceeds(getDoc(doc(alice, 'match_entries/m1__slot_1')));
+  const bob = env.authenticatedContext('bob').firestore();
+  await assertFails(getDoc(doc(bob, 'match_entries/m1__slot_1')));
   await assertSucceeds(getDocs(query(collection(alice, 'match_entries'), where('matchId', '==', 'm1'), where('userId', '==', 'alice'), limit(1))));
   await assertSucceeds(getDoc(doc(alice, 'passbook/p-alice')));
   await assertFails(getDoc(doc(alice, 'passbook/p-bob')));
