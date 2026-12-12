@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:math' as math;
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 import 'package:cloud_functions/cloud_functions.dart';
 
 /// Security-sensitive writes are executed by authenticated callable functions.
@@ -8,6 +11,7 @@ class SecureBackend {
   static final SecureBackend instance = SecureBackend._();
 
   final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-south1');
+  static const String _workerBaseUrl = 'https://battle-arena-backend.moeenpinjari668.workers.dev';
 
   String newOperationId(String prefix) {
     final random = math.Random.secure();
@@ -36,7 +40,25 @@ class SecureBackend {
   }
 
   Future<void> ensureProfile({required String name, required String phone, String referralCode = ''}) async {
-    await _call('ensureProfile', {'name': name, 'phone': phone, 'referralCode': referralCode});
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception('Please sign in again and retry registration.');
+    final idToken = await user.getIdToken(true);
+    final response = await http.post(
+      Uri.parse('$_workerBaseUrl/v1/ensureProfile'),
+      headers: {
+        'content-type': 'application/json',
+        'authorization': 'Bearer $idToken',
+      },
+      body: jsonEncode({'name': name, 'phone': phone, 'referralCode': referralCode}),
+    ).timeout(const Duration(seconds: 25));
+    Map<String, dynamic> payload = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } catch (_) {}
+    if (response.statusCode < 200 || response.statusCode >= 300 || payload['ok'] != true) {
+      throw Exception(payload['error']?.toString() ?? 'Registration backend failed (${response.statusCode}). Please retry.');
+    }
   }
 
   Future<void> joinMatch({required String matchId, required String ign, required String gameUid, required int slot, required String position}) async {
