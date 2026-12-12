@@ -74,6 +74,9 @@ test('legacy public room secrets are removed only by explicit migration apply', 
   assert.match(migration, /const apply = process\.argv\.includes\('--apply'\)/);
   assert.match(migration, /roomId: admin\.firestore\.FieldValue\.delete\(\)/);
   assert.match(migration, /roomPassword: admin\.firestore\.FieldValue\.delete\(\)/);
+  assert.match(migration, /collection\(['\"]match_secrets['\"]\)/);
+  assert.match(migration, /if \(!secretSnap\.exists\)/);
+  assert.match(migration, /tx\.create\(secretRef/);
   assert.doesNotMatch(main, /Room ID: \$\{match\.roomId\}/);
 });
 
