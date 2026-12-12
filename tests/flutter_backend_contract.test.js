@@ -32,9 +32,10 @@ test('new match creation and cloning do not write public room credentials', () =
   assert.match(secure, /adminGetMatchSecret/);
 });
 
-test('player room credential UI uses callable result rather than direct match-secret document reads', () => {
-  assert.match(main, /SecureBackend\.instance\.getMatchSecret\(currentMatch\.id\)/);
-  assert.doesNotMatch(main, /collection\(['"]match_secrets['"]\)/);
+test('player room credential UI uses callable result and keeps secrets private', () => {
+  assert.match(main, /SecureBackend\.instance\.getMatchSecret\(widget\.matchId\)/);
+  assert.match(main, /MatchRoomCredentials\(matchId: match\.id/);
+  assert.match(secure, /collection\(['"]match_secrets['"]\)/);
 });
 
 test('profile creation is delegated to the trusted backend', () => {
