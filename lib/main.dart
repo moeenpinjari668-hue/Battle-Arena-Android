@@ -6711,6 +6711,619 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     }
   }
 
+
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('ADMIN PANEL', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+        backgroundColor: AppColors.surface,
+        bottom: TabBar(
+          controller: _tabController,
+          indicatorColor: AppColors.gold,
+          labelColor: AppColors.gold,
+          unselectedLabelColor: AppColors.textSecondary,
+          isScrollable: true,
+          tabs: [
+            const Tab(icon: Icon(Icons.sports_esports), text: 'MATCHES'),
+            const Tab(icon: Icon(Icons.notifications_active), text: 'ALERTS'),
+            Tab(icon: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: 'PENDING').snapshots(), builder: (ctx, snap) { int c = snap.data?.docs.length ?? 0; return Badge(isLabelVisible: c > 0, label: Text('$c'), backgroundColor: AppColors.red, child: const Icon(Icons.arrow_downward)); }), text: 'DEPOSITS'),
+            Tab(icon: StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: 'PENDING').snapshots(), builder: (ctx, snap) { int c = snap.data?.docs.length ?? 0; return Badge(isLabelVisible: c > 0, label: Text('$c'), backgroundColor: AppColors.red, child: const Icon(Icons.arrow_upward)); }), text: 'WITHDRAWALS'),
+            const Tab(icon: Icon(Icons.emoji_events), text: 'RESULTS'),
+            const Tab(icon: Icon(Icons.support_agent), text: 'SUPPORT'),
+            const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
+            const Tab(icon: Icon(Icons.people), text: 'USERS'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+
+
+          // TAB 1: MATCHES
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+              
+              // Keep deleted matches hidden, then group by status and sort each
+              // group by the actual match time. Results/cancellations stay below live/upcoming.
+              final activeMatches = snapshot.data!.docs.where((doc) {
+                final d = doc.data() as Map<String, dynamic>;
+                return d['isDeleted'] != true;
+              }).toList();
+              int statusOrder(String? status) {
+                switch ((status ?? '').toUpperCase()) {
+                  case 'ONGOING': return 0;
+                  case 'UPCOMING': return 1;
+                  case 'RESULTED': return 2;
+                  case 'CANCELLED': return 3;
+                  default: return 4;
+                }
+              }
+              activeMatches.sort((a, b) {
+                final ad = a.data() as Map<String, dynamic>;
+                final bd = b.data() as Map<String, dynamic>;
+                final statusCompare = statusOrder(ad['status']?.toString()).compareTo(statusOrder(bd['status']?.toString()));
+                if (statusCompare != 0) return statusCompare;
+                final at = _parseMatchTime((ad['matchTime'] ?? '').toString());
+                final bt = _parseMatchTime((bd['matchTime'] ?? '').toString());
+                if (at == null && bt == null) return a.id.compareTo(b.id);
+                if (at == null) return 1;
+                if (bt == null) return -1;
+                return at.compareTo(bt);
+              });
+              final visibleMatches = _selectedMatchStatus == 'ALL'
+                  ? activeMatches
+                  : activeMatches.where((doc) => ((doc.data() as Map<String, dynamic>)['status'] ?? '').toString().toUpperCase() == _selectedMatchStatus).toList();
+
+              return Column(
+                children: [
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                    child: Row(
+                      children: ['ALL', 'ONGOING', 'UPCOMING', 'RESULTED', 'CANCELLED'].map((status) {
+                        final selected = _selectedMatchStatus == status;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: Text(status),
+                            selected: selected,
+                            selectedColor: AppColors.cyan,
+                            backgroundColor: AppColors.surface,
+                            labelStyle: TextStyle(color: selected ? Colors.black : AppColors.textSecondary, fontWeight: FontWeight.w800, fontSize: 11),
+                            onSelected: (_) => setState(() => _selectedMatchStatus = status),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                  Expanded(
+                    child: visibleMatches.isEmpty
+                        ? const Center(child: Text('No matches in this status.', style: TextStyle(color: AppColors.textSecondary)))
+                        : ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: visibleMatches.length,
+                itemBuilder: (ctx, i) {
+                  final doc = visibleMatches[i];
+                  final d = doc.data() as Map<String, dynamic>;
+                  
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.cardBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 🔥 TITLE & BUTTONS (Overflow Fix)
+                        Row(
+  crossAxisAlignment: CrossAxisAlignment.start,
+  children: [
+    Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            d['title'] ?? 'Match',
+            style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 14),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 3),
+          Text('CODE: ${doc.id}', style: const TextStyle(color: AppColors.cyan, fontSize: 10, fontWeight: FontWeight.w800)),
+        ],
+      ),
+    ),
+    const SizedBox(width: 8),
+    Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero), 
+          icon: const Icon(Icons.copy, size: 14), 
+          label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
+          onPressed: () {
+            final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+          }
+        ),
+      ],
+    ),
+  ],
+),
+                        const SizedBox(height: 8),
+                        // 🔥 STATUS & SLOTS
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Status: ${d['status']}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)),
+                            Text('Slots: ${d['filledSlots'] ?? 0}/${d['totalSlots']}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.orange)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text('Time: ${d['matchTime']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        const Divider(color: AppColors.cardBorder, height: 20),
+                        
+                        // 🔥 ACTION BUTTONS
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
+                              onPressed: () async {
+  try {
+    await doc.reference.update({'isDeleted': true});
+    _logAdminAction('Deleted Match ${doc.id}');
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Deleted from Admin Panel!')));
+  } catch (e) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+  }
+},
+                              child: const Text('DELETE', style: TextStyle(fontSize: 11))
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
+                              onPressed: () {
+                                final reasonCtrl = TextEditingController();
+                                showDialog(context: context, builder: (c) => AlertDialog(
+                                  backgroundColor: AppColors.surface,
+                                  title: const Text('CANCEL MATCH & REFUND'),
+                                  content: TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason for cancellation')),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(c), child: const Text('BACK')),
+                                    ElevatedButton(onPressed: () async {
+                                      final reason = reasonCtrl.text.trim();
+                                      if (reason.isEmpty) return;
+                                      Navigator.pop(c);
+                                      await SecureBackend.instance.adminCancelMatch(matchId: doc.id, reason: reason);
+                                      
+                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
+                                    }, child: const Text('CANCEL & REFUND'))
+                                  ]
+                                ));
+                              }, 
+                              child: const Text('CANCEL', style: TextStyle(fontSize: 11))
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
+                              onPressed: d['status'] == 'UPCOMING' ? () => doc.reference.update({'status': 'ONGOING'}) : () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match already live or completed!'))), 
+                              child: const Text('SET LIVE', style: TextStyle(fontSize: 11))
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
+                              onPressed: () {
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultEntryScreen(match: m)));
+                              }, 
+                              child: const Text('RESULT', style: TextStyle(fontSize: 11))
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10)), 
+                              onPressed: () {
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                _editMatchDialog(context, m);
+                              }, 
+                              child: const Text('EDIT', style: TextStyle(fontSize: 11))
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+                  ),
+                ],
+              );
+            },
+          ),
+          
+          // TAB 2: ALERTS
+          ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('PUSH NOTIFICATIONS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 15)),
+                    const SizedBox(height: 10),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black),
+                      onPressed: _showNotifyAllUsersDialog,
+                      icon: const Icon(Icons.campaign),
+                      label: const Text('NOTIFY ALL USERS'),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                      onPressed: _showNotifySpecificMatchPlayersDialog,
+                      icon: const Icon(Icons.groups),
+                      label: const Text('NOTIFY SPECIFIC MATCH PLAYERS'),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text('In-app alerts are saved now. Phone push delivery requires the trusted Cloud Function dispatcher for push_notifications.', style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text('PENDING OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold, fontSize: 16)),
+              const SizedBox(height: 10),
+              StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: 'PENDING').snapshots(), builder: (ctx, snap) {
+                return ListTile(leading: const Icon(Icons.arrow_downward, color: AppColors.cyan), title: Text('${snap.data?.docs.length ?? 0} Pending Deposits'), trailing: ElevatedButton(onPressed: () => _tabController.animateTo(2), child: const Text('VIEW')));
+              }),
+              StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: 'PENDING').snapshots(), builder: (ctx, snap) {
+                return ListTile(leading: const Icon(Icons.arrow_upward, color: AppColors.red), title: Text('${snap.data?.docs.length ?? 0} Pending Withdrawals'), trailing: ElevatedButton(onPressed: () => _tabController.animateTo(3), child: const Text('VIEW')));
+              }),
+              StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('support_tickets').where('status', isEqualTo: 'Submitted').snapshots(), builder: (ctx, snap) {
+                return ListTile(leading: const Icon(Icons.support_agent, color: AppColors.orange), title: Text('${snap.data?.docs.length ?? 0} New Support Tickets'), trailing: ElevatedButton(onPressed: () => _tabController.animateTo(5), child: const Text('VIEW')));
+              }),
+            ],
+          ),
+
+          // TAB 3: DEPOSITS
+          DefaultTabController(
+            length: 3,
+            child: Column(
+              children: [
+                const TabBar(indicatorColor: AppColors.cyan, labelColor: AppColors.cyan, unselectedLabelColor: AppColors.textSecondary, tabs: [Tab(text: 'PENDING'), Tab(text: 'APPROVED'), Tab(text: 'REJECTED')]),
+                Expanded(child: TabBarView(children: [_buildDepositList('PENDING'), _buildDepositList('APPROVED'), _buildDepositList('REJECTED')])),
+              ],
+            ),
+          ),
+
+          // TAB 4: WITHDRAWALS
+          DefaultTabController(
+            length: 3,
+            child: Column(
+              children: [
+                const TabBar(indicatorColor: AppColors.cyan, labelColor: AppColors.cyan, unselectedLabelColor: AppColors.textSecondary, tabs: [Tab(text: 'PENDING'), Tab(text: 'COMPLETED'), Tab(text: 'REJECTED')]),
+                Expanded(child: TabBarView(children: [_buildWithdrawList('PENDING'), _buildWithdrawList('COMPLETED'), _buildWithdrawList('REJECTED')])),
+              ],
+            ),
+          ),
+
+          // TAB 5: RESULTS
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+            builder: (context, snapshot) {
+              final pendingMatches = <TournamentMatch>[];
+              if (snapshot.hasData) {
+                for (var doc in snapshot.data!.docs) {
+                  final data = doc.data() as Map<String, dynamic>;
+                  if (data['status'] == 'RESULTED' || data['status'] == 'CANCELLED') {
+                    final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
+                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
+                  }
+                }
+              }
+
+              if (pendingMatches.isEmpty) return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
+
+              return ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: pendingMatches.length,
+                itemBuilder: (ctx, i) {
+                  final m = pendingMatches[i];
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gold.withOpacity(0.5))),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${m.title} • ${m.id}', style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900, fontSize: 13)), Text(m.status == 'CANCELLED' ? 'CANCELLED • ${m.rejectReason ?? 'No reason saved'}' : 'Published: ${m.resultTime ?? 'Time not recorded'}', style: const TextStyle(fontSize: 11, color: AppColors.gold)), Text('Prize Pool: ${m.prizePool} Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))])),
+                        ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black), icon: const Icon(Icons.visibility, size: 16), label: const Text('VIEW RESULT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultDetailScreen(match: m)))),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+
+          // TAB 6: SUPPORT
+          StreamBuilder<QuerySnapshot>(
+            stream: FirebaseFirestore.instance.collection('support_tickets').orderBy('createdAt', descending: true).snapshots(),
+            builder: (context, snapshot) {
+              if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+              if (snapshot.data!.docs.isEmpty) return const Center(child: Text('No support tickets found.'));
+              return ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: snapshot.data!.docs.length,
+                itemBuilder: (ctx, i) {
+                  final doc = snapshot.data!.docs[i];
+                  final d = doc.data() as Map<String, dynamic>;
+                  final status = d['status'] ?? 'Submitted';
+                  final isResolved = status == 'Resolved' || status == 'Rejected';
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(d['ticketId'] ?? '', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: isResolved ? AppColors.green.withOpacity(0.2) : AppColors.orange.withOpacity(0.2), borderRadius: BorderRadius.circular(4)), child: Text(status, style: TextStyle(color: isResolved ? AppColors.green : AppColors.orange, fontSize: 10, fontWeight: FontWeight.bold)))]),
+                        const SizedBox(height: 6),
+                        Text('Subject: ${d['subject']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text('Desc: ${d['description']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                        if (!isResolved) ...[
+                          const SizedBox(height: 10),
+                          Row(children: [Expanded(child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _showReplyDialog(ctx, doc), child: const Text('Resolve & Reply', style: TextStyle(fontSize: 12))))]),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+
+          // TAB 7: CREATE MATCH
+          SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('CREATE NEW TOURNAMENT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.gold)),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(value: _selectedCreateMode, decoration: InputDecoration(labelText: 'Select Game Mode', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))), items: kGameModes.map((m) => DropdownMenuItem(value: m.title, child: Text(m.title))).toList(), onChanged: (val) => setState(() => _selectedCreateMode = val)),
+                const SizedBox(height: 12),
+                TextField(controller: _createTimeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Match Time (e.g. Today, 09:00 PM)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: _createTitleCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Match Title (e.g. Mega Bermuda Cup)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                TextField(controller: _createMapCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Map (e.g. Bermuda Full Map, CS Kalahari)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+                const SizedBox(height: 12),
+                Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                const SizedBox(height: 12),
+                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                const SizedBox(height: 24),
+                SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
+                  if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
+                  try {
+                    final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+                    final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
+                    await FirebaseFirestore.instance.collection('matches').doc(newId).set({
+                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
+                      'mode': _selectedCreateMode!.toUpperCase(), 
+                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
+                      'version': 'FF MAX', 'banner': modeData.banner,
+                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                    });
+                    _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
+                    _logAdminAction('Created Match $newId');
+                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Match Created Successfully!')));
+                  } catch (e) { ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error: $e'))); }
+                }, child: const Text('CREATE MATCH & PUBLISH LIVE', style: TextStyle(fontWeight: FontWeight.w900)))),
+              ],
+            ),
+          ),
+
+          // TAB 8: USERS
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: TextField(controller: _searchCtrl, onChanged: (val) => setState(() => _searchQuery = val.toLowerCase()), style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(hintText: 'Search by Name, Email or Phone...', hintStyle: const TextStyle(color: AppColors.textMuted), prefixIcon: const Icon(Icons.search, color: AppColors.cyan), filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none))),
+              ),
+              Expanded(
+                child: StreamBuilder<QuerySnapshot>(
+                  stream: FirebaseFirestore.instance.collection('users').snapshots(),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+                    final users = snapshot.data!.docs.where((doc) { final d = doc.data() as Map<String, dynamic>; if (d['role'] == 'admin') return false; final name = (d['name'] ?? '').toString().toLowerCase(); final email = (d['email'] ?? '').toString().toLowerCase(); final phone = (d['phone'] ?? '').toString().toLowerCase(); return name.contains(_searchQuery) || email.contains(_searchQuery) || phone.contains(_searchQuery); }).toList();
+                    if (users.isEmpty) return const Center(child: Text('No users found.', style: TextStyle(color: AppColors.textSecondary)));
+
+                    return ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      itemCount: users.length,
+                      itemBuilder: (context, i) {
+                        final doc = users[i];
+                        final d = doc.data() as Map<String, dynamic>;
+                        bool isBlocked = d['isBlocked'] ?? false;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: isBlocked ? AppColors.red : AppColors.cardBorder)),
+                          child: Row(
+                            children: [
+                              CircleAvatar(backgroundColor: isBlocked ? AppColors.red : AppColors.cyan, child: Icon(isBlocked ? Icons.block : Icons.person, color: Colors.black)),
+                              const SizedBox(width: 12),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(d['name'] ?? 'Warrior', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Text(d['email'] ?? '', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), Text('Phone: ${d['phone'] ?? 'N/A'}', style: const TextStyle(fontSize: 11, color: AppColors.textMuted)), if (isBlocked && d['blockReason'] != null) Text('Reason: ${d['blockReason']}', style: const TextStyle(fontSize: 10, color: AppColors.red, fontWeight: FontWeight.bold))])),
+                              IconButton(icon: const Icon(Icons.info_outline, color: AppColors.gold), onPressed: () => _showUserDetailsDialog(doc)),
+                              Switch(value: isBlocked, activeColor: AppColors.red, onChanged: (val) async { if (val) { _showBlockReasonDialog(doc); } else { try { await SecureBackend.instance.adminSetUserBlocked(userId: doc.id, blocked: false); if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('User Unblocked!'))); } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Unblock failed: $e'))); } } }),
+                            ],
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+
+        ],
+      ),
+    );
+  }
+
+    Widget _buildDepositList(String status) {
+    return StreamBuilder<QuerySnapshot>(
+      // 🔥 orderBy hata diya taaki purane documents bhi dikhein
+      stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
+        
+        // 🔥 Local Sorting
+        final docs = snapshot.data!.docs.toList()..sort((a, b) {
+          Timestamp t1 = (a.data() as Map)['timestamp'] ?? (a.data() as Map)['createdAt'] ?? Timestamp.now();
+          Timestamp t2 = (b.data() as Map)['timestamp'] ?? (b.data() as Map)['createdAt'] ?? Timestamp.now();
+          return t2.compareTo(t1);
+        });
+
+        return ListView.builder(
+          padding: const EdgeInsets.all(16),
+          itemCount: docs.length,
+          itemBuilder: (ctx, i) {
+            final doc = docs[i];
+            final data = doc.data() as Map<String, dynamic>;
+            final amount = data['amount'] ?? 0;
+            final utr = data['utr'] ?? '---';
+            final userName = data['userName'] ?? 'Warrior';
+            final userPhone = data['userPhone'] ?? '---';
+            final base64Img = data['screenshotBase64'] as String?;
+            
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
+                  const SizedBox(height: 4),
+                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+                  Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: AppColors.cyan, side: const BorderSide(color: AppColors.cyan)), icon: const Icon(Icons.image, size: 16), label: const Text('View Screenshot', style: TextStyle(fontSize: 12)), onPressed: () => _viewScreenshotDialog(context, base64Img, utr, amount.toString(), userName)),
+                    const Spacer(),
+                    if (status == 'PENDING') ...[
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Deposit', () => _approveDeposit(context, doc)), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
+                      const SizedBox(width: 8),
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Deposit', doc), child: const Text('REJECT', style: TextStyle(fontWeight: FontWeight.w900))),
+                    ],
+                  ]),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildWithdrawList(String status) {
+    return StreamBuilder<QuerySnapshot>(
+      // 🔥 orderBy hata diya
+      stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: status).snapshots(),
+      builder: (ctx, snap) {
+        if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
+        
+        // 🔥 Local Sorting
+        final docs = snap.data!.docs.toList()..sort((a, b) {
+          Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now();
+          Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now();
+          return t2.compareTo(t1);
+        });
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: docs.map((doc) {
+            final d = doc.data() as Map<String, dynamic>;
+            final upiId = d['upiId'] ?? '---';
+            final amount = d['amount'] ?? 0;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
+                  const SizedBox(height: 4),
+                  Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 6),
+                  Row(children: [Text('Send to UPI: $upiId', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)), IconButton(icon: const Icon(Icons.copy, size: 16, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: upiId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!'))); })]),
+                  const SizedBox(height: 8),
+                  if (status == 'PENDING')
+                    Row(children: [
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Withdrawal', () => _approveWithdrawal(context, doc)), child: const Text('MARK AS PAID')),
+                      const SizedBox(width: 8),
+                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Withdrawal', doc), child: const Text('REJECT & REFUND')),
+                    ]),
+                ],
+              ),
+            );
+          }).toList(),
+        );
+      },
+    );
+  }
+
+  void _showBlockReasonDialog(DocumentSnapshot doc) {
+    final reasonCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('BLOCK USER', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold)),
+        content: TextField(controller: reasonCtrl, maxLines: 3, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Reason for Blocking', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () async { final reason = reasonCtrl.text.trim(); if (reason.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a reason.'))); return; } await SecureBackend.instance.adminSetUserBlocked(userId: doc.id, blocked: true, reason: reason); if (ctx.mounted) { Navigator.pop(ctx); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('User Blocked!'))); } }, child: const Text('BLOCK USER')),
+        ],
+      ),
+    );
+  }
+
+  void _showUserDetailsDialog(DocumentSnapshot doc) {
+    final d = doc.data() as Map<String, dynamic>;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: Text('USER DETAILS', style: TextStyle(color: AppColors.gold)),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Name: ${d['name']}'), Text('Email: ${d['email']}'),
+          Text('Deposit: ${d['depositBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.gold)),
+          Text('Winning: ${d['winningBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.green)),
+          Text('System: ${d['systemBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.orange)),
+          Text('Matches: ${d['totalMatches'] ?? 0}'), Text('Kills: ${d['totalKills'] ?? 0}'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST COINS')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
+        ]
+      )
+    );
+  }
+}
+
 }
 
 class MatchResultEntryScreen extends StatefulWidget {
@@ -7332,9 +7945,9 @@ class _MatchHistoryCard extends StatelessWidget {
         bool isWin = false; int kills = 0; int rank = 0; double prizeWon = 0;
         final expectedPlayerKey = user == null ? '' : sha256.convert(utf8.encode('${match.id}|${user.uid}')).toString();
         if (snap.hasData) {
-          final ownRows = snap.data!.docs.where((d) => (d.data()['playerKey'] ?? '') == expectedPlayerKey);
+          final ownRows = snap.data!.docs.where((d) => ((d.data() as Map<String, dynamic>)['playerKey'] ?? '') == expectedPlayerKey);
           if (ownRows.isNotEmpty) {
-            final data = ownRows.first.data();
+            final data = ownRows.first.data() as Map<String, dynamic>;
             isWin = data['result'] == 'WIN'; kills = (data['kills'] as num?)?.toInt() ?? 0; rank = (data['rank'] as num?)?.toInt() ?? 0; prizeWon = (data['prizeWon'] as num?)?.toDouble() ?? 0;
           }
         }
