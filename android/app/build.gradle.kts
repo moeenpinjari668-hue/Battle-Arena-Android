@@ -6,6 +6,22 @@ plugins {
     id("com.google.gms.google-services")
 }
 
+val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+val releaseKeystoreFile = releaseKeystorePath?.let { project.file(it) }
+val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("KEY_ALIAS")
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")
+val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+val releaseBuildRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+if (releaseBuildRequested && !hasReleaseSigning) {
+    throw GradleException("Release signing is not configured. Set KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.")
+}
+
 android {
     namespace = "com.battlearena.app"
     compileSdk = flutter.compileSdkVersion
@@ -24,22 +40,6 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
-    }
-
-    val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
-    val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }
-    val releaseStorePassword = System.getenv("KEYSTORE_PASSWORD")
-    val releaseKeyAlias = System.getenv("KEY_ALIAS")
-    val releaseKeyPassword = System.getenv("KEY_PASSWORD")
-    val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
-        !releaseStorePassword.isNullOrBlank() &&
-        !releaseKeyAlias.isNullOrBlank() &&
-        !releaseKeyPassword.isNullOrBlank()
-    val releaseBuildRequested = gradle.startParameter.taskNames.any {
-        it.contains("release", ignoreCase = true)
-    }
-    if (releaseBuildRequested && !hasReleaseSigning) {
-        throw GradleException("Release signing is not configured. Set KEYSTORE_PATH, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.")
     }
 
     signingConfigs {
