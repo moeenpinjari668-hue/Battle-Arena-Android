@@ -7051,8 +7051,22 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             onPressed: () async {
-              await doc.reference.update({'status': 'Resolved', 'adminRemark': remarkCtrl.text.trim()});
-              if (context.mounted) Navigator.pop(ctx);
+              final remark = remarkCtrl.text.trim();
+              if (remark.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter an admin reply.')));
+                return;
+              }
+              try {
+                await doc.reference.update({'status': 'Resolved', 'adminRemark': remark});
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ticket resolved and reply saved.')));
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to resolve ticket: $e')));
+                }
+              }
             },
             child: const Text('Submit Reply'),
           ),
@@ -7412,7 +7426,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
           // TAB 6: SUPPORT
           StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('support_tickets').orderBy('createdAt', descending: true).snapshots(),
+            stream: FirebaseFirestore.instance.collection('support_tickets').snapshots(),
             builder: (context, snapshot) {
               if (snapshot.hasError) {
                 return Center(
@@ -7435,11 +7449,22 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 return const Center(child: PremiumLoadingView(compact: true));
               }
               if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No support tickets found.'));
+              final ticketDocs = snapshot.data!.docs.toList()
+                ..sort((a, b) {
+                  final ad = a.data() as Map<String, dynamic>;
+                  final bd = b.data() as Map<String, dynamic>;
+                  final at = ad['createdAt'];
+                  final bt = bd['createdAt'];
+                  if (at is Timestamp && bt is Timestamp) return bt.compareTo(at);
+                  if (at is Timestamp) return -1;
+                  if (bt is Timestamp) return 1;
+                  return b.id.compareTo(a.id);
+                });
               return ListView.builder(
                 padding: const EdgeInsets.all(16),
-                itemCount: snapshot.data!.docs.length,
+                itemCount: ticketDocs.length,
                 itemBuilder: (ctx, i) {
-                  final doc = snapshot.data!.docs[i];
+                  final doc = ticketDocs[i];
                   final d = doc.data() as Map<String, dynamic>;
                   final status = d['status'] ?? 'Submitted';
                   final isResolved = status == 'Resolved' || status == 'Rejected';
