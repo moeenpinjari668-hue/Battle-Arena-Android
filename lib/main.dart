@@ -7414,8 +7414,27 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           StreamBuilder<QuerySnapshot>(
             stream: FirebaseFirestore.instance.collection('support_tickets').orderBy('createdAt', descending: true).snapshots(),
             builder: (context, snapshot) {
-              if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
-              if (snapshot.data!.docs.isEmpty) return const Center(child: Text('No support tickets found.'));
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, color: AppColors.red, size: 32),
+                        const SizedBox(height: 10),
+                        const Text('Unable to load support tickets.', style: TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        Text(snapshot.error.toString(), textAlign: TextAlign.center, style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
+                return const Center(child: PremiumLoadingView(compact: true));
+              }
+              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No support tickets found.'));
               return ListView.builder(
                 padding: const EdgeInsets.all(16),
                 itemCount: snapshot.data!.docs.length,
