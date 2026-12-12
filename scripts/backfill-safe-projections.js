@@ -14,7 +14,22 @@ async function main() {
   admin.initializeApp({ credential: admin.credential.cert(require(path.resolve(key))) });
   const db = admin.firestore();
   const [users, entries, matches] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get(), db.collection('matches').get()]);
-  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0, skipped = 0;
+  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0, joinedMatchesUpdated = 0, skipped = 0;
+  const matchIdsByUser = new Map();
+  for (const entry of entries.docs) {
+    const row = entry.data();
+    if (!row.userId || !row.matchId) continue;
+    if (!matchIdsByUser.has(row.userId)) matchIdsByUser.set(row.userId, new Set());
+    matchIdsByUser.get(row.userId).add(String(row.matchId));
+  }
+  for (const doc of users.docs) {
+    const current = Array.isArray(doc.data().joinedMatches) ? doc.data().joinedMatches.map(String) : [];
+    const merged = [...new Set([...current, ...(matchIdsByUser.get(doc.id) || [])])];
+    if (merged.length !== current.length) {
+      joinedMatchesUpdated++;
+      if (apply) await doc.ref.update({ joinedMatches: merged });
+    }
+  }
   for (const doc of matches.docs) {
     const data = doc.data();
     if (Object.prototype.hasOwnProperty.call(data, 'roomId') || Object.prototype.hasOwnProperty.call(data, 'roomPassword')) {
@@ -56,6 +71,6 @@ async function main() {
     };
     if (apply) await ref.create(safe);
   }
-  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved, skipped }, null, 2));
+  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved, joinedMatchesUpdated, skipped }, null, 2));
 }
 main().catch((error) => { console.error(error.message); process.exit(1); });
