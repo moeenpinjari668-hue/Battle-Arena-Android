@@ -1,4 +1,7 @@
 name: Verify Flutter and Firebase Rules
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 on:
   pull_request:
