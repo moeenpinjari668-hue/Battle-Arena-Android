@@ -49,9 +49,6 @@ class AppConfig {
   static const int minWithdraw = 11;
   static const int maxWithdraw = 1000;
 
-  static const String depositAdminPassword = 'gt_pss_tysr6148';
-  static const String withdrawAdminPassword = 'wdrwl_pss_tysr_8416';
-  static const String adminPanelPassword = 'in-to-go_admpnldpspetc.1tozero';
 
   static const String youtubeUrl = 'https://youtube.com/@battle_arena_0?feature=shared';
   static const String telegramUrl = 'https://t.me/the_battlearena_official';
@@ -6846,44 +6843,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   void _promptAdminPassword(String type, VoidCallback onSuccess) {
-    final pwdCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text('SECURITY CHECK', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: pwdCtrl,
-          obscureText: true,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: InputDecoration(
-            labelText: 'Enter $type Password',
-            filled: true,
-            fillColor: AppColors.surfaceLight,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black),
-            onPressed: () {
-              final pwd = pwdCtrl.text.trim();
-              if (type == 'Deposit' && pwd == AppConfig.depositAdminPassword) {
-                Navigator.pop(ctx);
-                onSuccess();
-              } else if (type == 'Withdrawal' && pwd == AppConfig.withdrawAdminPassword) {
-                Navigator.pop(ctx);
-                onSuccess();
-              } else {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('Incorrect Password!')));
-              }
-            },
-            child: const Text('VERIFY'),
-          ),
-        ],
-      ),
-    );
+    // Authorization is enforced by Firestore Rules and callable backend.
+    // Never embed reusable admin passwords in a distributable APK.
+    onSuccess();
   }
 
   void _showRejectReasonDialog(String type, DocumentSnapshot doc) {
@@ -8088,31 +8050,32 @@ class EarnScreen extends StatelessWidget {
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
 
-  void _showAdminPasswordDialog(BuildContext context) {
-    final pwdCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface, 
-        title: const Text('ADMIN SECURITY', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-        content: TextField(controller: pwdCtrl, obscureText: true, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Enter Admin Panel Password', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black), 
-            onPressed: () { 
-              if (pwdCtrl.text.trim() == AppConfig.adminPanelPassword) { 
-                Navigator.pop(ctx); 
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen())); 
-              } else { 
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('Incorrect Password!'))); 
-              } 
-            }, 
-            child: const Text('VERIFY')
-          ),
-        ],
-      ),
-    );
+  Future<void> _showAdminPasswordDialog(BuildContext context) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please sign in first.')),
+      );
+      return;
+    }
+    try {
+      final profile = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      final data = profile.data() ?? <String, dynamic>{};
+      final isAdmin = data['role'] == 'admin' || data['isAdmin'] == true;
+      if (!context.mounted) return;
+      if (!isAdmin) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Admin access is not enabled for this account.')),
+        );
+        return;
+      }
+      Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminScreen()));
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Unable to verify admin access: $e')),
+      );
+    }
   }
 
   void _showLogoutDialog(BuildContext context) {
