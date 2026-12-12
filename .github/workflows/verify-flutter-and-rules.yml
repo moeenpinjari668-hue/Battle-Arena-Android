@@ -47,6 +47,6 @@ jobs:
         working-directory: functions
         run: npm test
       - name: Install Firestore Rules test dependencies
-        run: npm install --no-save firebase-tools @firebase/rules-unit-testing firebase
+        run: npm install --prefix tests
       - name: Run Firestore Rules Emulator tests
-        run: npx firebase emulators:exec --only firestore --project demo-battle-arena-rules "node --test tests/firestore.rules.test.js"
+        run: tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-battle-arena-rules "node --test tests/firestore.rules.test.js"
