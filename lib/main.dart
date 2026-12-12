@@ -1733,30 +1733,12 @@ class _MainShellState extends State<MainShell> {
     if (user == null) return;
 
     final userDocument = FirebaseFirestore.instance.collection('users').doc(user.uid);
-    final doc = await userDocument.get();
+    var doc = await userDocument.get();
     if (!doc.exists) {
-      final isAdmin = user.email?.toLowerCase() == AppConfig.adminEmail.toLowerCase();
       final rawName = user.email?.split('@').first ?? 'Warrior';
-      final fbReferral = rawName.trim().toUpperCase();
-
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
-        'uid': user.uid,
-        'name': rawName,
-        'username': rawName.trim().toUpperCase(),
-        'email': user.email,
-        'phone': 'Not Provided',
-        'myReferralCode': fbReferral,
-        'depositBalance': 0.0,
-        'winningBalance': 0.0,
-        'totalWonCoins': 0.0,
-        'systemBalance': 0.0,
-        'joinedMatches': <String>[],
-        'role': isAdmin ? 'admin' : 'player',
-        'isAdmin': isAdmin,
-        'isBlocked': false,
-        'hasSeenTutorial': false,
-        'lastBonusDate': '',
-      });
+      await SecureBackend.instance.ensureProfile(name: rawName, phone: 'Not Provided');
+      doc = await userDocument.get();
+      if (!doc.exists) throw Exception('Secure profile creation did not complete.');
       _showTutorial();
     } else {
       final data = doc.data() as Map<String, dynamic>;
@@ -2533,6 +2515,77 @@ class _MatchRoomUnlockBuilderState extends State<MatchRoomUnlockBuilder> {
 
   @override
   Widget build(BuildContext context) => widget.builder(context, _isUnlocked);
+}
+
+class MatchRoomCredentials extends StatefulWidget {
+  final String matchId;
+  final bool isJoined;
+  final bool isVisible;
+
+  const MatchRoomCredentials({
+    super.key,
+    required this.matchId,
+    required this.isJoined,
+    required this.isVisible,
+  });
+
+  @override
+  State<MatchRoomCredentials> createState() => _MatchRoomCredentialsState();
+}
+
+class _MatchRoomCredentialsState extends State<MatchRoomCredentials> {
+  Future<Map<String, dynamic>>? _secretFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshSecret();
+  }
+
+  @override
+  void didUpdateWidget(covariant MatchRoomCredentials oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.matchId != widget.matchId ||
+        oldWidget.isJoined != widget.isJoined ||
+        oldWidget.isVisible != widget.isVisible) {
+      _refreshSecret();
+    }
+  }
+
+  void _refreshSecret() {
+    _secretFuture = widget.isJoined && widget.isVisible
+        ? SecureBackend.instance.getMatchSecret(widget.matchId)
+        : null;
+  }
+
+  Widget _pair(String roomId, String password, {required bool available}) {
+    final color = available ? AppColors.cyan : AppColors.orange;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text('ID: $roomId', style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+        Text('Pass: $password', style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.isJoined) return _pair('Join to view', 'Join to view', available: false);
+    if (!widget.isVisible) return _pair('Locked 🔒', 'Locked 🔒', available: false);
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _secretFuture,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return _pair('Unavailable', 'Unavailable', available: false);
+        if (!snapshot.hasData) return _pair('Loading…', 'Loading…', available: false);
+        final data = snapshot.data!;
+        final roomId = (data['roomId'] ?? '').toString().trim();
+        final password = (data['roomPassword'] ?? '').toString().trim();
+        if (roomId.isEmpty || password.isEmpty) return _pair('Not set', 'Not set', available: false);
+        return _pair(roomId, password, available: true);
+      },
+    );
+  }
 }
 
 class MatchCountdownTimer extends StatefulWidget {
@@ -3486,31 +3539,7 @@ class TournamentMatchCard extends StatelessWidget {
                                 const SizedBox(height: 8),
                                 const Divider(color: AppColors.cardBorder, height: 1),
                                 const SizedBox(height: 8),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      !isJoined
-                                          ? 'ID: Join to view'
-                                          : (isRoomVisible ? 'ID: ${match.roomId}' : 'ID: Locked 🔒'),
-                                      style: TextStyle(
-                                        color: (!isJoined || !isRoomVisible) ? AppColors.orange : AppColors.cyan,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                    Text(
-                                      !isJoined
-                                          ? 'Pass: Join to view'
-                                          : (isRoomVisible ? 'Pass: ${match.roomPassword}' : 'Pass: Locked 🔒'),
-                                      style: TextStyle(
-                                        color: (!isJoined || !isRoomVisible) ? AppColors.orange : AppColors.cyan,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                MatchRoomCredentials(matchId: match.id, isJoined: isJoined, isVisible: isRoomVisible),
                               ],
                             ),
                           ),
