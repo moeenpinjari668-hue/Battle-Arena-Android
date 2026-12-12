@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 /// Security-sensitive writes are executed by authenticated callable functions.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
@@ -64,11 +66,33 @@ class SecureBackend {
 
   Future<Map<String, dynamic>> getMatchSecret(String matchId) => _call('getMatchSecret', {'matchId': matchId});
 
-  Future<Map<String, dynamic>> adminGetMatchSecret(String matchId) =>
-      _call('adminGetMatchSecret', {'matchId': matchId});
+  Future<Map<String, dynamic>> adminGetMatchSecret(String matchId) async {
+    final match = await FirebaseFirestore.instance.collection('matches').doc(matchId).get();
+    if (!match.exists) throw Exception('Match not found.');
+    final secret = await FirebaseFirestore.instance.collection('match_secrets').doc(matchId).get();
+    if (!secret.exists) return {'roomId': '', 'roomPassword': '', 'configured': false};
+    final data = secret.data() ?? <String, dynamic>{};
+    return {
+      'roomId': (data['roomId'] ?? '').toString(),
+      'roomPassword': (data['roomPassword'] ?? '').toString(),
+      'configured': true,
+    };
+  }
 
   Future<void> adminSaveMatchSecrets({required String matchId, required String roomId, required String roomPassword}) async {
-    await _call('adminSaveMatchSecrets', {'matchId': matchId, 'roomId': roomId, 'roomPassword': roomPassword});
+    final matchRef = FirebaseFirestore.instance.collection('matches').doc(matchId);
+    final secretRef = FirebaseFirestore.instance.collection('match_secrets').doc(matchId);
+    await FirebaseFirestore.instance.runTransaction((transaction) async {
+      final match = await transaction.get(matchRef);
+      if (!match.exists) throw Exception('Match not found.');
+      transaction.set(secretRef, {
+        'matchId': matchId,
+        'roomId': roomId.trim(),
+        'roomPassword': roomPassword.trim(),
+        'updatedAt': FieldValue.serverTimestamp(),
+        'updatedBy': FirebaseAuth.instance.currentUser!.uid,
+      }, SetOptions(merge: true));
+    });
   }
 
   Future<void> adminCancelMatch({required String matchId, required String reason}) async {

@@ -44,9 +44,36 @@ service cloud.firestore {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
     }
+    function joinedMatch(matchId) {
+      return signedIn()
+        && hasProfile(request.auth.uid)
+        && profile(request.auth.uid).joinedMatches is list
+        && matchId in profile(request.auth.uid).joinedMatches;
+    }
+    function roomWindowOpen(matchId) {
+      let matchPath = /databases/$(database)/documents/matches/$(matchId);
+      return exists(matchPath)
+        && get(matchPath).data.scheduledAt is timestamp
+        && get(matchPath).data.scheduledAt <= request.time + duration.value(5, 'm')
+        && get(matchPath).data.status in ['UPCOMING', 'ONGOING'];
+    }
     match /match_secrets/{matchId} {
-      allow get, list: if admin();
-      allow create, update, delete: if admin();
+      // A player can read only their joined match's credentials, starting five minutes before scheduledAt.
+      allow get: if admin() || (joinedMatch(matchId) && roomWindowOpen(matchId));
+      allow list: if false;
+      allow create, update: if admin()
+        && request.resource.data.keys().hasOnly([
+          'matchId', 'roomId', 'roomPassword', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.matchId == matchId
+        && request.resource.data.roomId is string
+        && request.resource.data.roomId.size() <= 100
+        && request.resource.data.roomPassword is string
+        && request.resource.data.roomPassword.size() <= 100
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt is timestamp
+        && exists(/databases/$(database)/documents/matches/$(matchId));
+      allow delete: if admin();
     }
     match /match_entries/{entryId} {
       allow get: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
