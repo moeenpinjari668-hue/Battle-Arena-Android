@@ -29,6 +29,7 @@ test('new match creation and cloning do not write public room credentials', () =
   assert.equal(main.includes("'roomId': 'TBD'"), false);
   assert.equal(main.includes("'roomPassword': 'TBD'"), false);
   assert.match(main, /adminSaveMatchSecrets/);
+  assert.match(main, /SecureBackend\.instance\.adminGetMatchSecret\(match\.id\)/);
   assert.match(secure, /adminGetMatchSecret/);
 });
 
