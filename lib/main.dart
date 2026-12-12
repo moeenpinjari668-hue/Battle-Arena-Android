@@ -8045,7 +8045,7 @@ class EarnScreen extends StatelessWidget {
 class MenuScreen extends StatelessWidget {
   const MenuScreen({super.key});
 
-  Future<void> _showAdminPasswordDialog(BuildContext context) async {
+  Future<void> _openAdminPanel(BuildContext context) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
