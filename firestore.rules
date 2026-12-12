@@ -44,10 +44,23 @@ service cloud.firestore {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
     }
+    function joinedMatch(matchId) {
+      return signedIn()
+        && hasProfile(request.auth.uid)
+        && profile(request.auth.uid).joinedMatches is list
+        && matchId in profile(request.auth.uid).joinedMatches;
+    }
+    function roomWindowOpen(matchId) {
+      let matchPath = /databases/$(database)/documents/matches/$(matchId);
+      return exists(matchPath)
+        && get(matchPath).data.scheduledAt is timestamp
+        && get(matchPath).data.scheduledAt <= request.time + duration.value(5, 'm')
+        && get(matchPath).data.status in ['UPCOMING', 'ONGOING'];
+    }
     match /match_secrets/{matchId} {
-      // Room credentials are kept out of the publicly readable matches collection.
-      // Only admins can read or change them from the client app.
-      allow get, list: if admin();
+      // A player can read only their joined match's credentials, starting five minutes before scheduledAt.
+      allow get: if admin() || (joinedMatch(matchId) && roomWindowOpen(matchId));
+      allow list: if false;
       allow create, update: if admin()
         && request.resource.data.keys().hasOnly([
           'matchId', 'roomId', 'roomPassword', 'updatedAt', 'updatedBy'
