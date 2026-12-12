@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// DRY RUN by default. Builds safe leaderboard and match_roster projections from legacy records.
-// No wallet, passbook, or match_entries document is changed or deleted.
+// DRY RUN by default. Builds safe leaderboard/match_roster projections, moves
+// legacy room credentials into private match_secrets, then removes public copies.
+// No wallet, passbook, or private match_entries document is changed or deleted.
 const fs = require('node:fs');
 const path = require('node:path');
 const admin = require('firebase-admin');
@@ -13,8 +14,60 @@ async function main() {
   if (!key || !fs.existsSync(path.resolve(key))) throw new Error('Set GOOGLE_APPLICATION_CREDENTIALS to a private service-account JSON file.');
   admin.initializeApp({ credential: admin.credential.cert(require(path.resolve(key))) });
   const db = admin.firestore();
-  const [users, entries] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get()]);
-  let leaderboardCreated = 0, rosterCreated = 0, skipped = 0;
+  const [users, entries, matches] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get(), db.collection('matches').get()]);
+  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0;
+  let privateSecretsCreated = 0, existingPrivateSecretsPreserved = 0;
+  let joinedMatchesUpdated = 0, skipped = 0;
+  const matchIdsByUser = new Map();
+  for (const entry of entries.docs) {
+    const row = entry.data();
+    if (!row.userId || !row.matchId) continue;
+    if (!matchIdsByUser.has(row.userId)) matchIdsByUser.set(row.userId, new Set());
+    matchIdsByUser.get(row.userId).add(String(row.matchId));
+  }
+  for (const doc of users.docs) {
+    const current = Array.isArray(doc.data().joinedMatches) ? doc.data().joinedMatches.map(String) : [];
+    const merged = [...new Set([...current, ...(matchIdsByUser.get(doc.id) || [])])];
+    if (merged.length !== current.length) {
+      joinedMatchesUpdated++;
+      if (apply) await doc.ref.update({ joinedMatches: merged });
+    }
+  }
+  for (const doc of matches.docs) {
+    const data = doc.data();
+    const hasLegacySecret = Object.prototype.hasOwnProperty.call(data, 'roomId')
+      || Object.prototype.hasOwnProperty.call(data, 'roomPassword');
+    if (!hasLegacySecret) continue;
+    publicSecretsRemoved++;
+    const secretRef = db.collection('match_secrets').doc(doc.id);
+    if (apply) {
+      const created = await db.runTransaction(async (tx) => {
+        const secretSnap = await tx.get(secretRef);
+        // An already-private secret is canonical and must never be overwritten
+        // by a possibly stale public copy during migration.
+        if (!secretSnap.exists) {
+          tx.create(secretRef, {
+            matchId: doc.id,
+            roomId: String(data.roomId || ''),
+            roomPassword: String(data.roomPassword || ''),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedBy: 'migration'
+          });
+        }
+        tx.update(doc.ref, {
+          roomId: admin.firestore.FieldValue.delete(),
+          roomPassword: admin.firestore.FieldValue.delete()
+        });
+        return !secretSnap.exists;
+      });
+      if (created) privateSecretsCreated++;
+      else existingPrivateSecretsPreserved++;
+    } else {
+      const existing = await secretRef.get();
+      if (existing.exists) existingPrivateSecretsPreserved++;
+      else privateSecretsCreated++;
+    }
+  }
   for (const doc of users.docs) {
     const u = doc.data();
     if (u.role === 'admin' || u.isAdmin === true || u.isBlocked === true) continue;
@@ -49,6 +102,10 @@ async function main() {
     };
     if (apply) await ref.create(safe);
   }
-  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, leaderboardCreated, rosterCreated, skipped }, null, 2));
+  console.log(JSON.stringify({
+    mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size,
+    matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved,
+    privateSecretsCreated, existingPrivateSecretsPreserved, joinedMatchesUpdated, skipped
+  }, null, 2));
 }
 main().catch((error) => { console.error(error.message); process.exit(1); });

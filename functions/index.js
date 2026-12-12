@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
+const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, settlementWriteCount, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
@@ -16,9 +16,25 @@ function requireAuth(request) {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Please sign in.');
   return request.auth.uid;
 }
-function requireAdmin(request) {
+async function isAdminAccount(uid, request) {
+  if (request.auth?.token?.admin === true) return true;
+  const profileSnap = await db.collection('users').doc(uid).get();
+  if (!profileSnap.exists) return false;
+  const profile = profileSnap.data() || {};
+  return profile.role === 'admin' || profile.isAdmin === true;
+}
+async function requireAdmin(request) {
   const uid = requireAuth(request);
-  if (request.auth.token.admin !== true) throw new HttpsError('permission-denied', 'Admin permission required.');
+  if (!await isAdminAccount(uid, request)) {
+    throw new HttpsError('permission-denied', 'Admin permission required.');
+  }
+  return uid;
+}
+async function requirePlayer(request) {
+  const uid = requireAuth(request);
+  if (await isAdminAccount(uid, request)) {
+    throw new HttpsError('permission-denied', 'Admin accounts cannot perform player transactions.');
+  }
   return uid;
 }
 function text(value, field, max = 120, optional = false) {
@@ -143,8 +159,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
 });
 
 exports.joinMatch = onCall({ region: REGION }, async (request) => {
-  const uid = requireAuth(request);
-  if (request.auth.token.admin === true) throw new HttpsError('permission-denied', 'Admin accounts cannot join as players.');
+  const uid = await requirePlayer(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
   const ign = text(request.data?.ign, 'IGN', 80);
   const gameUid = text(request.data?.gameUid, 'game UID', 40);
@@ -163,9 +178,10 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
   await db.runTransaction(async (tx) => {
     const [opSnap, userSnap, matchSnap, slotSnap, userEntrySnap, legacySnap] = await Promise.all([
       tx.get(opRef), tx.get(userRef), tx.get(matchRef), tx.get(slotRef), tx.get(userEntryRef),
-      tx.get(db.collection('match_entries').where('matchId', '==', matchId).limit(300))
+      tx.get(db.collection('match_entries').where('matchId', '==', matchId).limit(301))
     ]);
     if (opSnap.exists) return;
+    if (legacySnap.size > 300) throw new HttpsError('resource-exhausted', 'This match has too many legacy entry records to join safely.');
     if (!userSnap.exists || !matchSnap.exists) throw new HttpsError('not-found', 'Player profile or match not found.');
     const user = userSnap.data(); activePlayer(user);
     const match = matchSnap.data();
@@ -208,8 +224,7 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
 });
 
 exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (request) => {
-  const uid = requireAuth(request);
-  if (request.auth.token.admin === true) throw new HttpsError('permission-denied', 'Admin accounts cannot submit player deposits.');
+  const uid = await requirePlayer(request);
   const operation = opId(request.data?.operationId);
   const value = amount(request.data?.amount);
   let utr;
@@ -242,8 +257,7 @@ exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (requ
 });
 
 exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
-  const uid = requireAuth(request);
-  if (request.auth.token.admin === true) throw new HttpsError('permission-denied', 'Admin accounts cannot submit player withdrawals.');
+  const uid = await requirePlayer(request);
   const operation = opId(request.data?.operationId);
   const value = amount(request.data?.amount);
   const upiId = text(request.data?.upiId, 'UPI ID', 120);
@@ -276,7 +290,7 @@ exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const requestId = text(request.data?.requestId, 'requestId', 120);
   const decision = text(request.data?.decision, 'decision', 20).toUpperCase();
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
@@ -308,7 +322,7 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const requestId = text(request.data?.requestId, 'requestId', 120);
   const decision = text(request.data?.decision, 'decision', 20).toUpperCase();
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
@@ -340,7 +354,7 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
 exports.getMatchSecret = onCall({ region: REGION }, async (request) => {
   const uid = requireAuth(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
-  if (request.auth.token.admin === true) throw new HttpsError('permission-denied', 'Admin accounts do not join player matches.');
+  await requirePlayer(request);
   const userSnap = await db.collection('users').doc(uid).get();
   if (!userSnap.exists) throw new HttpsError('failed-precondition', 'Player profile is missing.');
   activePlayer(userSnap.data());
@@ -362,7 +376,7 @@ exports.getMatchSecret = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminGetMatchSecret = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
   const matchSnap = await db.collection('matches').doc(matchId).get();
   if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
@@ -376,7 +390,7 @@ exports.adminGetMatchSecret = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminSaveMatchSecrets = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
   const roomId = text(request.data?.roomId, 'roomId', 100);
   const roomPassword = text(request.data?.roomPassword, 'roomPassword', 100);
@@ -391,7 +405,7 @@ exports.adminSaveMatchSecrets = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
   const reason = text(request.data?.reason, 'reason', 500);
   const matchRef = db.collection('matches').doc(matchId);
@@ -499,7 +513,7 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
 });
 
 exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const matchId = text(request.data?.matchId, 'matchId', 120);
   const note = String(request.data?.resultNote || '').trim().slice(0, 500);
   if (!Array.isArray(request.data?.results) || request.data.results.length > 100) throw new HttpsError('invalid-argument', 'Invalid results payload.');
@@ -513,7 +527,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
   }
   const matchRef = db.collection('matches').doc(matchId);
   const settlementRef = db.collection('result_settlements').doc(matchId);
-  const query = db.collection('match_entries').where('matchId', '==', matchId).limit(300);
+  const query = db.collection('match_entries').where('matchId', '==', matchId).limit(301);
   await db.runTransaction(async (tx) => {
     const [matchSnap, settledSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(settlementRef), tx.get(query)]);
     if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
@@ -521,6 +535,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
     if (String(matchSnap.data().status || '').toUpperCase() === 'RESULTED') throw new HttpsError('failed-precondition', 'This is a legacy RESULTED match without a settlement marker; reconcile before retrying.');
     const matchStatus = String(matchSnap.data().status || '').toUpperCase();
     if (matchStatus === 'CANCELLED' || matchStatus === 'CANCELLING') throw new HttpsError('failed-precondition', 'Cancelled or cancelling match cannot be settled.');
+    if (entriesSnap.size > 300) throw new HttpsError('resource-exhausted', 'This match has too many entry records to settle safely.');
     const entriesByUid = new Map();
     for (const doc of entriesSnap.docs) {
       const uid = doc.data().userId;
@@ -529,6 +544,12 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       entriesByUid.get(uid).push(doc);
     }
     if (entriesByUid.size > 80) throw new HttpsError('resource-exhausted', 'This match has too many participants for a single atomic settlement.');
+    let plannedWrites;
+    try { plannedWrites = settlementWriteCount(entriesByUid, results); }
+    catch (e) { throw new HttpsError('invalid-argument', e.message); }
+    if (plannedWrites > 500) {
+      throw new HttpsError('resource-exhausted', `This match requires ${plannedWrites} settlement writes, exceeding Firestore's 500-write transaction limit. Reduce duplicate legacy entries or reconcile this match before settling.`);
+    }
     if (entriesByUid.size !== results.size) throw new HttpsError('invalid-argument', 'Provide exactly one result for every joined player.');
     for (const uid of entriesByUid.keys()) if (!results.has(uid)) throw new HttpsError('invalid-argument', `Missing result for ${uid}.`);
     const userStates = new Map();
@@ -544,7 +565,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       tx.update(state.ref, {
         winningBalance: amount(user.winningBalance || 0) + row.prize,
         totalBalance: walletTotals(user) + row.prize,
-        totalWonCoins: amount(user.totalWonCoins ?? user.winningBalance ?? 0) + row.prize,
+        totalWonCoins: amount(user.totalWonCoins || 0) + row.prize,
         totalKills: Number(user.totalKills || 0) + row.kills,
         totalWins: Number(user.totalWins || 0) + (row.prize > 0 ? 1 : 0)
       });
@@ -567,7 +588,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminSetUserBlocked = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const uid = text(request.data?.userId, 'userId', 128);
   const blocked = request.data?.blocked;
   if (typeof blocked !== 'boolean') throw new HttpsError('invalid-argument', 'blocked must be a boolean.');
@@ -586,7 +607,7 @@ exports.adminSetUserBlocked = onCall({ region: REGION }, async (request) => {
 });
 
 exports.adminAdjustWallet = onCall({ region: REGION }, async (request) => {
-  requireAdmin(request);
+  await requireAdmin(request);
   const uid = text(request.data?.userId, 'userId', 128);
   const bucket = text(request.data?.bucket, 'bucket', 30);
   const delta = Number(request.data?.delta);

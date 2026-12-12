@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('../functions/domain');
+const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, settlementWriteCount, normalizeUtr, hashUtr, rateWindowState } = require('../functions/domain');
 
 test('wallet debit preserves system -> deposit -> winning priority and exact bucket breakdown', () => {
   const result = calculateWalletDebit({ systemBalance: 4, depositBalance: 5, winningBalance: 10 }, 12);
@@ -50,4 +50,21 @@ test('wallet debit breakdown accepts only non-negative valid bucket amounts', ()
   assert.throws(() => validateWalletDebitBreakdown({ system: -1, deposit: 2, winning: 0 }));
   assert.throws(() => validateWalletDebitBreakdown({ system: 1, deposit: 'bad', winning: 0 }));
   assert.throws(() => validateWalletDebitBreakdown({ system: 1, deposit: 2 }));
+});
+
+test('settlement write budget counts legacy duplicate entry documents and reward writes', () => {
+  const entries = new Map([
+    ['alice', [{}, {}]],
+    ['bob', [{}]],
+  ]);
+  const results = new Map([
+    ['alice', { prize: 50 }],
+    ['bob', { prize: 0 }],
+  ]);
+  // 2 global + (3 + 2 + 2) for Alice + (3 + 1) for Bob.
+  assert.equal(settlementWriteCount(entries, results), 13);
+});
+
+test('settlement write budget rejects incomplete result maps', () => {
+  assert.throws(() => settlementWriteCount(new Map([['alice', [{}]]]), new Map()), /Missing result/);
 });

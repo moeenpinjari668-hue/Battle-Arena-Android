@@ -2,17 +2,25 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function admin() { return signedIn() && request.auth.token.admin == true; }
     function owner(uid) { return signedIn() && request.auth.uid == uid; }
     function profilePath(uid) { return /databases/$(database)/documents/users/$(uid); }
     function hasProfile(uid) { return exists(profilePath(uid)); }
     function profile(uid) { return get(profilePath(uid)).data; }
+    // Admin profile fields are provisioned outside the client. The users rule below
+    // prevents clients from changing role/isAdmin, so Spark projects can authorize
+    // Firestore admin reads/writes without Firebase Auth custom claims.
+    function admin() {
+      return signedIn()
+        && (request.auth.token.get('admin', false) == true
+          || (exists(profilePath(request.auth.uid))
+            && (get(profilePath(request.auth.uid)).data.role == 'admin'
+              || get(profilePath(request.auth.uid)).data.isAdmin == true)));
+    }
     function notificationAllowed() {
+      // Global announcements are not private; only user-owned and ALL documents are readable.
+      // A per-account timestamp comparison cannot be proven by Firestore for a collection query.
       return signedIn() && hasProfile(request.auth.uid)
-        && (resource.data.userId == request.auth.uid
-          || (resource.data.userId == 'ALL'
-            && resource.data.createdAt is timestamp
-            && resource.data.createdAt >= profile(request.auth.uid).createdAt));
+        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
@@ -55,6 +63,7 @@ service cloud.firestore {
       return exists(matchPath)
         && get(matchPath).data.scheduledAt is timestamp
         && get(matchPath).data.scheduledAt <= request.time + duration.value(5, 'm')
+        && get(matchPath).data.scheduledAt >= request.time - duration.value(5, 'm')
         && get(matchPath).data.status in ['UPCOMING', 'ONGOING'];
     }
     match /match_secrets/{matchId} {
