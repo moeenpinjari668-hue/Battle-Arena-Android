@@ -41,7 +41,7 @@ async function main() {
     publicSecretsRemoved++;
     const secretRef = db.collection('match_secrets').doc(doc.id);
     if (apply) {
-      await db.runTransaction(async (tx) => {
+      const created = await db.runTransaction(async (tx) => {
         const secretSnap = await tx.get(secretRef);
         // An already-private secret is canonical and must never be overwritten
         // by a possibly stale public copy during migration.
@@ -58,9 +58,9 @@ async function main() {
           roomId: admin.firestore.FieldValue.delete(),
           roomPassword: admin.firestore.FieldValue.delete()
         });
+        return !secretSnap.exists;
       });
-      const after = await secretRef.get();
-      if (after.exists && after.data().updatedBy === 'migration') privateSecretsCreated++;
+      if (created) privateSecretsCreated++;
       else existingPrivateSecretsPreserved++;
     } else {
       const existing = await secretRef.get();
