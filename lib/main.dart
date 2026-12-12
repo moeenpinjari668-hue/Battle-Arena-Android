@@ -6387,8 +6387,10 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     final matchSnapshot = await FirebaseFirestore.instance.collection('matches').doc(matchId).get();
     if (!matchSnapshot.exists) throw Exception('Selected match no longer exists.');
     final matchData = matchSnapshot.data() as Map<String, dynamic>;
-    final roomId = (matchData['roomId'] ?? '').toString().trim();
-    final roomPassword = (matchData['roomPassword'] ?? '').toString().trim();
+    final secretSnapshot = await FirebaseFirestore.instance.collection('match_secrets').doc(matchId).get();
+    final secretData = secretSnapshot.data() ?? <String, dynamic>{};
+    final roomId = (secretData['roomId'] ?? '').toString().trim();
+    final roomPassword = (secretData['roomPassword'] ?? '').toString().trim();
     if (roomId.isEmpty || roomPassword.isEmpty || roomId == 'TBD' || roomPassword == 'TBD') {
       throw Exception('Set the Room ID and Password for this match before sending its player alert.');
     }
@@ -6688,6 +6690,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                         if (newRoom.isEmpty != newPass.isEmpty) {
                           throw Exception('Enter both Room ID and Room Password, or leave both empty.');
                         }
+                        if (newRoom.isNotEmpty && newPass.isNotEmpty) {
+                          await SecureBackend.instance.adminSaveMatchSecrets(
+                            matchId: match.id,
+                            roomId: newRoom,
+                            roomPassword: newPass,
+                          );
+                        }
+
                         await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
                           'title': newTitle,
                           'map': newMap,
@@ -6700,14 +6710,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'roomPassword': FieldValue.delete(),
                           'updatedAt': FieldValue.serverTimestamp(),
                         }, SetOptions(merge: true));
-
-                        if (newRoom.isNotEmpty && newPass.isNotEmpty) {
-                          await SecureBackend.instance.adminSaveMatchSecrets(
-                            matchId: match.id,
-                            roomId: newRoom,
-                            roomPassword: newPass,
-                          );
-                        }
 
                         if (context.mounted) {
                           Navigator.pop(ctx);
