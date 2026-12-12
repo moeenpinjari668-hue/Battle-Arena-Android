@@ -178,9 +178,10 @@ exports.joinMatch = onCall({ region: REGION }, async (request) => {
   await db.runTransaction(async (tx) => {
     const [opSnap, userSnap, matchSnap, slotSnap, userEntrySnap, legacySnap] = await Promise.all([
       tx.get(opRef), tx.get(userRef), tx.get(matchRef), tx.get(slotRef), tx.get(userEntryRef),
-      tx.get(db.collection('match_entries').where('matchId', '==', matchId).limit(300))
+      tx.get(db.collection('match_entries').where('matchId', '==', matchId).limit(301))
     ]);
     if (opSnap.exists) return;
+    if (legacySnap.size > 300) throw new HttpsError('resource-exhausted', 'This match has too many legacy entry records to join safely.');
     if (!userSnap.exists || !matchSnap.exists) throw new HttpsError('not-found', 'Player profile or match not found.');
     const user = userSnap.data(); activePlayer(user);
     const match = matchSnap.data();
