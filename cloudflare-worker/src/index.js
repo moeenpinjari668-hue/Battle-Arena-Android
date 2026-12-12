@@ -96,7 +96,8 @@ async function handle(request, env) {
       return json({ error: "Registration could not be completed. Please retry." }, 500);
     }
   }
-\n  if (request.method === "GET" && url.pathname === "/v1/me") {
+
+  if (request.method === "GET" && url.pathname === "/v1/me") {
     if (!env.FIREBASE_PROJECT_ID) return json({ error: "Server configuration missing." }, 500);
     const authorization = request.headers.get("authorization") || "";
     const match = authorization.match(/^Bearer ([^\s]+)$/i);
