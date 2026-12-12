@@ -1,4 +1,4 @@
-const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+import { createPlayerProfile } from "./profile.js";\nconst FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
 let keysExpiry = 0;
@@ -77,7 +77,25 @@ async function handle(request, env) {
     return json({ ok: true, service: "battle-arena-backend", stage: "auth-foundation" });
   }
 
-  if (request.method === "GET" && url.pathname === "/v1/me") {
+
+  if (request.method === "POST" && url.pathname === "/v1/ensureProfile") {
+    if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
+    const authorization = request.headers.get("authorization") || "";
+    const match = authorization.match(/^Bearer ([^\\s]+)$/i);
+    if (!match) return json({ error: "Authentication required." }, 401);
+    try {
+      const claims = await verifyFirebaseIdToken(match[1], env.FIREBASE_PROJECT_ID);
+      const input = await request.json();
+      const result = await createPlayerProfile(env, claims.sub, claims, input);
+      return json(result);
+    } catch (error) {
+      if (error.message === "PHONE_INVALID") return json({ error: "Mobile number is invalid." }, 400);
+      if (error.message === "PHONE_ALREADY_REGISTERED") return json({ error: "This mobile number is already registered." }, 409);
+      if (error.message === "NAME_REQUIRED") return json({ error: "Name is required." }, 400);
+      return json({ error: "Registration could not be completed. Please retry." }, 500);
+    }
+  }
+\n  if (request.method === "GET" && url.pathname === "/v1/me") {
     if (!env.FIREBASE_PROJECT_ID) return json({ error: "Server configuration missing." }, 500);
     const authorization = request.headers.get("authorization") || "";
     const match = authorization.match(/^Bearer ([^\s]+)$/i);
