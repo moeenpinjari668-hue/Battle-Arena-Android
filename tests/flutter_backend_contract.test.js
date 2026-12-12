@@ -36,3 +36,28 @@ test('player room credential UI uses callable result rather than direct match-se
   assert.match(main, /SecureBackend\.instance\.getMatchSecret\(currentMatch\.id\)/);
   assert.doesNotMatch(main, /collection\(['"]match_secrets['"]\)/);
 });
+
+test('player and admin money-moving actions are routed through trusted backend calls', () => {
+  for (const method of [
+    'joinMatch', 'submitDeposit', 'submitWithdrawal', 'adminReviewDeposit',
+    'adminReviewWithdrawal', 'adminCancelMatch', 'adminSettleMatch', 'adminAdjustWallet'
+  ]) {
+    assert.match(main, new RegExp('SecureBackend\\\\.instance\\\\.' + method + '\\\\('), method + ' must be called from Flutter UI');
+  }
+  assert.doesNotMatch(main, /collection\\(['"]deposit_requests['"]\\)\\.add\\(/);
+  assert.doesNotMatch(main, /collection\\(['"]withdrawals['"]\\)\\.add\\(/);
+  assert.doesNotMatch(main, /collection\\(['"]passbook['"]\\)\\.add\\(/);
+  assert.doesNotMatch(main, /collection\\(['"]match_entries['"]\\)\\.add\\(/);
+});
+
+test('wallet and settlement server endpoints preserve idempotent transaction markers', () => {
+  for (const collection of [
+    'wallet_operations', 'utr_claims', 'deposit_rate_limits',
+    'withdrawal_rate_limits', 'operation_dedup', 'refund_operations',
+    'result_settlements'
+  ]) {
+    assert.match(functions, new RegExp("collection\\(['"]" + collection + "['"]\\)"));
+  }
+  assert.match(functions, /calculateWalletDebit/);
+  assert.match(functions, /validateWalletDebitBreakdown/);
+});
