@@ -76,7 +76,7 @@ export async function createPlayerProfile(env, uid, claims, input) {
     uid, name, username: name.toUpperCase(), email: claims.email || "", phone,
     myReferralCode: code, depositBalance: 0, winningBalance: 0, totalWonCoins: 0,
     systemBalance: 0, totalBalance: 0, totalMatches: 0, totalWins: 0, totalKills: 0,
-    joinedMatches: [], role: "player", isAdmin: false, isBlocked: false,
+    joinedMatches: [], role: claims.admin === true ? "admin" : "player", isAdmin: claims.admin === true, isBlocked: false,
     hasSeenTutorial: false, lastBonusDate: "",
   };
   const profileFields = encodeFields(profile);
