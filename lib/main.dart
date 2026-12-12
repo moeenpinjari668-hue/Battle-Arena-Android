@@ -19,6 +19,7 @@ import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
@@ -4419,8 +4420,9 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
             const SizedBox(height: 8),
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                // Read the public-safe roster projection, not private match entries.
                 stream: FirebaseFirestore.instance
-                    .collection('match_entries')
+                    .collection('match_roster')
                     .where('matchId', isEqualTo: match.id)
                     .snapshots(),
                 builder: (context, snap) {
@@ -7941,14 +7943,15 @@ class MatchResultDetailScreen extends StatelessWidget {
       backgroundColor: AppColors.background,
       appBar: AppBar(title: const Text('MATCH RESULT', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface, elevation: 0),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: match.id).snapshots(),
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: match.id).snapshots(),
         builder: (context, snap) {
           if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
           
           final allEntries = _deduplicateMatchEntryDocs(snap.data!.docs).map((d) => d.data()).toList();
           if (allEntries.isEmpty) return const Center(child: Text('Result data not found.', style: TextStyle(color: AppColors.textSecondary)));
 
-          final myEntry = allEntries.firstWhere((e) => e['userId'] == user?.uid, orElse: () => {});
+          final myPlayerKey = sha256.convert(utf8.encode('${match.id}|${user?.uid ?? ''}')).toString();
+          final myEntry = allEntries.firstWhere((e) => e['playerKey'] == myPlayerKey, orElse: () => {});
           final bool isWin = myEntry['result'] == 'WIN'; final int myKills = (myEntry['kills'] as num?)?.toInt() ?? 0; final int myRank = (myEntry['rank'] as num?)?.toInt() ?? 0; final double myPrize = (myEntry['prizeWon'] as num?)?.toDouble() ?? 0.0;
 
           allEntries.sort((a, b) {
