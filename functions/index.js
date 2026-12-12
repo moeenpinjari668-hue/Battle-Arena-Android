@@ -526,7 +526,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
   }
   const matchRef = db.collection('matches').doc(matchId);
   const settlementRef = db.collection('result_settlements').doc(matchId);
-  const query = db.collection('match_entries').where('matchId', '==', matchId).limit(300);
+  const query = db.collection('match_entries').where('matchId', '==', matchId).limit(301);
   await db.runTransaction(async (tx) => {
     const [matchSnap, settledSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(settlementRef), tx.get(query)]);
     if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
@@ -534,6 +534,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
     if (String(matchSnap.data().status || '').toUpperCase() === 'RESULTED') throw new HttpsError('failed-precondition', 'This is a legacy RESULTED match without a settlement marker; reconcile before retrying.');
     const matchStatus = String(matchSnap.data().status || '').toUpperCase();
     if (matchStatus === 'CANCELLED' || matchStatus === 'CANCELLING') throw new HttpsError('failed-precondition', 'Cancelled or cancelling match cannot be settled.');
+    if (entriesSnap.size > 300) throw new HttpsError('resource-exhausted', 'This match has too many entry records to settle safely.');
     const entriesByUid = new Map();
     for (const doc of entriesSnap.docs) {
       const uid = doc.data().userId;
@@ -557,7 +558,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       tx.update(state.ref, {
         winningBalance: amount(user.winningBalance || 0) + row.prize,
         totalBalance: walletTotals(user) + row.prize,
-        totalWonCoins: amount(user.totalWonCoins ?? user.winningBalance ?? 0) + row.prize,
+        totalWonCoins: amount(user.totalWonCoins || 0) + row.prize,
         totalKills: Number(user.totalKills || 0) + row.kills,
         totalWins: Number(user.totalWins || 0) + (row.prize > 0 ? 1 : 0)
       });
