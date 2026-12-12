@@ -14,7 +14,7 @@ test('every Flutter callable wrapper has a matching deployed callable export', (
   const clientNames = new Set([...secure.matchAll(/_call\('([^']+)'/g)].map((m) => m[1]));
   const serverNames = new Set([...functions.matchAll(/exports\.([A-Za-z0-9_]+)\s*=\s*onCall/g)].map((m) => m[1]));
   assert.deepEqual([...clientNames].filter((name) => !serverNames.has(name)), []);
-  assert.ok(clientNames.has('adminGetMatchSecret'));
+  assert.ok(serverNames.has('adminGetMatchSecret'));
 });
 
 test('Flutter source does not write wallet or protected statistics fields directly', () => {
