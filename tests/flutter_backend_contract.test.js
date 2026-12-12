@@ -61,3 +61,9 @@ test('wallet and settlement server endpoints preserve idempotent transaction mar
   assert.match(functions, /calculateWalletDebit/);
   assert.match(functions, /validateWalletDebitBreakdown/);
 });
+
+test('public slot and result screens use the safe roster projection', () => {
+  assert.match(main, /collection\(['"]match_roster['"]\)/);
+  assert.match(main, /sha256\.convert\(utf8\.encode/);
+  assert.match(main, /e\['playerKey'\] == myPlayerKey/);
+});
