@@ -4913,7 +4913,8 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        // Public-safe roster projection; player clients must not list private match_entries.
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
