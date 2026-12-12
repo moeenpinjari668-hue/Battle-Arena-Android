@@ -102,6 +102,31 @@ test('safe roster is public and room secrets are readable only by joined players
   await assertFails(getDocs(collection(alice, 'match_secrets')));
 });
 
+test('joined players can read room secrets only within the five-minute match window', async () => {
+  const alice = env.authenticatedContext('alice').firestore();
+  await env.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    const nowMs = Date.now();
+    await updateDoc(doc(db, 'users/alice'), {
+      joinedMatches: ['m1', 'early-match', 'late-match']
+    });
+    await setDoc(doc(db, 'matches/early-match'), {
+      status: 'UPCOMING', scheduledAt: Timestamp.fromMillis(nowMs + 4 * 60 * 1000)
+    });
+    await setDoc(doc(db, 'matches/late-match'), {
+      status: 'ONGOING', scheduledAt: Timestamp.fromMillis(nowMs - 6 * 60 * 1000)
+    });
+    await setDoc(doc(db, 'match_secrets/early-match'), {
+      matchId: 'early-match', roomId: 'EARLY', roomPassword: 'secret'
+    });
+    await setDoc(doc(db, 'match_secrets/late-match'), {
+      matchId: 'late-match', roomId: 'LATE', roomPassword: 'secret'
+    });
+  });
+  await assertSucceeds(getDoc(doc(alice, 'match_secrets/early-match')));
+  await assertFails(getDoc(doc(alice, 'match_secrets/late-match')));
+});
+
 test('notification queries must be scoped to the signed-in user and global broadcasts', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   const allowed = query(collection(alice, 'notifications'), where('userId', 'in', ['alice', 'ALL']), where('createdAt', '>=', createdAt));
