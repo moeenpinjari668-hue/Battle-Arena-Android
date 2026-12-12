@@ -1,4 +1,5 @@
-import { createPlayerProfile } from "./profile.js";\nconst FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+import { createPlayerProfile } from "./profile.js";
+const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
 let keysExpiry = 0;
@@ -81,7 +82,7 @@ async function handle(request, env) {
   if (request.method === "POST" && url.pathname === "/v1/ensureProfile") {
     if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
     const authorization = request.headers.get("authorization") || "";
-    const match = authorization.match(/^Bearer ([^\\s]+)$/i);
+    const match = authorization.match(/^Bearer ([^\s]+)$/i);
     if (!match) return json({ error: "Authentication required." }, 401);
     try {
       const claims = await verifyFirebaseIdToken(match[1], env.FIREBASE_PROJECT_ID);
