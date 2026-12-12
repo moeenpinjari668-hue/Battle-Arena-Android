@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
+const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, settlementWriteCount, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
@@ -544,6 +544,12 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       entriesByUid.get(uid).push(doc);
     }
     if (entriesByUid.size > 80) throw new HttpsError('resource-exhausted', 'This match has too many participants for a single atomic settlement.');
+    let plannedWrites;
+    try { plannedWrites = settlementWriteCount(entriesByUid, results); }
+    catch (e) { throw new HttpsError('invalid-argument', e.message); }
+    if (plannedWrites > 500) {
+      throw new HttpsError('resource-exhausted', `This match requires ${plannedWrites} settlement writes, exceeding Firestore's 500-write transaction limit. Reduce duplicate legacy entries or reconcile this match before settling.`);
+    }
     if (entriesByUid.size !== results.size) throw new HttpsError('invalid-argument', 'Provide exactly one result for every joined player.');
     for (const uid of entriesByUid.keys()) if (!results.has(uid)) throw new HttpsError('invalid-argument', `Missing result for ${uid}.`);
     const userStates = new Map();
