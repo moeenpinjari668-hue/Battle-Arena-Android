@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// DRY RUN by default. Builds safe leaderboard/match_roster projections and removes legacy room credentials from public match docs.
+// DRY RUN by default. Builds safe leaderboard/match_roster projections, moves
+// legacy room credentials into private match_secrets, then removes public copies.
 // No wallet, passbook, or private match_entries document is changed or deleted.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,7 +15,9 @@ async function main() {
   admin.initializeApp({ credential: admin.credential.cert(require(path.resolve(key))) });
   const db = admin.firestore();
   const [users, entries, matches] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get(), db.collection('matches').get()]);
-  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0, joinedMatchesUpdated = 0, skipped = 0;
+  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0;
+  let privateSecretsCreated = 0, existingPrivateSecretsPreserved = 0;
+  let joinedMatchesUpdated = 0, skipped = 0;
   const matchIdsByUser = new Map();
   for (const entry of entries.docs) {
     const row = entry.data();
@@ -32,9 +35,37 @@ async function main() {
   }
   for (const doc of matches.docs) {
     const data = doc.data();
-    if (Object.prototype.hasOwnProperty.call(data, 'roomId') || Object.prototype.hasOwnProperty.call(data, 'roomPassword')) {
-      publicSecretsRemoved++;
-      if (apply) await doc.ref.update({ roomId: admin.firestore.FieldValue.delete(), roomPassword: admin.firestore.FieldValue.delete() });
+    const hasLegacySecret = Object.prototype.hasOwnProperty.call(data, 'roomId')
+      || Object.prototype.hasOwnProperty.call(data, 'roomPassword');
+    if (!hasLegacySecret) continue;
+    publicSecretsRemoved++;
+    const secretRef = db.collection('match_secrets').doc(doc.id);
+    if (apply) {
+      await db.runTransaction(async (tx) => {
+        const secretSnap = await tx.get(secretRef);
+        // An already-private secret is canonical and must never be overwritten
+        // by a possibly stale public copy during migration.
+        if (!secretSnap.exists) {
+          tx.create(secretRef, {
+            matchId: doc.id,
+            roomId: String(data.roomId || ''),
+            roomPassword: String(data.roomPassword || ''),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            updatedBy: 'migration'
+          });
+        }
+        tx.update(doc.ref, {
+          roomId: admin.firestore.FieldValue.delete(),
+          roomPassword: admin.firestore.FieldValue.delete()
+        });
+      });
+      const after = await secretRef.get();
+      if (after.exists && after.data().updatedBy === 'migration') privateSecretsCreated++;
+      else existingPrivateSecretsPreserved++;
+    } else {
+      const existing = await secretRef.get();
+      if (existing.exists) existingPrivateSecretsPreserved++;
+      else privateSecretsCreated++;
     }
   }
   for (const doc of users.docs) {
@@ -71,6 +102,10 @@ async function main() {
     };
     if (apply) await ref.create(safe);
   }
-  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved, joinedMatchesUpdated, skipped }, null, 2));
+  console.log(JSON.stringify({
+    mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size,
+    matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved,
+    privateSecretsCreated, existingPrivateSecretsPreserved, joinedMatchesUpdated, skipped
+  }, null, 2));
 }
 main().catch((error) => { console.error(error.message); process.exit(1); });
