@@ -6692,7 +6692,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
           onPressed: () {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
+            final cloneData = Map<String, dynamic>.from(d)
+              ..remove('roomId')
+              ..remove('roomPassword')
+              ..remove('scheduledAt');
+            FirebaseFirestore.instance.collection('matches').doc(newId).set({...cloneData, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
           }
         ),
