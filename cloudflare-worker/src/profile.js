@@ -79,8 +79,10 @@ export async function createPlayerProfile(env, uid, claims, input) {
     joinedMatches: [], role: "player", isAdmin: false, isBlocked: false,
     hasSeenTutorial: false, lastBonusDate: "",
   };
+  const profileFields = encodeFields(profile);
+  profileFields.createdAt = { timestampValue: new Date().toISOString() };
   const writes = [{
-    update: { name: `${base}/users/${uid}`, fields: encodeFields(profile) },
+    update: { name: `${base}/users/${uid}`, fields: profileFields },
     currentDocument: { exists: false },
   }, {
     update: { name: `${base}/referral_codes/${code}`, fields: encodeFields({ uid }) },
