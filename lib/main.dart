@@ -4278,11 +4278,40 @@ class MatchDetailScreen extends StatelessWidget {
                                 const SizedBox(height: 10),
                                 if (!isJoined) const Text('You have not joined this match yet. Join to view room details.', style: TextStyle(color: AppColors.orange, fontSize: 12))
                                 else if (!isRoomVisible) const Text('Room ID & Password will be unlocked 5 minutes before match start time.', style: TextStyle(color: AppColors.orange, fontSize: 12))
-                                else Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                                  Text('ID: ${currentMatch.roomId}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan)),
-                                  Text('Pass: ${currentMatch.roomPassword}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan)),
-                                  IconButton(icon: const Icon(Icons.copy, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: 'Room ID: ${currentMatch.roomId} Password: ${currentMatch.roomPassword}')); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied!'))); }),
-                                ]),
+                                else StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                                  stream: FirebaseFirestore.instance.collection('match_secrets').doc(currentMatch.id).snapshots(),
+                                  builder: (secretContext, secretSnap) {
+                                    if (secretSnap.hasError) {
+                                      return const Text('Unable to load room details. Please try again.', style: TextStyle(color: AppColors.red, fontSize: 12));
+                                    }
+                                    if (!secretSnap.hasData) {
+                                      return const Padding(
+                                        padding: EdgeInsets.all(8),
+                                        child: Center(child: CircularProgressIndicator(color: AppColors.cyan)),
+                                      );
+                                    }
+                                    final secret = secretSnap.data!.data() ?? <String, dynamic>{};
+                                    final roomId = (secret['roomId'] ?? '').toString().trim();
+                                    final roomPassword = (secret['roomPassword'] ?? '').toString().trim();
+                                    if (roomId.isEmpty || roomPassword.isEmpty) {
+                                      return const Text('Room ID & Password have not been added yet.', style: TextStyle(color: AppColors.orange, fontSize: 12));
+                                    }
+                                    return Row(
+                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Expanded(child: Text('ID: $roomId', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan))),
+                                        Expanded(child: Text('Pass: $roomPassword', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: AppColors.cyan))),
+                                        IconButton(
+                                          icon: const Icon(Icons.copy, color: AppColors.cyan),
+                                          onPressed: () {
+                                            Clipboard.setData(ClipboardData(text: 'Room ID: $roomId Password: $roomPassword'));
+                                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied!')));
+                                          },
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
                               ],
                             );
                           },
