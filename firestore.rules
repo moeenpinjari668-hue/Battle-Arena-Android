@@ -17,11 +17,10 @@ service cloud.firestore {
               || get(profilePath(request.auth.uid)).data.isAdmin == true)));
     }
     function notificationAllowed() {
+      // Global announcements are not private; only user-owned and ALL documents are readable.
+      // A per-account timestamp comparison cannot be proven by Firestore for a collection query.
       return signedIn() && hasProfile(request.auth.uid)
-        && (resource.data.userId == request.auth.uid
-          || (resource.data.userId == 'ALL'
-            && resource.data.createdAt is timestamp
-            && resource.data.createdAt >= profile(request.auth.uid).createdAt));
+        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
