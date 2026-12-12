@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - cloudflare-backend
 
 permissions:
   contents: read
