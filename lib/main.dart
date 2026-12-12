@@ -1736,9 +1736,15 @@ class _MainShellState extends State<MainShell> {
     var doc = await userDocument.get();
     if (!doc.exists) {
       final rawName = user.email?.split('@').first ?? 'Warrior';
-      await SecureBackend.instance.ensureProfile(name: rawName, phone: 'Not Provided');
-      doc = await userDocument.get();
-      if (!doc.exists) throw Exception('Secure profile creation did not complete.');
+      try {
+        await SecureBackend.instance.ensureProfile(name: rawName, phone: 'Not Provided');
+        doc = await userDocument.get();
+        if (!doc.exists) throw Exception('Secure profile creation did not complete.');
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(backgroundColor: AppColors.red, content: Text('Profile setup failed: $e')));
+        return;
+      }
       _showTutorial();
     } else {
       final data = doc.data() as Map<String, dynamic>;
