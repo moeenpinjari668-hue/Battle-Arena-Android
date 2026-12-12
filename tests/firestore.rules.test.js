@@ -31,7 +31,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
-    await setDoc(doc(db, 'users/alice'), { uid: 'alice', name: 'Alice', username: 'ALICE', phone: '1234567890', role: 'player', isAdmin: false, isBlocked: false, createdAt, depositBalance: 20, winningBalance: 5, systemBalance: 0, totalBalance: 25 });
+    await setDoc(doc(db, 'users/alice'), { uid: 'alice', name: 'Alice', username: 'ALICE', phone: '1234567890', role: 'player', isAdmin: false, isBlocked: false, joinedMatches: ['m1'], createdAt, depositBalance: 20, winningBalance: 5, systemBalance: 0, totalBalance: 25 });
     await setDoc(doc(db, 'users/bob'), { uid: 'bob', name: 'Bob', username: 'BOB', phone: '1234567891', role: 'player', isAdmin: false, isBlocked: false, createdAt, depositBalance: 10, winningBalance: 0, systemBalance: 0, totalBalance: 10 });
     await setDoc(doc(db, 'users/root-admin'), { uid: 'root-admin', name: 'Root Admin', username: 'ROOT', role: 'admin', isAdmin: true, isBlocked: false, createdAt });
     await setDoc(doc(db, 'matches/m1'), { title: 'Match 1', status: 'UPCOMING', scheduledAt: Timestamp.fromMillis(now) });
@@ -89,14 +89,17 @@ test('players can only read their own match entry and passbook rows', async () =
   await assertFails(getDoc(doc(alice, 'passbook/p-bob')));
 });
 
-test('public-safe roster is readable while private room secrets are admin-only', async () => {
+test('safe roster is public and room secrets are readable only by joined players or admins', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   const admin = env.authenticatedContext('root', { admin: true }).firestore();
   const roster = await assertSucceeds(getDocs(query(collection(alice, 'match_roster'), where('matchId', '==', 'm1'))));
   assert.equal(roster.docs[0].data().userId, undefined);
   await assertSucceeds(getDocs(collection(alice, 'leaderboard')));
-  await assertFails(getDoc(doc(alice, 'match_secrets/m1')));
+  await assertSucceeds(getDoc(doc(alice, 'match_secrets/m1')));
+  const bob = env.authenticatedContext('bob').firestore();
+  await assertFails(getDoc(doc(bob, 'match_secrets/m1')));
   await assertSucceeds(getDoc(doc(admin, 'match_secrets/m1')));
+  await assertFails(getDocs(collection(alice, 'match_secrets')));
 });
 
 test('notification queries must be scoped to the signed-in user and global broadcasts', async () => {
