@@ -17,8 +17,22 @@ class SecureBackend {
   }
 
   Future<Map<String, dynamic>> _call(String name, Map<String, dynamic> data) async {
-    final result = await _functions.httpsCallable(name).call<Map<String, dynamic>>(data);
-    return Map<String, dynamic>.from(result.data);
+    try {
+      final result = await _functions.httpsCallable(name).call<Map<String, dynamic>>(data);
+      return Map<String, dynamic>.from(result.data);
+    } on FirebaseFunctionsException catch (error) {
+      final code = error.code.toLowerCase();
+      if (code == 'not-found') {
+        throw Exception('Backend function "$name" is not deployed in asia-south1. Ask the administrator to deploy the Firebase Functions from this project.');
+      }
+      if (code == 'unauthenticated') {
+        throw Exception('Your session has expired. Please sign out and sign in again.');
+      }
+      if (code == 'permission-denied') {
+        throw Exception(error.message ?? 'You are not authorized to perform this action.');
+      }
+      throw Exception('Backend request failed ($code): ${error.message ?? 'Please try again.'}');
+    }
   }
 
   Future<void> ensureProfile({required String name, required String phone, String referralCode = ''}) async {

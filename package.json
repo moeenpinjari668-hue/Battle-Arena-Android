@@ -2,10 +2,14 @@
   "name": "battle-arena-functions",
   "private": true,
   "main": "index.js",
-  "engines": { "node": "20" },
+  "engines": {
+    "node": "20"
+  },
   "scripts": {
-    "lint": "node --check index.js && node --check domain.js",
-    "test": "node --test ../tests/backend.unit.test.js"
+    "test": "node --test tests/backend.unit.test.js tests/flutter_backend_contract.test.js",
+    "test:unit": "node --test tests/backend.unit.test.js",
+    "test:contract": "node --test tests/flutter_backend_contract.test.js",
+    "lint:backend": "npm --prefix functions run lint"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",

@@ -36,3 +36,20 @@ test('player room credential UI uses callable result rather than direct match-se
   assert.match(main, /SecureBackend\.instance\.getMatchSecret\(currentMatch\.id\)/);
   assert.doesNotMatch(main, /collection\(['"]match_secrets['"]\)/);
 });
+
+
+test('player money and match-entry flows call trusted backend functions', () => {
+  assert.match(main, /SecureBackend\.instance\.joinMatch\(/);
+  assert.match(main, /SecureBackend\.instance\.submitDeposit\(/);
+  assert.match(main, /SecureBackend\.instance\.submitWithdrawal\(/);
+  assert.match(main, /SecureBackend\.instance\.adminReviewDeposit\(/);
+  assert.match(main, /SecureBackend\.instance\.adminReviewWithdrawal\(/);
+  assert.match(main, /SecureBackend\.instance\.adminSettleMatch\(/);
+  assert.match(main, /SecureBackend\.instance\.adminAdjustWallet\(/);
+});
+
+test('player-facing leaderboard and match history use safe projections', () => {
+  assert.match(main, /collection\(['"]leaderboard['"]\)/);
+  assert.match(main, /collection\(['"]match_roster['"]\)/);
+  assert.doesNotMatch(main, /collection\(['"]users['"]\)\.where\(['"]isAdmin['"]|collection\(['"]match_entries['"]\)\.where\(['"]matchId['"],\s*isEqualTo:\s*match\.id\)\.snapshots\(\)/);
+});

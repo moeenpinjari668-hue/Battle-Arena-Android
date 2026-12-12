@@ -1,37 +1,21 @@
-# Battle Arena — Final Verification Status
+# Final Verification Report — Local Patch
 
-Date: 2026-12-07
+See `PATCH_AUDIT_REPORT.md` for the full change list, screenshot diagnosis, executed test results and untested items.
 
-## What was actually executed in this environment
+## Executed
 
-- `npm run test:unit`: PASS, 11/11 tests (7 backend helper tests + 4 Flutter/backend static contract tests).
-- `npm run lint:backend`: PASS.
-- `node --check` on every JavaScript file under `scripts/`, `functions/`, and `tests/`: PASS.
-- ZIP archive integrity: PASS (`unzip -t`).
+- `npm test`: 13 PASS, 0 FAIL.
+- `npm run lint:backend`: PASS (`node --check index.js` and `node --check domain.js`).
+- JSON configuration parse checks: PASS.
+- Android Firebase App ID comparison with `google-services.json`: PASS.
 
-## What could not be executed
+## Not tested
 
-- Firestore Rules Emulator tests: NOT TESTED. `npm run test:rules` fails immediately because the Firebase CLI executable is unavailable (`firebase: not found`). An attempt to install npm dependencies timed out; no claim is made that the emulator suite passed.
-- Flutter `analyze`, Flutter tests, and Android APK build: NOT TESTED. Flutter and Dart SDK executables are not installed in this environment.
-- Firebase Functions Emulator integration: NOT TESTED for the same missing Firebase CLI/dependencies.
-- Production Firebase: NOT ACCESSED. No deployment, custom-claim provisioning, migration, or production document write/delete was performed.
+- Flutter/Dart analysis, Flutter tests, Android APK/AAB build: NOT TESTED (Flutter/Dart SDK unavailable).
+- Firestore Rules Emulator: NOT TESTED (Firebase CLI/emulator dependencies unavailable).
+- Live Firebase Callable Function deployment/availability: NOT TESTED.
+- Production migration, Auth custom claims provisioning, and end-to-end wallet transactions: NOT TESTED.
 
-## Code changes present in this package
+## Deployment status
 
-- New match creation and clone flows no longer put room ID/password placeholder fields into public `matches` documents.
-- Admin room-secret access uses callable backend functions and the private `match_secrets` collection.
-- Match detail override refreshes `scheduledAt` from the live match snapshot.
-- Match cancellation enters `CANCELLING`, pages through all entries, validates stored wallet debit breakdowns, refunds each player in a separate idempotent transaction, and marks the match `CANCELLED` only after all refunds complete.
-- Added static Flutter/backend callable contract checks.
-
-## Important limitations and rollout blockers
-
-- Existing production match documents may still contain legacy `roomId` / `roomPassword`. The migration has not been run. Keep production rollout blocked until the dry-run output is reviewed, a backup is verified, secrets are copied to `match_secrets`, and legacy public fields are stripped.
-- Cancellation deliberately refuses to guess refunds for legacy entries without a valid `walletDebit` breakdown. Those matches need manual reconciliation.
-- Custom Admin claims must be provisioned for the intended UID before Admin callable operations work. This has not been done.
-- Callable Cloud Functions require Firebase Blaze billing. The scheduled GitHub Actions workflow is not a real-time replacement.
-- The 11 passing local tests do not prove Firestore Rules, Firestore transaction concurrency, Dart compilation, or Android build correctness.
-
-## Release decision
-
-**NOT RELEASE-READY / NOT 100% VERIFIED.** The package contains implementation changes and passing local Node tests, but Emulator and Flutter compiler/build checks are mandatory before production deployment. This report intentionally distinguishes executed tests from unavailable tests.
+No Firebase deployment or production data modification was performed. The app requires the Functions in `functions/index.js` to be deployed to project `moeen-3fe9f` in `asia-south1`. The screenshots' `firebase_functions/not-found` errors cannot be fixed solely by changing local source; deployment is required. Follow `DEPLOYMENT_AND_RECOVERY.md` only after explicit project-owner approval.
