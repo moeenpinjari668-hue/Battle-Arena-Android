@@ -2534,7 +2534,7 @@ class MatchRoomCredentials extends StatefulWidget {
 }
 
 class _MatchRoomCredentialsState extends State<MatchRoomCredentials> {
-  Future<Map<String, dynamic>>? _secretFuture;
+  Future<DocumentSnapshot<Map<String, dynamic>>>? _secretFuture;
 
   @override
   void initState() {
@@ -2554,7 +2554,7 @@ class _MatchRoomCredentialsState extends State<MatchRoomCredentials> {
 
   void _refreshSecret() {
     _secretFuture = widget.isJoined && widget.isVisible
-        ? SecureBackend.instance.getMatchSecret(widget.matchId)
+        ? FirebaseFirestore.instance.collection('match_secrets').doc(widget.matchId).get()
         : null;
   }
 
@@ -2573,12 +2573,12 @@ class _MatchRoomCredentialsState extends State<MatchRoomCredentials> {
   Widget build(BuildContext context) {
     if (!widget.isJoined) return _pair('Join to view', 'Join to view', available: false);
     if (!widget.isVisible) return _pair('Locked 🔒', 'Locked 🔒', available: false);
-    return FutureBuilder<Map<String, dynamic>>(
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       future: _secretFuture,
       builder: (context, snapshot) {
         if (snapshot.hasError) return _pair('Unavailable', 'Unavailable', available: false);
         if (!snapshot.hasData) return _pair('Loading…', 'Loading…', available: false);
-        final data = snapshot.data!;
+        final data = snapshot.data?.data() ?? <String, dynamic>{};
         final roomId = (data['roomId'] ?? '').toString().trim();
         final password = (data['roomPassword'] ?? '').toString().trim();
         if (roomId.isEmpty || password.isEmpty) return _pair('Not set', 'Not set', available: false);
