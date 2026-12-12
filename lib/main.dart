@@ -7371,8 +7371,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 }
 
-}
-
 class MatchResultEntryScreen extends StatefulWidget {
   final TournamentMatch match;
   const MatchResultEntryScreen({super.key, required this.match});
