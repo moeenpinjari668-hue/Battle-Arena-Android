@@ -6260,15 +6260,23 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     ));
   }
 
-  void _editMatchDialog(BuildContext context, TournamentMatch match) {
+  Future<void> _editMatchDialog(BuildContext context, TournamentMatch match) async {
+    Map<String, dynamic> currentSecrets = {};
+    try {
+      currentSecrets = await SecureBackend.instance.adminGetMatchSecret(match.id);
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: AppColors.red, content: Text('Could not load private room details: $e')));
+      return;
+    }
     final titleCtrl = TextEditingController(text: match.title);
     final mapCtrl = TextEditingController(text: match.map);
     final entryCtrl = TextEditingController(text: match.entryFee.toString());
     final prizeCtrl = TextEditingController(text: match.prizePool.toString());
     final perKillCtrl = TextEditingController(text: match.perKill.toString());
     final timeCtrl = TextEditingController(text: match.matchTime);
-    final roomCtrl = TextEditingController(text: match.roomId);
-    final passCtrl = TextEditingController(text: match.roomPassword);
+    final roomCtrl = TextEditingController(text: (currentSecrets['roomId'] ?? '').toString());
+    final passCtrl = TextEditingController(text: (currentSecrets['roomPassword'] ?? '').toString());
 
     showModalBottomSheet(
       context: context,
