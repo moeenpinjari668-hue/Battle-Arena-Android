@@ -1,0 +1,52 @@
+name: Verify Flutter and Firebase Rules
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Build debug APK
+        run: flutter build apk --debug
+      - name: Upload debug APK for verification
+        uses: actions/upload-artifact@v4
+        with:
+          name: battle-arena-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install backend dependencies
+        working-directory: functions
+        run: npm install
+      - name: Check backend JavaScript syntax
+        working-directory: functions
+        run: npm run lint
+      - name: Run backend unit tests
+        working-directory: functions
+        run: npm test
+      - name: Install Firestore Rules test dependencies
+        run: npm install --no-save firebase-tools @firebase/rules-unit-testing firebase
+      - name: Run Firestore Rules Emulator tests
+        run: npx firebase emulators:exec --only firestore --project demo-battle-arena-rules "node --test tests/firestore.rules.test.js"
