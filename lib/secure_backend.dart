@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 /// Security-sensitive writes are executed by authenticated callable functions.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
