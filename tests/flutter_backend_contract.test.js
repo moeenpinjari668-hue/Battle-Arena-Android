@@ -42,7 +42,7 @@ test('player and admin money-moving actions are routed through trusted backend c
     'joinMatch', 'submitDeposit', 'submitWithdrawal', 'adminReviewDeposit',
     'adminReviewWithdrawal', 'adminCancelMatch', 'adminSettleMatch', 'adminAdjustWallet'
   ]) {
-    assert.match(main, new RegExp('SecureBackend\\\\.instance\\\\.' + method + '\\\\('), method + ' must be called from Flutter UI');
+    assert.equal(main.includes('SecureBackend.instance.' + method + '('), true, method + ' must be called from Flutter UI');
   }
   assert.doesNotMatch(main, /collection\\(['"]deposit_requests['"]\\)\\.add\\(/);
   assert.doesNotMatch(main, /collection\\(['"]withdrawals['"]\\)\\.add\\(/);
@@ -56,7 +56,7 @@ test('wallet and settlement server endpoints preserve idempotent transaction mar
     'withdrawal_rate_limits', 'operation_dedup', 'refund_operations',
     'result_settlements'
   ]) {
-    assert.match(functions, new RegExp("collection\\(['"]" + collection + "['"]\\)"));
+    assert.equal(functions.includes("collection('" + collection + "')"), true, collection + ' must be part of server transaction design');
   }
   assert.match(functions, /calculateWalletDebit/);
   assert.match(functions, /validateWalletDebitBreakdown/);
