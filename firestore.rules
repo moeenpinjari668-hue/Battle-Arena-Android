@@ -45,8 +45,22 @@ service cloud.firestore {
       allow create, update, delete: if admin();
     }
     match /match_secrets/{matchId} {
+      // Room credentials are kept out of the publicly readable matches collection.
+      // Only admins can read or change them from the client app.
       allow get, list: if admin();
-      allow create, update, delete: if admin();
+      allow create, update: if admin()
+        && request.resource.data.keys().hasOnly([
+          'matchId', 'roomId', 'roomPassword', 'updatedAt', 'updatedBy'
+        ])
+        && request.resource.data.matchId == matchId
+        && request.resource.data.roomId is string
+        && request.resource.data.roomId.size() <= 100
+        && request.resource.data.roomPassword is string
+        && request.resource.data.roomPassword.size() <= 100
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt is timestamp
+        && exists(/databases/$(database)/documents/matches/$(matchId));
+      allow delete: if admin();
     }
     match /match_entries/{entryId} {
       allow get: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
