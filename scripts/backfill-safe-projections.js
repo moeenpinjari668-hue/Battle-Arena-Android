@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// DRY RUN by default. Builds safe leaderboard and match_roster projections from legacy records.
-// No wallet, passbook, or match_entries document is changed or deleted.
+// DRY RUN by default. Builds safe leaderboard/match_roster projections and removes legacy room credentials from public match docs.
+// No wallet, passbook, or private match_entries document is changed or deleted.
 const fs = require('node:fs');
 const path = require('node:path');
 const admin = require('firebase-admin');
@@ -13,8 +13,15 @@ async function main() {
   if (!key || !fs.existsSync(path.resolve(key))) throw new Error('Set GOOGLE_APPLICATION_CREDENTIALS to a private service-account JSON file.');
   admin.initializeApp({ credential: admin.credential.cert(require(path.resolve(key))) });
   const db = admin.firestore();
-  const [users, entries] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get()]);
-  let leaderboardCreated = 0, rosterCreated = 0, skipped = 0;
+  const [users, entries, matches] = await Promise.all([db.collection('users').get(), db.collection('match_entries').get(), db.collection('matches').get()]);
+  let leaderboardCreated = 0, rosterCreated = 0, publicSecretsRemoved = 0, skipped = 0;
+  for (const doc of matches.docs) {
+    const data = doc.data();
+    if (Object.prototype.hasOwnProperty.call(data, 'roomId') || Object.prototype.hasOwnProperty.call(data, 'roomPassword')) {
+      publicSecretsRemoved++;
+      if (apply) await doc.ref.update({ roomId: admin.firestore.FieldValue.delete(), roomPassword: admin.firestore.FieldValue.delete() });
+    }
+  }
   for (const doc of users.docs) {
     const u = doc.data();
     if (u.role === 'admin' || u.isAdmin === true || u.isBlocked === true) continue;
@@ -49,6 +56,6 @@ async function main() {
     };
     if (apply) await ref.create(safe);
   }
-  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, leaderboardCreated, rosterCreated, skipped }, null, 2));
+  console.log(JSON.stringify({ mode: apply ? 'APPLY' : 'DRY_RUN', users: users.size, legacyEntries: entries.size, matches: matches.size, leaderboardCreated, rosterCreated, publicSecretsRemoved, skipped }, null, 2));
 }
 main().catch((error) => { console.error(error.message); process.exit(1); });
