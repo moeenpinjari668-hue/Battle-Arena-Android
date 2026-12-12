@@ -63,6 +63,7 @@ service cloud.firestore {
       return exists(matchPath)
         && get(matchPath).data.scheduledAt is timestamp
         && get(matchPath).data.scheduledAt <= request.time + duration.value(5, 'm')
+        && get(matchPath).data.scheduledAt >= request.time - duration.value(5, 'm')
         && get(matchPath).data.status in ['UPCOMING', 'ONGOING'];
     }
     match /match_secrets/{matchId} {
