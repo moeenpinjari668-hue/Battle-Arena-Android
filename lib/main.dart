@@ -5367,280 +5367,65 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   }
 
   Future<void> _submitDeposit() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
     final utr = _utrCtrl.text.trim();
     final amount = int.tryParse(_customAmountCtrl.text.trim());
-
     if (amount == null || amount < 11 || amount > 1000) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID AMOUNT',
-        message: 'Enter a valid deposit amount between 11 and 1,000 Coins.',
-        icon: Icons.error_outline,
-        color: AppColors.red,
-      );
+      showCustomDialog(context: context, title: 'INVALID AMOUNT', message: 'Enter a valid deposit amount between 11 and 1,000 Coins.', icon: Icons.error_outline, color: AppColors.red);
       return;
     }
     if (utr.length < 10) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID UTR NUMBER',
-        message: 'Please enter valid 12-digit UPI Ref / UTR Number.',
-        icon: Icons.receipt_long,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'INVALID UTR NUMBER', message: 'Please enter a valid UPI Ref / UTR Number.', icon: Icons.receipt_long, color: AppColors.orange);
       return;
     }
     if (_screenshotBase64 == null) {
-      showCustomDialog(
-        context: context,
-        title: 'PROOF REQUIRED',
-        message: 'Please attach your payment screenshot.',
-        icon: Icons.add_photo_alternate,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'PROOF REQUIRED', message: 'Please attach your payment screenshot.', icon: Icons.add_photo_alternate, color: AppColors.orange);
       return;
     }
-
-    final amountConfirmed = await _showExactAmountConfirmation(
-      context,
-      title: 'CONFIRM DEPOSIT AMOUNT',
-      amount: amount.toString(),
-      description: 'Type the exact amount you selected and paid. The request will not be submitted if it does not match.',
-    );
+    final amountConfirmed = await _showExactAmountConfirmation(context, title: 'CONFIRM DEPOSIT AMOUNT', amount: amount.toString(), description: 'Type the exact amount you selected and paid. The request will not be submitted if it does not match.');
     if (!amountConfirmed) return;
-
     setState(() => _isSubmitting = true);
-
     try {
-      final duplicateCheck = await FirebaseFirestore.instance
-          .collection('deposit_requests')
-          .where('userId', isEqualTo: user.uid)
-          .where('status', isEqualTo: 'PENDING')
-          .get();
-
-      bool isDuplicate = false;
-      for (var doc in duplicateCheck.docs) {
-        if (doc['utr'] == utr) {
-          isDuplicate = true;
-          break;
-        }
-      }
-
-      if (isDuplicate) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DUPLICATE REQUEST',
-          message:
-              'This UTR number has already been submitted and is pending approval. Please wait or use a different transaction.',
-          icon: Icons.warning_amber,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      final twentyFourHoursAgo =
-          DateTime.now().subtract(const Duration(hours: 24));
-      final recentDeposits = await FirebaseFirestore.instance
-          .collection('deposit_requests')
-          .where('userId', isEqualTo: user.uid)
-          .where('createdAt', isGreaterThan: Timestamp.fromDate(twentyFourHoursAgo))
-          .get();
-
-      if (recentDeposits.docs.length >= 8) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DAILY LIMIT REACHED',
-          message:
-              'You have reached the maximum limit of 8 deposit requests in the last 24 hours. Please try again later.',
-          icon: Icons.block,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      String userName = 'Warrior';
-      String userPhone = '';
-      try {
-        final userDoc = await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.uid)
-            .get();
-        if (userDoc.exists) {
-          final d = userDoc.data()!;
-          userName = d['name'] ?? 'Warrior';
-          userPhone = d['phone'] ?? '';
-        }
-      } catch (_) {}
-
-      await FirebaseFirestore.instance.collection('deposit_requests').add({
-        'userId': user.uid,
-        'userName': userName,
-        'userPhone': userPhone,
-        'userEmail': user.email ?? '',
-        'amount': amount,
-        'utr': utr,
-        'screenshotBase64': _screenshotBase64 ?? '',
-        'hasScreenshot': true,
-        'screenshotName': _screenshotName ?? 'Payment_Proof.jpg',
-        'status': 'PENDING',
-        'timestamp': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 10));
-
-      await FirebaseFirestore.instance.collection('deposits').add({
-        'userId': user.uid,
-        'userEmail': user.email,
-        'amount': amount,
-        'utr': utr,
-        'status': 'PENDING',
-        'createdAt': FieldValue.serverTimestamp(),
-      }).timeout(const Duration(seconds: 10));
-
+      await SecureBackend.instance.submitDeposit(amount: amount, utr: utr, screenshotBase64: _screenshotBase64!, screenshotName: _screenshotName ?? 'Payment_Proof.jpg');
       _utrCtrl.clear();
-      setState(() {
-        _screenshotBytes = null;
-        _screenshotBase64 = null;
-        _screenshotName = null;
-      });
-
       if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'DEPOSIT DISPATCHED! 🚀',
-          message:
-              'Your deposit request of $amount Coins with UTR: $utr has been sent to Admin.',
-          icon: Icons.verified,
-          color: AppColors.green,
-          btnText: 'OK',
-        );
+        setState(() { _screenshotBytes = null; _screenshotBase64 = null; _screenshotName = null; });
+        showCustomDialog(context: context, title: 'DEPOSIT DISPATCHED! 🚀', message: 'Your deposit request of $amount Coins with UTR: $utr has been sent to Admin.', icon: Icons.verified, color: AppColors.green, btnText: 'OK');
       }
     } catch (e) {
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'SUBMISSION FAILED',
-          message: 'Network issue: $e',
-          icon: Icons.error,
-          color: AppColors.red,
-        );
-      }
+      if (mounted) showCustomDialog(context: context, title: 'SUBMISSION FAILED', message: e.toString(), icon: Icons.error, color: AppColors.red);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
   Future<void> _submitWithdrawal(double winningBalance) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
     final upi = _withdrawUpiCtrl.text.trim();
     final amount = int.tryParse(_withdrawAmountCtrl.text.trim()) ?? 0;
-
     if (amount < 11 || amount > 1000) {
-      showCustomDialog(
-        context: context,
-        title: 'INVALID AMOUNT',
-        message: 'Withdrawal amount must be between 11 and 1,000 Coins only.',
-        icon: Icons.error_outline,
-        color: AppColors.red,
-      );
+      showCustomDialog(context: context, title: 'INVALID AMOUNT', message: 'Withdrawal amount must be between 11 and 1,000 Coins only.', icon: Icons.error_outline, color: AppColors.red);
       return;
     }
     if (amount > winningBalance) {
-      showCustomDialog(
-        context: context,
-        title: 'INSUFFICIENT WINNINGS',
-        message:
-            'You can only withdraw from your Winning Coins. Current: ${winningBalance.toStringAsFixed(0)} Coins',
-        icon: Icons.account_balance_wallet,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'INSUFFICIENT WINNINGS', message: 'You can only withdraw from your Winning Coins. Current balance: $winningBalance Coins', icon: Icons.account_balance_wallet, color: AppColors.orange);
       return;
     }
     if (upi.isEmpty) {
-      showCustomDialog(
-        context: context,
-        title: 'UPI REQUIRED',
-        message: 'Please enter your registered UPI ID.',
-        icon: Icons.phone_android,
-        color: AppColors.orange,
-      );
+      showCustomDialog(context: context, title: 'UPI REQUIRED', message: 'Please enter your registered UPI ID.', icon: Icons.phone_android, color: AppColors.orange);
       return;
     }
-
     setState(() => _isSubmitting = true);
     try {
-      final twentyFourHoursAgo =
-          DateTime.now().subtract(const Duration(hours: 24));
-      final recentWithdrawals = await FirebaseFirestore.instance
-          .collection('withdrawals')
-          .where('userId', isEqualTo: user.uid)
-          .where('createdAt', isGreaterThan: Timestamp.fromDate(twentyFourHoursAgo))
-          .get();
-
-      if (recentWithdrawals.docs.length >= 5) {
-        setState(() => _isSubmitting = false);
-        showCustomDialog(
-          context: context,
-          title: 'DAILY LIMIT REACHED',
-          message:
-              'You have reached the maximum limit of 5 withdrawal requests in the last 24 hours. Please try again later.',
-          icon: Icons.block,
-          color: AppColors.red,
-        );
-        return;
-      }
-
-      await FirebaseFirestore.instance.collection('withdrawals').add({
-        'userId': user.uid,
-        'userEmail': user.email,
-        'amount': amount,
-        'upiId': upi,
-        'status': 'PENDING',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
-      await FirebaseFirestore.instance.collection('users').doc(user.uid).update({
-        'winningBalance': winningBalance - amount,
-      });
-
-      await FirebaseFirestore.instance.collection('passbook').add({
-        'userId': user.uid,
-        'type': 'WITHDRAWAL_REQUEST',
-        'amount': amount,
-        'title': 'Payout Request to $upi',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-
+      await SecureBackend.instance.submitWithdrawal(amount: amount, upiId: upi);
       _withdrawAmountCtrl.clear();
       _withdrawUpiCtrl.clear();
-
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'WITHDRAWAL INITIATED 💸',
-          message: '$amount Coins payout request submitted to $upi.',
-          icon: Icons.account_balance,
-          color: AppColors.green,
-        );
-      }
+      if (mounted) showCustomDialog(context: context, title: 'WITHDRAWAL INITIATED 💸', message: '$amount Coins payout request submitted to $upi.', icon: Icons.account_balance, color: AppColors.green);
     } catch (e) {
-      if (mounted) {
-        showCustomDialog(
-          context: context,
-          title: 'WITHDRAWAL ERROR',
-          message: '$e',
-          icon: Icons.error,
-          color: AppColors.red,
-        );
-      }
+      if (mounted) showCustomDialog(context: context, title: 'WITHDRAWAL ERROR', message: e.toString(), icon: Icons.error, color: AppColors.red);
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -6528,100 +6313,57 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     final amountCtrl = TextEditingController();
     final reasonCtrl = TextEditingController();
     String selectedBal = 'winningBalance';
-
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: const Text('ADJUST COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<String>(
-              value: selectedBal,
-              decoration: InputDecoration(
-                labelText: 'Select Balance Type',
-                filled: true,
-                fillColor: AppColors.surfaceLight,
-                border: const OutlineInputBorder(),
-              ),
-              items: const [
-                DropdownMenuItem(value: 'depositBalance', child: Text('Deposit Coins')),
-                DropdownMenuItem(value: 'winningBalance', child: Text('Winning Coins')),
-                DropdownMenuItem(value: 'systemBalance', child: Text('System Coins')),
-              ],
-              onChanged: (v) => selectedBal = v!,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: amountCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Amount (e.g. 50 or -50)',
-                filled: true,
-                fillColor: AppColors.surfaceLight,
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Reason (e.g. Bonus, Penalty)',
-                filled: true,
-                fillColor: AppColors.surfaceLight,
-                border: OutlineInputBorder(),
-              ),
-            ),
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: const Text('ADJUST COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        DropdownButtonFormField<String>(
+          value: selectedBal,
+          decoration: const InputDecoration(labelText: 'Select Balance Type', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()),
+          items: const [
+            DropdownMenuItem(value: 'depositBalance', child: Text('Deposit Coins')),
+            DropdownMenuItem(value: 'winningBalance', child: Text('Winning Coins')),
+            DropdownMenuItem(value: 'systemBalance', child: Text('System Coins')),
           ],
+          onChanged: (v) { if (v != null) selectedBal = v; },
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black),
-            onPressed: () async {
-              final amt = int.tryParse(amountCtrl.text) ?? 0;
-              final reason = reasonCtrl.text.trim();
-              if (amt != 0 && reason.isNotEmpty) {
-                showDialog(
-                  context: context,
-                  builder: (c) => AlertDialog(
-                    backgroundColor: AppColors.surface,
-                    title: const Text('Are you sure?'),
-                    content: Text('Do you want to ${amt > 0 ? "ADD" : "DEDUCT"} $amt Coins to this user?'),
-                    actions: [
-                      TextButton(onPressed: () => Navigator.pop(c), child: const Text('NO')),
-                      ElevatedButton(
-                        onPressed: () async {
-                          Navigator.pop(c);
-                          await doc.reference.update({selectedBal: FieldValue.increment(amt)});
-                          await FirebaseFirestore.instance.collection('passbook').add({
-                            'userId': doc.id,
-                            'type': amt > 0 ? 'ADMIN_CREDIT' : 'ADMIN_DEBIT',
-                            'amount': amt.abs().toDouble(),
-                            'title': 'Admin Adjustment',
-                            'reason': reason,
-                            'createdAt': FieldValue.serverTimestamp(),
-                          });
-                          if (context.mounted) {
-                            Navigator.pop(ctx);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(backgroundColor: AppColors.green, content: Text('Coins Adjusted!')),
-                            );
-                          }
-                        },
-                        child: const Text('YES'),
-                      ),
-                    ],
-                  ),
-                );
-              }
-            },
-            child: const Text('CONFIRM'),
-          ),
-        ],
-      ),
-    );
+        const SizedBox(height: 12),
+        TextField(controller: amountCtrl, keyboardType: const TextInputType.numberWithOptions(signed: true),
+          decoration: const InputDecoration(labelText: 'Amount (e.g. 50 or -50)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+        const SizedBox(height: 12),
+        TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason (e.g. Bonus, Penalty)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+        ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black),
+          onPressed: () async {
+            final amt = double.tryParse(amountCtrl.text.trim()) ?? 0;
+            final reason = reasonCtrl.text.trim();
+            if (amt == 0 || reason.isEmpty || amt.abs() > 100000) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid non-zero amount and reason.')));
+              return;
+            }
+            final confirmed = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+              backgroundColor: AppColors.surface,
+              title: const Text('Are you sure?'),
+              content: Text('Do you want to ' + (amt > 0 ? 'ADD ' : 'DEDUCT ') + amt.abs().toString() + ' Coins to this user?'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('NO')),
+                ElevatedButton(onPressed: () => Navigator.pop(c, true), child: const Text('YES')),
+              ],
+            ));
+            if (confirmed != true) return;
+            try {
+              await SecureBackend.instance.adminAdjustWallet(userId: doc.id, bucket: selectedBal, delta: amt, reason: reason);
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Coins Adjusted!')));
+            } catch (e) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to adjust coins: $e')));
+            }
+          },
+          child: const Text('CONFIRM')),
+      ],
+    ));
   }
 
   void _editMatchDialog(BuildContext context, TournamentMatch match) {
@@ -6845,145 +6587,61 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
   void _showRejectReasonDialog(String type, DocumentSnapshot doc) {
     final reasonCtrl = TextEditingController();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppColors.surface,
-        title: Text('REJECT $type', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: reasonCtrl,
-          maxLines: 3,
-          style: const TextStyle(color: AppColors.textPrimary),
-          decoration: InputDecoration(
-            labelText: 'Reason for Rejection',
-            filled: true,
-            fillColor: AppColors.surfaceLight,
-            border: const OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white),
-            onPressed: () async {
-              final reason = reasonCtrl.text.trim();
-              if (reason.isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a reason.')));
-                return;
+    showDialog(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: Text('REJECT $type', style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold)),
+      content: TextField(controller: reasonCtrl, maxLines: 3, style: const TextStyle(color: AppColors.textPrimary),
+        decoration: const InputDecoration(labelText: 'Reason for Rejection', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL')),
+        ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white),
+          onPressed: () async {
+            final reason = reasonCtrl.text.trim();
+            if (reason.isEmpty) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please enter a reason.')));
+              return;
+            }
+            Navigator.pop(ctx);
+            try {
+              if (type == 'Deposit') {
+                await SecureBackend.instance.adminReviewDeposit(requestId: doc.id, approve: false, reason: reason);
+              } else {
+                await SecureBackend.instance.adminReviewWithdrawal(requestId: doc.id, approve: false, reason: reason);
               }
-              Navigator.pop(ctx);
-              try {
-                if (type == 'Deposit') {
-                  await doc.reference.update({'status': 'REJECTED', 'rejectReason': reason, 'rejectedAt': FieldValue.serverTimestamp()});
-                  await FirebaseFirestore.instance.collection('notifications').add({
-                    'userId': doc['userId'],
-                    'title': 'Deposit Rejected',
-                    'desc': 'Your deposit of ${doc['amount']} Coins was rejected. Reason: $reason',
-                    'cat': 'WALLET',
-                    'color': 'red',
-                    'createdAt': FieldValue.serverTimestamp(),
-                  });
-                } else {
-                  final uRef = FirebaseFirestore.instance.collection('users').doc(doc['userId']);
-                  final uSnap = await uRef.get();
-                  if (uSnap.exists) {
-                    final curWin = ((uSnap.data()!['winningBalance'] ?? 0) as num).toDouble();
-                    final refund = ((doc['amount'] as num)).toDouble();
-                    await uRef.update({'winningBalance': curWin + refund});
-                  }
-                  await doc.reference.update({'status': 'REJECTED', 'rejectReason': reason, 'rejectedAt': FieldValue.serverTimestamp()});
-                  await FirebaseFirestore.instance.collection('notifications').add({
-                    'userId': doc['userId'],
-                    'title': 'Withdrawal Rejected',
-                    'desc': 'Your withdrawal of ${doc['amount']} Coins was rejected & refunded. Reason: $reason',
-                    'cat': 'WALLET',
-                    'color': 'red',
-                    'createdAt': FieldValue.serverTimestamp(),
-                  });
-                }
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Request Rejected Successfully')));
-                }
-              } catch (e) {
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-                }
-              }
-            },
-            child: const Text('REJECT'),
-          ),
-        ],
-      ),
-    );
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Request rejected successfully.')));
+            } catch (e) {
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Unable to reject request: $e')));
+            }
+          },
+          child: const Text('REJECT')),
+      ],
+    ));
   }
 
   Future<void> _approveDeposit(BuildContext context, DocumentSnapshot doc) async {
     final data = doc.data() as Map<String, dynamic>;
     if (data['status'] == 'APPROVED') {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('This deposit is already approved!')));
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.red, content: Text('This deposit is already approved!')));
       return;
     }
-    final userId = data['userId'] as String;
     final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
-    final exactAmountText = amount == amount.truncateToDouble()
-        ? amount.toInt().toString()
-        : amount.toString();
-    final amountConfirmed = await _showExactAmountConfirmation(
-      context,
-      title: 'VERIFY BANK DEPOSIT',
-      amount: exactAmountText,
-      description: 'Check the bank/UPI statement first, then type the exact received amount to approve this deposit.',
-    );
+    final exactAmountText = amount == amount.truncateToDouble() ? amount.toInt().toString() : amount.toString();
+    final amountConfirmed = await _showExactAmountConfirmation(context, title: 'VERIFY BANK DEPOSIT', amount: exactAmountText, description: 'Check the bank/UPI statement first, then type the exact received amount to approve this deposit.');
     if (!amountConfirmed) return;
-
     try {
-      final userRef = FirebaseFirestore.instance.collection('users').doc(userId);
-      final requestRef = doc.reference;
-
-      await FirebaseFirestore.instance.runTransaction((transaction) async {
-        DocumentSnapshot requestSnap = await transaction.get(requestRef);
-        if (requestSnap.get('status') == 'APPROVED') {
-          throw Exception('This deposit is already approved!');
-        }
-        transaction.set(userRef, {'depositBalance': FieldValue.increment(amount), 'totalBalance': FieldValue.increment(amount)}, SetOptions(merge: true));
-        final passRef = FirebaseFirestore.instance.collection('passbook').doc();
-        transaction.set(passRef, {'userId': userId, 'type': 'DEPOSIT_APPROVED', 'amount': amount, 'title': 'Deposit Approved (UTR: $utr)', 'createdAt': FieldValue.serverTimestamp()});
-        final notifRef = FirebaseFirestore.instance.collection('notifications').doc();
-        transaction.set(notifRef, {'title': 'Deposit Approved: $amount Coins', 'desc': 'Your UTR $utr has been approved and $amount Coins credited.', 'cat': 'WALLET', 'color': 'gold', 'createdAt': FieldValue.serverTimestamp(), 'userId': userId});
-        transaction.update(requestRef, {'status': 'APPROVED', 'approvedAt': FieldValue.serverTimestamp()});
-      });
-
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount Coins approved!')));
-      }
+      await SecureBackend.instance.adminReviewDeposit(requestId: doc.id, approve: true);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('Deposit of $amount Coins approved!')));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error approving: ${e.toString().replaceAll('Exception: ', '')}')));
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error approving: $e')));
     }
   }
 
-  void _approveWithdrawal(BuildContext context, DocumentSnapshot doc) async {
+  Future<void> _approveWithdrawal(BuildContext context, DocumentSnapshot doc) async {
     try {
-      await doc.reference.update({'status': 'COMPLETED', 'completedAt': FieldValue.serverTimestamp()});
-      await FirebaseFirestore.instance.collection('notifications').add({
-        'userId': doc['userId'],
-        'title': 'Withdrawal Approved 💸',
-        'desc': 'Your withdrawal of ${doc['amount']} Coins has been processed to your UPI ID.',
-        'cat': 'WALLET',
-        'color': 'green',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Withdrawal Marked as PAID!')));
-      }
+      await SecureBackend.instance.adminReviewWithdrawal(requestId: doc.id, approve: true);
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Withdrawal Marked as PAID!')));
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-      }
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
     }
   }
 
@@ -7713,54 +7371,32 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
 
   void _submitResults(List<QueryDocumentSnapshot<Map<String, dynamic>>> entries, Map<String, TextEditingController> killsCtrl, Map<String, TextEditingController> prizeCtrl, Map<String, TextEditingController> rankCtrl) async {
     setState(() => _isProcessing = true);
-    final batch = FirebaseFirestore.instance.batch();
     try {
-      for (var doc in entries) {
-        final data = doc.data() as Map<String, dynamic>;
-        final userId = data['userId'];
-        final kills = int.tryParse(killsCtrl[doc.id]!.text) ?? 0;
-        final prize = double.tryParse(prizeCtrl[doc.id]!.text) ?? 0.0;
-        final rank = int.tryParse(rankCtrl[doc.id]!.text) ?? 0; // 🔥 Manual Rank
-
-        if (kills > 0 || prize > 0 || rank > 0) {
-          batch.update(doc.reference, {'kills': kills, 'prizeWon': prize, 'result': prize > 0 ? 'WIN' : 'LOSS', 'rank': rank});
-          final userRef = FirebaseFirestore.instance.collection('users').doc(userId);
-          final userSnapshot = await userRef.get();
-          final userData = userSnapshot.data() ?? <String, dynamic>{};
-          final lifetimeWonBefore = (userData['totalWonCoins'] as num?)?.toDouble() ??
-              (userData['winningBalance'] as num?)?.toDouble() ?? 0.0;
-          batch.set(userRef, {
-            'winningBalance': FieldValue.increment(prize),
-            'totalBalance': FieldValue.increment(prize),
-            'totalWonCoins': lifetimeWonBefore + prize,
-            'totalKills': FieldValue.increment(kills),
-            'totalWins': prize > 0 ? FieldValue.increment(1) : FieldValue.increment(0),
-          }, SetOptions(merge: true));
-          
-          if (prize > 0) {
-            final passRef = FirebaseFirestore.instance.collection('passbook').doc();
-            batch.set(passRef, {'userId': userId, 'type': 'MATCH_WON', 'amount': prize, 'title': 'Prize Won: ${widget.match.title}', 'createdAt': FieldValue.serverTimestamp()});
-            final notifRef = FirebaseFirestore.instance.collection('notifications').doc();
-            batch.set(notifRef, {'userId': userId, 'title': 'Match Result Published!', 'desc': 'You won $prize Coins in ${widget.match.title}.', 'cat': 'RESULT', 'color': 'green', 'createdAt': FieldValue.serverTimestamp()});
-          }
-        }
+      final results = <Map<String, dynamic>>[];
+      final seenUsers = <String>{};
+      for (final doc in entries) {
+        final data = doc.data();
+        final userId = (data['userId'] ?? '').toString();
+        if (userId.isEmpty || !seenUsers.add(userId)) continue;
+        final kills = int.tryParse(killsCtrl[doc.id]?.text ?? '') ?? 0;
+        final prize = double.tryParse(prizeCtrl[doc.id]?.text ?? '') ?? 0;
+        final rank = int.tryParse(rankCtrl[doc.id]?.text ?? '') ?? 0;
+        if (kills < 0 || kills > 1000 || rank < 0 || rank > 1000 || prize < 0) throw Exception('Enter valid non-negative kills, rank and prize values.');
+        results.add({'userId': userId, 'kills': kills, 'rank': rank, 'prize': prize});
       }
-      final matchRef = FirebaseFirestore.instance.collection('matches').doc(widget.match.id);
-      
-      // 🔥 Result Time Save karne ka logic
-      final now = DateTime.now();
-      final formattedTime = '${now.day}/${now.month}/${now.year} at ${now.hour}:${now.minute.toString().padLeft(2, '0')} ${now.hour >= 12 ? 'PM' : 'AM'}';
-      
-      batch.set(matchRef, {'status': 'RESULTED', 'resultTime': formattedTime, 'resultNote': _resultNoteCtrl.text.trim(), 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true));
-
-      await batch.commit();
-      if (mounted) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ All Results Submitted & Coins Distributed!'))); Navigator.pop(context); }
+      if (results.isEmpty) throw Exception('No valid player results were found.');
+      await SecureBackend.instance.adminSettleMatch(matchId: widget.match.id, resultNote: _resultNoteCtrl.text.trim(), results: results);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('All Results Submitted & Coins Distributed!')));
+        Navigator.pop(context);
+      }
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Error: $e')));
     } finally {
       if (mounted) setState(() => _isProcessing = false);
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
