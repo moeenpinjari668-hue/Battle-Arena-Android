@@ -7489,6 +7489,10 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
                   if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
                   try {
+                    final parsedSchedule = _parseMatchTime(_createTimeCtrl.text.trim());
+                    if (parsedSchedule == null || !parsedSchedule.isAfter(DateTime.now())) {
+                      throw Exception('Enter a valid future time, e.g. Today, 09:00 PM or Tomorrow, 09:00 PM.');
+                    }
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
@@ -7497,7 +7501,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(),
+                      'scheduledAt': Timestamp.fromDate(parsedSchedule), 'status': 'UPCOMING',
+                      'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
