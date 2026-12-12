@@ -28,6 +28,20 @@ function validateWalletDebitBreakdown(value) {
   return { system, deposit, winning, total: Math.round((system + deposit + winning) * 100) / 100 };
 }
 
+// Firestore limits each transaction to 500 writes. A settlement writes one user
+// profile, every legacy/current entry row, one public roster projection, and up
+// to two reward records per participant, plus the match and settlement marker.
+function settlementWriteCount(entriesByUid, results) {
+  let writes = 2; // match update + settlement marker
+  for (const [uid, docs] of entriesByUid) {
+    const result = results.get(uid);
+    if (!result) throw new TypeError(`Missing result for ${uid}.`);
+    writes += 3 + docs.length; // user, roster, and all entry documents
+    if (Number(result.prize) > 0) writes += 2; // passbook + notification
+  }
+  return writes;
+}
+
 function normalizeUtr(value) {
   const utr = String(value || '').trim().toUpperCase();
   if (utr.length < 10 || utr.length > 80 || !/^[A-Z0-9-]+$/.test(utr)) throw new TypeError('Invalid UTR.');
@@ -52,5 +66,4 @@ function rateWindowState(old = {}, nowMs, limit) {
   return { timestampsMs: timestamps, count: timestamps.length };
 }
 
-
-module.exports = { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState };
+module.exports = { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, settlementWriteCount, normalizeUtr, hashUtr, rateWindowState };
