@@ -7,7 +7,7 @@ import { createPlayerProfile } from "../src/profile.js";
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.FIREBASE_PROJECT_ID || "demo-battle-arena-worker";
 
-test("all twelve Cloudflare operations preserve wallet, match, secret, and trusted-result invariants", { skip: !host }, async () => {
+test("all twelve Cloudflare operations preserve wallet, match, secret, and trusted-result invariants", { skip: !host, timeout: 120_000 }, async () => {
   const db = new FirestoreRest({
     projectId,
     getAccessToken: async () => "owner",
