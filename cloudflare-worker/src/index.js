@@ -1,4 +1,5 @@
 import { createPlayerProfile } from "./profile.js";
+import { dispatchProtectedOperation } from "./operations.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -75,7 +76,7 @@ async function verifyFirebaseIdToken(token, projectId) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === "/health") {
-    return json({ ok: true, service: "battle-arena-backend", stage: "auth-foundation" });
+    return json({ ok: true, service: "battle-arena-backend", stage: "protected-operations-integration" });
   }
 
 
@@ -97,6 +98,22 @@ async function handle(request, env) {
     }
   }
 
+  if (request.method === "POST" && url.pathname.startsWith("/v1/") && url.pathname !== "/v1/ensureProfile") {
+    if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
+    const authorization = request.headers.get("authorization") || "";
+    const match = authorization.match(/^Bearer (.+)$/i);
+    if (!match) return json({ error: "Authentication required." }, 401);
+    try {
+      const claims = await verifyFirebaseIdToken(match[1], env.FIREBASE_PROJECT_ID);
+      let input;
+      try { input = await request.json(); } catch (_) { return json({ error: "Invalid JSON request body." }, 400); }
+      const result = await dispatchProtectedOperation(env, url.pathname, claims, input || {});
+      return json(result);
+    } catch (error) {
+      const status = Number.isInteger(error.status) ? error.status : 500;
+      return json({ error: status === 500 ? "Backend operation failed. Please retry." : error.message }, status);
+    }
+  }
   if (request.method === "GET" && url.pathname === "/v1/me") {
     if (!env.FIREBASE_PROJECT_ID) return json({ error: "Server configuration missing." }, 500);
     const authorization = request.headers.get("authorization") || "";
