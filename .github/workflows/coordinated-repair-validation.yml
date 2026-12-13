@@ -1,0 +1,39 @@
+name: Coordinated Repair Validation
+
+on:
+  push:
+    branches:
+      - fix/coordinated-backend-repair
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run backend and Flutter contract tests
+        run: node --test tests/backend.unit.test.js tests/flutter_backend_contract.test.js
+      - name: Validate Cloudflare Worker syntax
+        run: |
+          node --check cloudflare-worker/src/index.js
+          node --check cloudflare-worker/src/profile.js
+
+  flutter-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Analyze Flutter project
+        run: flutter analyze --no-pub
