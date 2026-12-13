@@ -85,12 +85,11 @@ export async function createPlayerProfile(env, uid, claims, input) {
     : new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
   const tx = await db.beginTransaction();
   try {
-    const [profileSnap, ownCodeSnap, phoneSnap, referralSnap, referralClaimSnap] = await Promise.all([
-      db.get("users", uid, tx), db.get("referral_codes", ownCode, tx),
-      phone !== "Not Provided" ? db.get("phone_claims", phoneHash, tx) : Promise.resolve({ exists: false }),
-      referralCode && referralCode !== ownCode ? db.get("referral_codes", referralCode, tx) : Promise.resolve({ exists: false }),
-      db.get("referral_claims", uid, tx),
-    ]);
+    const profileSnap = await db.get("users", uid, tx);
+    const ownCodeSnap = await db.get("referral_codes", ownCode, tx);
+    const phoneSnap = phone !== "Not Provided" ? await db.get("phone_claims", phoneHash, tx) : { exists: false };
+    const referralSnap = referralCode && referralCode !== ownCode ? await db.get("referral_codes", referralCode, tx) : { exists: false };
+    const referralClaimSnap = await db.get("referral_claims", uid, tx);
     if (profileSnap.exists) {
       if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
         await db.commit([db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })], tx);
