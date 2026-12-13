@@ -36,6 +36,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'matches/m1'), { title: 'Match 1', status: 'UPCOMING', scheduledAt: Timestamp.fromMillis(now) });
     await setDoc(doc(db, 'match_entries/m1__user_alice'), { matchId: 'm1', userId: 'alice', slot: 1 });
     await setDoc(doc(db, 'match_entries/m1__slot_1'), { matchId: 'm1', userId: 'alice', slot: 1 });
+    await setDoc(doc(db, 'match_entries/m1__slot_2'), { matchId: 'm1', userId: 'bob', slot: 2 });
     await setDoc(doc(db, 'match_roster/m1__key-alice'), { matchId: 'm1', playerKey: 'key-alice', displayName: 'Alice', ign: 'AliceFF', slot: 1, result: 'PENDING', kills: 0, rank: 0, prizeWon: 0 });
     await setDoc(doc(db, 'leaderboard/hashed-alice'), { displayName: 'Alice', totalKills: 10, totalWonCoins: 50 });
     await setDoc(doc(db, 'match_secrets/m1'), { matchId: 'm1', roomId: '123456', roomPassword: 'secret' });
@@ -80,7 +81,7 @@ test('Admin claim can read private users but client writes to isBlocked remain d
 test('players can only read their own match entry and passbook rows', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   await assertSucceeds(getDoc(doc(alice, 'match_entries/m1__user_alice')));
-  await assertFails(getDoc(doc(alice, 'match_entries/m1__slot_1')));
+  await assertFails(getDoc(doc(alice, 'match_entries/m1__slot_2')));
   await assertSucceeds(getDocs(query(collection(alice, 'match_entries'), where('matchId', '==', 'm1'), where('userId', '==', 'alice'), limit(1))));
   await assertSucceeds(getDoc(doc(alice, 'passbook/p-alice')));
   await assertFails(getDoc(doc(alice, 'passbook/p-bob')));
