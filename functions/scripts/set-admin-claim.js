@@ -6,7 +6,7 @@ async function main() {
   const email = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT;
 
-  if (!email || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw new Error('ADMIN_EMAIL is missing or invalid.');
   }
   if (!serviceAccountJson) {
@@ -37,10 +37,10 @@ async function main() {
     email: user.email,
     adminClaim: verified.customClaims.admin,
     note: 'The user must refresh the Firebase ID token (sign out/in or force-refresh) before the claim appears in the app.'
-  }, null, 2) + '\\n');
+  }, null, 2) + '\n');
 }
 
 main().catch((error) => {
-  process.stderr.write((error && error.message ? error.message : String(error)) + '\\n');
+  process.stderr.write((error && error.message ? error.message : String(error)) + '\n');
   process.exitCode = 1;
 });
