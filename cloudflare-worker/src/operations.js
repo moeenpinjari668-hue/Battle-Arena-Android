@@ -197,67 +197,9 @@ async function adminReviewDeposit(db, claims, input) {
   const id = text(input.requestId, "requestId"), decision = text(input.decision, "decision", 20).toUpperCase(), reason = String(input.reason || "").trim().slice(0, 500);
   if (!["APPROVE", "REJECT"].includes(decision)) fail(400, "Invalid deposit decision.");
   await transaction(db, async (tx) => {
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-r
-e
-q
-S
-n
-a
-p
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-d
-e
-p
-o
-s
-i
-t
-_
-r
-e
-q
-u
-e
-s
-t
-s
-"
-,
- 
-i
-d
-,
- 
-t
-x
-)
-;
+    const reqSnap = await db.get("deposit_requests", id, tx);
+    const opSnap = await db.get("wallet_operations", "DEP-REVIEW-" + id, tx);
+    const mirrorSnap = await db.get("deposits", id, tx);
     if (!reqSnap.exists) fail(404, "Deposit request not found.");
     if (opSnap.exists) return { writes: [] };
     const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
@@ -284,62 +226,8 @@ async function adminReviewWithdrawal(db, claims, input) {
   const id = text(input.requestId, "requestId"), decision = text(input.decision, "decision", 20).toUpperCase(), reason = String(input.reason || "").trim().slice(0, 500);
   if (!["APPROVE", "REJECT"].includes(decision)) fail(400, "Invalid withdrawal decision.");
   await transaction(db, async (tx) => {
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-r
-e
-q
-S
-n
-a
-p
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-w
-i
-t
-h
-d
-r
-a
-w
-a
-l
-s
-"
-,
- 
-i
-d
-,
- 
-t
-x
-)
-;
+    const reqSnap = await db.get("withdrawals", id, tx);
+    const opSnap = await db.get("wallet_operations", "WDR-REVIEW-" + id, tx);
     if (!reqSnap.exists) fail(404, "Withdrawal request not found.");
     if (opSnap.exists) return { writes: [] };
     const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Withdrawal is no longer pending.");
@@ -361,13 +249,14 @@ x
 async function getMatchSecret(db, uid, claims, input) {
   player(claims);
   const matchId = text(input.matchId, "matchId");
-  const [userSnap, matchSnap, entrySnap, legacy, secretSnap] = await Promise.all([
-    db.get("users", uid), db.get("matches", matchId), db.get("match_entries", matchId + "__user_" + uid),
-    db.query("match_entries", { where: { compositeFilter: { op: "AND", filters: [
-      { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: matchId } } },
-      { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: uid } } },
-    ] } }, limit: 1 }), db.get("match_secrets", matchId),
-  ]);
+  const userSnap = await db.get("users", uid);
+  const matchSnap = await db.get("matches", matchId);
+  const entrySnap = await db.get("match_entries", matchId + "__user_" + uid);
+  const legacy = await db.query("match_entries", { where: { compositeFilter: { op: "AND", filters: [
+    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: matchId } } },
+    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: uid } } },
+  ] } }, limit: 1 });
+  const secretSnap = await db.get("match_secrets", matchId);
   if (!userSnap.exists) fail(412, "Player profile is missing."); active(userSnap.data);
   if (!matchSnap.exists || !((entrySnap.exists && entrySnap.data.userId === uid) || legacy.length)) fail(403, "You have not joined this match.");
   const match = matchSnap.data, status = String(match.status || "").toUpperCase();
@@ -381,7 +270,8 @@ async function getMatchSecret(db, uid, claims, input) {
 
 async function adminGetMatchSecret(db, claims, input) {
   admin(claims); const id = text(input.matchId, "matchId");
-  const [match, secret] = await Promise.all([db.get("matches", id), db.get("match_secrets", id)]);
+  const match = await db.get("matches", id);
+  const secret = await db.get("match_secrets", id);
   if (!match.exists) fail(404, "Match not found.");
   return secret.exists ? { roomId: String(secret.data.roomId || ""), roomPassword: String(secret.data.roomPassword || ""), configured: true } : { roomId: "", roomPassword: "", configured: false };
 }
@@ -415,54 +305,9 @@ async function adminAdjustWallet(db, claims, input) {
   if (!["depositBalance", "winningBalance", "systemBalance"].includes(bucket) || !Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100000) fail(400, "Invalid wallet adjustment.");
   const fingerprint = await hash(claims.sub + "|ADMIN_ADJUST|" + uid + "|" + bucket + "|" + delta + "|" + reason + "|" + Math.floor(Date.now() / 120000));
   await transaction(db, async (tx) => {
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-u
-s
-e
-r
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-u
-s
-e
-r
-s
-"
-,
- 
-u
-i
-d
-,
- 
-t
-x
-)
-;
+    const user = await db.get("users", uid, tx);
+    const op = await db.get("wallet_operations", operation, tx);
+    const dedup = await db.get("operation_dedup", fingerprint, tx);
     if (op.exists || dedup.exists) return { writes: [] };
     if (!user.exists) fail(404, "Player not found.");
     const next = amount(user.data[bucket] || 0) + delta; if (next < 0) fail(412, "Adjustment would make wallet balance negative.");
@@ -500,56 +345,8 @@ async function adminCancelMatch(db, claims, input) {
   }
   for (const [uid, d] of byUid) {
     await transaction(db, async (tx) => {
- 
- 
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-u
-s
-e
-r
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-u
-s
-e
-r
-s
-"
-,
- 
-u
-i
-d
-,
- 
-t
-x
-)
-;
+      const user = await db.get("users", uid, tx);
+      const refund = await db.get("refund_operations", matchId + "-" + uid, tx);
       if (refund.exists) return { writes: [] };
       if (!user.exists) fail(404, "Player not found: " + uid);
       const total = d.system + d.deposit + d.winning, u = user.data;
@@ -580,61 +377,9 @@ async function adminSettleMatch(db, claims, input) {
     results.set(uid, { kills, rank, prize });
   }
   await transaction(db, async (tx) => {
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-m
-a
-t
-c
-h
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-m
-a
-t
-c
-h
-e
-s
-"
-,
- 
-m
-a
-t
-c
-h
-I
-d
-,
- 
-t
-x
-)
-;
+    const match = await db.get("matches", matchId, tx);
+    const settled = await db.get("result_settlements", matchId, tx);
+    const entries = await db.query("match_entries", queryEq("matchId", matchId, 300), tx);
     if (!match.exists) fail(404, "Match not found.");
     if (settled.exists) return { writes: [] };
     const status = String(match.data.status || "").toUpperCase();
@@ -647,56 +392,7 @@ x
     for (const uid of grouped.keys()) if (!results.has(uid)) fail(400, "Missing result for " + uid + ".");
     const writes = [];
     for (const [uid, docs] of grouped) {
- 
- 
- 
- 
- 
- 
-c
-o
-n
-s
-t
- 
-u
-s
-e
-r
- 
-=
- 
-a
-w
-a
-i
-t
- 
-d
-b
-.
-g
-e
-t
-(
-"
-u
-s
-e
-r
-s
-"
-,
- 
-u
-i
-d
-,
- 
-t
-x
-)
-;
+      const user = await db.get("users", uid, tx);
       if (!user.exists) fail(404, "Player not found: " + uid);
       const u = user.data, r = results.get(uid), playerKey = await hash(matchId + "|" + uid);
       const rosterId = matchId + "__" + playerKey, won = r.prize > 0;
