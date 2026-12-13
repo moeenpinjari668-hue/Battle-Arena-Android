@@ -23,6 +23,10 @@ jobs:
         run: |
           node --check cloudflare-worker/src/index.js
           node --check cloudflare-worker/src/profile.js
+          node --check cloudflare-worker/src/operations.js
+          node --check cloudflare-worker/src/firestore_rest.js
+          node --check cloudflare-worker/src/firestore_codec.js
+          node --test cloudflare-worker/tests/*.test.mjs
           test -f cloudflare-worker/wrangler.toml
       - name: Install Wrangler
         run: npm install --global wrangler@4
