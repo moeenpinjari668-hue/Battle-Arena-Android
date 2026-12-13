@@ -18,8 +18,10 @@ async function main() {
     db.collection('users').get(),
     db.collection('match_entries').get(),
     db.collection('result_settlements').get(),
+    db.collection('matches').get(),
   ]);
   const users = new Map(usersSnap.docs.map((d) => [d.id, d.data()]));
+  const matches = new Map(matchesSnap.docs.map((d) => [d.id, d.data()]));
   const settled = new Set(settlementsSnap.docs
     .filter((d) => d.data().status === 'SETTLED')
     .map((d) => d.id));
@@ -123,11 +125,23 @@ async function main() {
     }
   }
 
+  const matchCounts = new Map();
+  for (const row of entriesSnap.docs.map((d) => d.data())) {
+    if (!row.matchId) continue;
+    const old = matchCounts.get(row.matchId) || 0;
+    matchCounts.set(row.matchId, old + 1);
+  }
+  const rosterByMatch = [...matchCounts.entries()].map(([matchId, entries]) => ({
+    matchId, entries, status: String(matches.get(matchId)?.status || 'UNKNOWN'),
+    scheduledAt: matches.get(matchId)?.scheduledAt?.toDate?.()?.toISOString?.() || null,
+  })).sort((a, b) => b.entries - a.entries);
+
   process.stdout.write(JSON.stringify({
     mode: apply ? 'APPLY' : 'DRY_RUN',
     users: usersSnap.size,
     legacyEntries: entriesSnap.size,
     settledMatches: settled.size,
+    rosterByMatch,
     rosterCreated,
     trustedLeaderboardCreated: leaderboardCreated,
     skipped,
