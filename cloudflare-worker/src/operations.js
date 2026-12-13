@@ -366,11 +366,6 @@ async function adminSettleMatch(db, claims, input) {
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
       writes.push(create(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
-      const trusted = await db.get("trusted_leaderboard", await hash(uid), tx);
-      const t = trusted.exists ? trusted.data : {};
-      writes.push(trusted.exists
-        ? update(db, "trusted_leaderboard", await hash(uid), { displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(t.totalKills || 0) + r.kills, totalWonCoins: amount(t.totalWonCoins || 0) + r.prize, totalWins: Number(t.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() })
-        : create(db, "trusted_leaderboard", await hash(uid), { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: r.kills, totalWonCoins: r.prize, totalWins: won ? 1 : 0, updatedAt: stamp() }));
       if (won) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
         writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, { userId: uid, title: "Match Result Published!", desc: "You won " + r.prize + " Coins in " + (match.data.title || matchId) + ".", cat: "RESULT", color: "green", createdAt: stamp() }));
@@ -380,6 +375,28 @@ async function adminSettleMatch(db, claims, input) {
     writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
     return { writes };
   });
+  // Projection writes are separately idempotent and authorized only by the SETTLED marker.
+  const settlement = await db.get("result_settlements", matchId);
+  if (settlement.exists && settlement.data.status === "SETTLED") {
+    for (const [uid, r] of results) {
+      const leaderboardId = await hash(uid), markerId = matchId + "-" + uid;
+      await transaction(db, async (tx) => {
+        const [marker, user, board] = await Promise.all([
+          db.get("trusted_leaderboard_settlements", markerId, tx),
+          db.get("users", uid, tx),
+          db.get("trusted_leaderboard", leaderboardId, tx),
+        ]);
+        if (marker.exists) return { writes: [] };
+        if (!user.exists) fail(404, "Player not found: " + uid);
+        const u = user.data, prior = board.exists ? board.data : {}, won = r.prize > 0;
+        const projection = { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(prior.totalKills || 0) + r.kills, totalWonCoins: amount(prior.totalWonCoins || 0) + r.prize, totalWins: Number(prior.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() };
+        return { writes: [
+          board.exists ? update(db, "trusted_leaderboard", leaderboardId, projection) : create(db, "trusted_leaderboard", leaderboardId, projection),
+          create(db, "trusted_leaderboard_settlements", markerId, { matchId, userId: uid, status: "PROJECTED", projectedAt: stamp() }),
+        ] };
+      });
+    }
+  }
   return { ok: true };
 }
 
