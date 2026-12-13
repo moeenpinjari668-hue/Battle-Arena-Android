@@ -100,21 +100,22 @@ async function main() {
     }
     const ref = db.collection('trusted_leaderboard').doc(hash(uid));
     const old = await ref.get();
-    if (old.exists) continue;
-    leaderboardCreated++;
-    writes.push({
-      ref,
-      data: {
-        userId: uid,
-        displayName: String(user.username || user.name || 'Player').slice(0, 80),
-        totalKills,
-        totalWonCoins,
-        totalWins,
-        totalMatches: matches.size,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        source: 'settled_match_entries',
-      },
-    });
+    if (!old.exists) {
+      leaderboardCreated++;
+      writes.push({
+        ref,
+        data: {
+          userId: uid,
+          displayName: String(user.username || user.name || 'Player').slice(0, 80),
+          totalKills,
+          totalWonCoins,
+          totalWins,
+          totalMatches: matches.size,
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          source: 'settled_match_entries',
+        },
+      });
+    }
     for (const matchId of matches.keys()) {
       const markerId = `${matchId}-${uid}`;
       const markerRef = db.collection('trusted_leaderboard_settlements').doc(markerId);
