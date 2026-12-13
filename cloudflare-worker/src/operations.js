@@ -414,7 +414,7 @@ async function adminSettleMatch(db, claims, input) {
 }
 
 export async function dispatchProtectedOperation(env, path, claims, input) {
-  const db = makeDb(env), uid = claims.sub;
+  const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
     case "/v1/joinMatch": return joinMatch(db, uid, claims, input);
     case "/v1/submitDeposit": return submitDeposit(db, uid, claims, input);
