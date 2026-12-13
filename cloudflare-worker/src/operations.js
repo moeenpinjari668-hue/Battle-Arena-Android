@@ -381,7 +381,43 @@ async function adminSettleMatch(db, claims, input) {
     const settled = await db.get("result_settlements", matchId, tx);
     const entries = await db.query("match_entries", queryEq("matchId", matchId, 300), tx);
     if (!match.exists) fail(404, "Match not found.");
-    if (settled.exists) return { writes: [] };
+    if (settled.exists) {
+      // Safe legacy repair: never credit wallets or rewrite passbook on an already-settled match.
+      // Rebuild the result projection inputs exclusively from the persisted match entries.
+      const groupedLegacy = new Map();
+      for (const entry of entries) {
+        const uid = entry.data.userId;
+        if (!uid) continue;
+        if (!groupedLegacy.has(uid)) groupedLegacy.set(uid, []);
+        groupedLegacy.get(uid).push(entry);
+      }
+      const repairWrites = [];
+      results.clear();
+      for (const [uid, docs] of groupedLegacy) {
+        const row = docs[0].data;
+        const kills = Number(row.kills), rank = Number(row.rank), prize = amount(row.prizeWon || 0, "stored prize");
+        if (!Number.isInteger(kills) || kills < 0 || !Number.isInteger(rank) || rank < 0 ||
+            docs.some((doc) => Number(doc.data.kills) !== kills || Number(doc.data.rank) !== rank || amount(doc.data.prizeWon || 0) !== prize)) {
+          fail(412, "Stored result rows are incomplete or inconsistent; manual reconciliation is required.");
+        }
+        results.set(uid, { kills, rank, prize });
+        const userSnap = await db.get("users", uid, tx);
+        if (!userSnap.exists) fail(404, "Player not found: " + uid);
+        const u = userSnap.data, playerKey = await hash(matchId + "|" + uid);
+        const rosterId = matchId + "__" + playerKey;
+        repairWrites.push(update(db, "users", uid, {
+          joinedMatches: [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])],
+        }));
+        repairWrites.push(setMerge(db, "match_roster", rosterId, {
+          matchId, playerKey, userId: uid,
+          displayName: String(u.username || u.name || "Player").slice(0, 80),
+          ign: String(row.ign || "Player").slice(0, 80), gameUid: String(row.gameUid || ""),
+          slot: Number(row.slot || 0), position: String(row.position || ""),
+          kills, prizeWon: prize, result: prize > 0 ? "WIN" : "LOSS", rank,
+        }));
+      }
+      return { writes: repairWrites };
+    }
     const status = String(match.data.status || "").toUpperCase();
     if (status === "RESULTED") fail(412, "Legacy RESULTED match without settlement marker; reconcile before retrying.");
     if (["CANCELLED", "CANCELLING"].includes(status)) fail(412, "Cancelled or cancelling match cannot be settled.");
