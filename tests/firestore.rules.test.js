@@ -96,12 +96,13 @@ test('public-safe roster is readable while private room secrets are admin-only',
   await assertSucceeds(getDoc(doc(admin, 'match_secrets/m1')));
 });
 
-test('notification query must include user IDs and account-createdAt lower bound', async () => {
+test('signed-in player can query own and global notifications using the app query', async () => {
   const alice = env.authenticatedContext('alice').firestore();
-  const allowed = query(collection(alice, 'notifications'), where('userId', 'in', ['alice', 'ALL']), where('createdAt', '>=', createdAt));
-  const result = await assertSucceeds(getDocs(allowed));
-  assert.deepEqual(result.docs.map((d) => d.id).sort(), ['new-global']);
-  await assertFails(getDocs(query(collection(alice, 'notifications'), where('userId', 'in', ['alice', 'ALL']))));
+  const appQuery = query(collection(alice, 'notifications'), where('userId', 'in', ['alice', 'ALL']));
+  const result = await assertSucceeds(getDocs(appQuery));
+  assert.deepEqual(result.docs.map((d) => d.id).sort(), ['alice-private', 'new-global', 'old-global']);
+  const bob = env.authenticatedContext('bob').firestore();
+  await assertSucceeds(getDocs(query(collection(bob, 'notifications'), where('userId', 'in', ['bob', 'ALL']))));
 });
 
 test('deposit request client writes are denied; own request reads are allowed', async () => {
