@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - cloudflare-backend
+      - fix/coordinated-backend-repair
 
 permissions:
   contents: read
