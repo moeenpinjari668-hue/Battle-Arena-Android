@@ -1,6 +1,13 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
 
+export const PROTECTED_OPERATION_PATHS = [
+  "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",
+  "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
+  "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
+  "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
+];
+
 const now = () => new Date();
 const stamp = () => now();
 const hash = async (value) => {
