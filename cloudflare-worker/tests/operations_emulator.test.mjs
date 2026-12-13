@@ -26,13 +26,16 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     systemBalance: 10, depositBalance: 100, winningBalance: 50, totalBalance: 160,
     totalMatches: 0, totalKills: 0, totalWins: 0, totalWonCoins: 0, joinedMatches: [],
   });
+  console.log("Worker emulator checkpoint: seeded player-1");
   await seed("users", "player-2", {
     uid: "player-2", name: "Player Two", username: "PLAYER TWO", email: "p2@example.test",
     phone: "9999999998", role: "player", isAdmin: false, isBlocked: false,
     systemBalance: 0, depositBalance: 20, winningBalance: 0, totalBalance: 20,
     totalMatches: 0, totalKills: 0, totalWins: 0, totalWonCoins: 0, joinedMatches: [],
   });
+  console.log("Worker emulator checkpoint: seeded player-2");
   await seed("referral_codes", "PLAYER2-REF", { uid: "player-2" });
+  console.log("Worker emulator checkpoint: seeded referral code");
   const registration = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, {
     name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF",
   });
@@ -45,6 +48,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
   assert.equal(registrationRetry.created, false);
   assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
     totalSlots: 4, entryFee: 20, filledSlots: 0, isDeleted: false,
