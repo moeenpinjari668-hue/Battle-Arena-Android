@@ -80,7 +80,9 @@ export async function createPlayerProfile(env, uid, claims, input) {
   if (!phoneValid) throw new Error("PHONE_INVALID");
   const ownCode = (name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16) || "PLAYER") + "-" + uid.slice(0, 6).toUpperCase();
   const phoneHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits)))].map((v) => v.toString(16).padStart(2, "0")).join("");
-  const db = new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
+  const db = env.FIRESTORE_EMULATOR_HOST
+    ? new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: async () => "owner", apiBase: "http://" + env.FIRESTORE_EMULATOR_HOST + "/v1" })
+    : new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
   const tx = await db.beginTransaction();
   try {
     const [profileSnap, ownCodeSnap, phoneSnap, referralSnap, referralClaimSnap] = await Promise.all([
