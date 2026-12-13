@@ -23,6 +23,8 @@ jobs:
         run: |
           node --check cloudflare-worker/src/index.js
           node --check cloudflare-worker/src/profile.js
+      - name: Test Cloudflare Firestore REST codec
+        run: node --test cloudflare-worker/tests/firestore_codec.test.mjs
 
 
   firestore-rules-emulator:
