@@ -38,7 +38,12 @@ export class FirestoreRest {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(15000),
     });
-    const payload = await response.json().catch(() => ({}));
+    const raw = await response.text();
+    let payload = {};
+    if (raw) {
+      try { payload = JSON.parse(raw); }
+      catch (_) { payload = raw.split(/\\r?\\n/).filter(Boolean).map((line) => JSON.parse(line)); }
+    }
     if (!response.ok) {
       if (response.status === 404) return null;
       throw new FirestoreRestError(response.status, payload?.error?.message, payload);
@@ -56,8 +61,21 @@ export class FirestoreRest {
   }
 
   async get(collection, id, transaction) {
-    const resource = this.path(collection, id) + (transaction ? "?transaction=" + encodeURIComponent(transaction) : "");
-    const result = await this.request(resource);
+    if (transaction) {
+      const batch = await this.request(`${this.documentsRoot}:batchGet`, {
+        method: "POST",
+        body: { documents: [this.path(collection, id)], transaction },
+      });
+      const row = Array.isArray(batch) ? batch.find((item) => item.found || item.missing) : batch;
+      const document = row?.found;
+      return document?.name ? {
+        id: document.name.split("/").pop(),
+        exists: true,
+        data: decodeFields(document.fields || {}),
+        updateTime: document.updateTime || null,
+      } : { id, exists: false, data: null, updateTime: null };
+    }
+    const result = await this.request(this.path(collection, id));
     return result?.name ? {
       id: result.name.split("/").pop(),
       exists: true,
