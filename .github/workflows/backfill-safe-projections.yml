@@ -33,7 +33,7 @@ jobs:
       - name: Dry run or apply safe projections
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          APPLY_PROJECTIONS: ${{ inputs.apply }}
+          APPLY_PROJECTIONS: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-projections]')) || inputs.apply }}
         run: |
           set -euo pipefail
           if [ "$APPLY_PROJECTIONS" = "true" ]; then
