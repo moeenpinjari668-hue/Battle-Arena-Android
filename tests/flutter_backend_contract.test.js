@@ -64,7 +64,8 @@ test('player money and match-entry flows call trusted backend functions', () => 
 });
 
 test('player-facing leaderboard and match history use safe projections', () => {
-  assert.match(main, /collection\(['"]leaderboard['"]\)/);
+  assert.match(main, /collection\(['"]trusted_leaderboard['"]\)/);
+  assert.doesNotMatch(main, /collection\(['"]leaderboard['"]\)/);
   assert.match(main, /collection\(['"]match_roster['"]\)/);
   assert.doesNotMatch(main, /collection\(['"]users['"]\)\.where\(['"]isAdmin['"]|collection\(['"]match_entries['"]\)\.where\(['"]matchId['"],\s*isEqualTo:\s*match\.id\)\.snapshots\(\)/);
 });
