@@ -157,7 +157,7 @@ async function submitDeposit(db, uid, claims, input) {
       create(db, "deposit_requests", operation, payload),
       create(db, "deposits", operation, { userId: uid, userEmail: user.email || "", amount: value, utr, status: "PENDING", createdAt: stamp(), operationId: operation }),
       create(db, "utr_claims", utrHash, { userId: uid, requestId: operation, createdAt: stamp() }),
-      update(db, "deposit_rate_limits", uid, limit),
+      setMerge(db, "deposit_rate_limits", uid, limit),
       create(db, "wallet_operations", operation, { userId: uid, type: "DEPOSIT_REQUEST", status: "PENDING", amount: value, createdAt: stamp() }),
     ] };
   });
@@ -184,7 +184,7 @@ async function submitWithdrawal(db, uid, claims, input) {
       update(db, "users", uid, { winningBalance: winning - value, totalBalance: totals(user) - value }),
       create(db, "withdrawals", operation, { userId: uid, userEmail: user.email || "", amount: value, upiId, status: "PENDING", createdAt: stamp(), operationId: operation }),
       create(db, "passbook", operation, { userId: uid, type: "WITHDRAWAL_REQUEST", amount: value, title: "Payout Request to " + upiId, operationId: operation, createdAt: stamp() }),
-      update(db, "withdrawal_rate_limits", uid, limit),
+      setMerge(db, "withdrawal_rate_limits", uid, limit),
       create(db, "wallet_operations", operation, { userId: uid, type: "WITHDRAWAL_REQUEST", status: "PENDING", amount: value, createdAt: stamp() }),
       create(db, "operation_dedup", fingerprint, { userId: uid, requestId: operation, createdAt: stamp(), expireAt: new Date(Date.now() + 86400000) }),
     ] };
