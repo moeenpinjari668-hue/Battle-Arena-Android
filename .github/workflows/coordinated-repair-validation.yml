@@ -26,7 +26,7 @@ jobs:
           node --check cloudflare-worker/src/operations.js
           node --check cloudflare-worker/src/firestore_rest.js
       - name: Test Cloudflare Firestore REST codec
-        run: node --test cloudflare-worker/tests/firestore_codec.test.mjs
+        run: node --test cloudflare-worker/tests/*.test.mjs
 
 
   firestore-rules-emulator:
