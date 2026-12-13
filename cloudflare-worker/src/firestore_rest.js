@@ -1,0 +1,123 @@
+import { decodeFields, encodeFields, documentPath } from "./firestore_codec.js";
+
+const API = "https://firestore.googleapis.com/v1";
+
+export class FirestoreRestError extends Error {
+  constructor(status, message, body = {}) {
+    super(message || `Firestore REST request failed (${status}).`);
+    this.name = "FirestoreRestError";
+    this.status = status;
+    this.code = body?.error?.status || "UNKNOWN";
+  }
+}
+
+export class FirestoreRest {
+  constructor({ projectId, getAccessToken, fetchImpl = fetch }) {
+    if (!projectId || typeof projectId !== "string") throw new TypeError("Firebase project ID is required.");
+    if (typeof getAccessToken !== "function") throw new TypeError("Firestore access-token provider is required.");
+    this.projectId = projectId;
+    this.getAccessToken = getAccessToken;
+    this.fetchImpl = fetchImpl;
+    this.documentsRoot = `projects/${projectId}/databases/(default)/documents`;
+  }
+
+  path(collection, id) {
+    return documentPath(this.projectId, collection, id);
+  }
+
+  async request(resource, { method = "GET", body, transaction } = {}) {
+    const token = await this.getAccessToken();
+    const url = new URL(`${API}/${resource}`);
+    if (transaction) url.searchParams.set("transaction", transaction);
+    const response = await this.fetchImpl(url.toString(), {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new FirestoreRestError(response.status, payload?.error?.message, payload);
+    }
+    return payload;
+  }
+
+  async beginTransaction() {
+    const result = await this.request(`${this.documentsRoot}:beginTransaction`, {
+      method: "POST",
+      body: { options: { readWrite: {} } },
+    });
+    if (!result.transaction) throw new Error("Firestore did not return a transaction handle.");
+    return result.transaction;
+  }
+
+  async get(collection, id, transaction) {
+    const result = await this.request(this.path(collection, id), { transaction });
+    return result.name ? {
+      id: result.name.split("/").pop(),
+      exists: true,
+      data: decodeFields(result.fields || {}),
+      updateTime: result.updateTime || null,
+    } : { id, exists: false, data: null, updateTime: null };
+  }
+
+  async query(collection, structuredQuery, transaction) {
+    const result = await this.request(`${this.documentsRoot}:runQuery`, {
+      method: "POST",
+      body: {
+        structuredQuery: { from: [{ collectionId: collection }], ...structuredQuery },
+        ...(transaction ? { transaction } : {}),
+      },
+    });
+    return (Array.isArray(result) ? result : [])
+      .filter((row) => row.document?.name)
+      .map((row) => ({
+        id: row.document.name.split("/").pop(),
+        exists: true,
+        data: decodeFields(row.document.fields || {}),
+        updateTime: row.document.updateTime || null,
+      }));
+  }
+
+  async commit(writes, transaction) {
+    if (!Array.isArray(writes) || writes.length === 0) throw new TypeError("At least one Firestore write is required.");
+    return this.request(`${this.documentsRoot}:commit`, {
+      method: "POST",
+      body: { writes, ...(transaction ? { transaction } : {}) },
+    });
+  }
+
+  async rollback(transaction) {
+    if (!transaction) return;
+    await this.request(`${this.documentsRoot}:rollback`, {
+      method: "POST",
+      body: { transaction },
+    });
+  }
+
+  createWrite(collection, id, data) {
+    return {
+      update: { name: this.path(collection, id), fields: encodeFields(data) },
+      currentDocument: { exists: false },
+    };
+  }
+
+  updateWrite(collection, id, data, { merge = false } = {}) {
+    const fields = encodeFields(data);
+    const write = {
+      update: { name: this.path(collection, id), fields },
+      currentDocument: { exists: true },
+    };
+    if (merge) write.updateMask = { fieldPaths: Object.keys(fields) };
+    return write;
+  }
+
+  deleteWrite(collection, id) {
+    return {
+      delete: this.path(collection, id),
+      currentDocument: { exists: true },
+    };
+  }
+}
