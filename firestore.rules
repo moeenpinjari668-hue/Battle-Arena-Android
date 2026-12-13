@@ -8,11 +8,13 @@ service cloud.firestore {
     function hasProfile(uid) { return exists(profilePath(uid)); }
     function profile(uid) { return get(profilePath(uid)).data; }
     function notificationAllowed() {
+      // The client query is constrained to [current UID, ALL]. Global
+      // announcements are intentionally readable by every signed-in player;
+      // requiring a per-user createdAt comparison here makes that query
+      // impossible for Firestore Rules to prove and causes the stream to fail.
       return signedIn() && hasProfile(request.auth.uid)
         && (resource.data.userId == request.auth.uid
-          || (resource.data.userId == 'ALL'
-            && resource.data.createdAt is timestamp
-            && resource.data.createdAt >= profile(request.auth.uid).createdAt));
+          || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
