@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { FirestoreRest } from "../src/firestore_rest.js";
 import { dispatchProtectedOperation } from "../src/operations.js";
+import { createPlayerProfile } from "../src/profile.js";
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.FIREBASE_PROJECT_ID || "demo-battle-arena-worker";
@@ -31,6 +32,16 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     systemBalance: 0, depositBalance: 20, winningBalance: 0, totalBalance: 20,
     totalMatches: 0, totalKills: 0, totalWins: 0, totalWonCoins: 0, joinedMatches: [],
   });
+  await seed("referral_codes", "PLAYER2-REF", { uid: "player-2" });
+  const registration = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, {
+    name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF",
+  });
+  assert.equal(registration.created, true);
+  assert.equal(registration.referralApplied, true);
+  assert.equal((await read("users", "player-3")).data.totalBalance, 0);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("referral_claims", "player-3")).data.referrerUid, "player-2");
+  assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
     totalSlots: 4, entryFee: 20, filledSlots: 0, isDeleted: false,
