@@ -8,15 +8,15 @@ const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const main = read('lib/main.dart');
 const secure = read('lib/secure_backend.dart');
-const functions = read('functions/index.js');
+const operations = read('cloudflare-worker/src/operations.js');
 
-test('every Flutter callable wrapper has a matching deployed callable export', () => {
-  const clientNames = new Set([...secure.matchAll(/_call\('([^']+)'/g)].map((m) => m[1]));
-  const serverNames = new Set([...functions.matchAll(/exports\.([A-Za-z0-9_]+)\s*=\s*onCall/g)].map((m) => m[1]));
-  assert.deepEqual([...clientNames].filter((name) => !serverNames.has(name)), []);
+test('every protected Flutter wrapper maps to a Cloudflare Worker operation', () => {
+  const clientNames = new Set([...secure.matchAll(/_call\\('([^']+)'/g)].map((m) => m[1]));
+  assert.ok([...clientNames].every((name) => operations.includes('/v1/' + name)));
+  assert.equal(secure.includes('cloud_functions'), false);
+  assert.ok(secure.includes('v1/$name'));
   assert.ok(clientNames.has('adminGetMatchSecret'));
 });
-
 test('Flutter source does not write wallet or protected statistics fields directly', () => {
   const protectedFields = ['depositBalance', 'winningBalance', 'systemBalance', 'totalBalance', 'totalWonCoins', 'totalMatches', 'totalWins', 'totalKills'];
   for (const field of protectedFields) {
