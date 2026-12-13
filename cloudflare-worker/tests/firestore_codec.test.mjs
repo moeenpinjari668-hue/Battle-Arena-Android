@@ -37,3 +37,44 @@ test("builds only single-document paths and validates field transforms", () => {
   });
   assert.throws(() => fieldTransform("wallet.balance", {}), /field path/);
 });
+
+import { FirestoreRest } from "../src/firestore_rest.js";
+
+test("Firestore REST client uses bearer auth and Firestore transaction endpoints", async () => {
+  const calls = [];
+  const fakeFetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes(":beginTransaction")) {
+      return new Response(JSON.stringify({ transaction: "tx-token" }), { status: 200 });
+    }
+    if (String(url).includes("/users/player_1?")) {
+      return new Response(JSON.stringify({
+        name: "projects/moeen-3fe9f/databases/(default)/documents/users/player_1",
+        fields: { wallet: { integerValue: "15" } },
+      }), { status: 200 });
+    }
+    return new Response(JSON.stringify({}), { status: 200 });
+  };
+  const db = new FirestoreRest({
+    projectId: "moeen-3fe9f",
+    getAccessToken: async () => "test-access-token",
+    fetchImpl: fakeFetch,
+  });
+  const tx = await db.beginTransaction();
+  const player = await db.get("users", "player_1", tx);
+  assert.equal(tx, "tx-token");
+  assert.equal(player.exists, true);
+  assert.equal(player.data.wallet, 15);
+  assert.match(calls[0].url, /documents:beginTransaction$/);
+  assert.equal(calls[0].options.headers.authorization, "Bearer test-access-token");
+  assert.match(calls[1].url, /transaction=tx-token/);
+});
+
+test("Firestore REST write builders enforce create-only and update-only preconditions", () => {
+  const db = new FirestoreRest({ projectId: "moeen-3fe9f", getAccessToken: async () => "token" });
+  assert.deepEqual(db.createWrite("users", "u1", { balance: 0 }).currentDocument, { exists: false });
+  const merge = db.updateWrite("users", "u1", { balance: 5 }, { merge: true });
+  assert.deepEqual(merge.currentDocument, { exists: true });
+  assert.deepEqual(merge.updateMask, { fieldPaths: ["balance"] });
+  assert.equal(db.deleteWrite("users", "u1").currentDocument.exists, true);
+});
