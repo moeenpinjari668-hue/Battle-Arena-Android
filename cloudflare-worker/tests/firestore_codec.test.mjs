@@ -47,11 +47,13 @@ test("Firestore REST client uses bearer auth and Firestore transaction endpoints
     if (String(url).includes(":beginTransaction")) {
       return new Response(JSON.stringify({ transaction: "tx-token" }), { status: 200 });
     }
-    if (String(url).includes("/users/player_1?")) {
-      return new Response(JSON.stringify({
-        name: "projects/moeen-3fe9f/databases/(default)/documents/users/player_1",
-        fields: { wallet: { integerValue: "15" } },
-      }), { status: 200 });
+    if (String(url).includes(":batchGet")) {
+      return new Response(JSON.stringify([{
+        found: {
+          name: "projects/moeen-3fe9f/databases/(default)/documents/users/player_1",
+          fields: { wallet: { integerValue: "15" } },
+        },
+      }]), { status: 200 });
     }
     return new Response(JSON.stringify({}), { status: 200 });
   };
@@ -67,7 +69,8 @@ test("Firestore REST client uses bearer auth and Firestore transaction endpoints
   assert.equal(player.data.wallet, 15);
   assert.match(calls[0].url, /documents:beginTransaction$/);
   assert.equal(calls[0].options.headers.authorization, "Bearer test-access-token");
-  assert.match(calls[1].url, /transaction=tx-token/);
+  assert.match(calls[1].url, /documents:batchGet$/);
+  assert.equal(JSON.parse(calls[1].options.body).transaction, "tx-token");
 });
 
 test("Firestore REST write builders enforce create-only and update-only preconditions", () => {
