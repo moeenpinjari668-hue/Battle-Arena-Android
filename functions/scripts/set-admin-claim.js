@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const admin = require('firebase-admin');
 
 async function main() {
@@ -31,11 +32,24 @@ async function main() {
     throw new Error('Admin claim verification failed.');
   }
 
+  // Keep legacy UI profile flags aligned with the authoritative custom claim.
+  // Firestore Rules and the Admin gate still rely on the verified token claim.
+  const db = admin.firestore();
+  const profileRef = db.collection('users').doc(user.uid);
+  const profileSnap = await profileRef.get();
+  if (profileSnap.exists) {
+    await profileRef.set({ role: 'admin', isAdmin: true }, { merge: true });
+  }
+  const leaderboardId = crypto.createHash('sha256').update(user.uid).digest('hex');
+  await db.collection('leaderboard').doc(leaderboardId).delete();
+
   process.stdout.write(JSON.stringify({
     success: true,
     uid: user.uid,
     email: user.email,
     adminClaim: verified.customClaims.admin,
+    profileUpdated: profileSnap.exists,
+    leaderboardEntryRemoved: true,
     note: 'The user must refresh the Firebase ID token (sign out/in or force-refresh) before the claim appears in the app.'
   }, null, 2) + '\n');
 }
