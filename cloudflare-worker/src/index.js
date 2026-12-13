@@ -93,6 +93,7 @@ async function handle(request, env) {
     } catch (error) {
       if (error.message === "PHONE_INVALID") return json({ error: "Mobile number is invalid." }, 400);
       if (error.message === "PHONE_ALREADY_REGISTERED") return json({ error: "This mobile number is already registered." }, 409);
+      if (error.message === "REFERRAL_CODE_COLLISION") return json({ error: "Referral code collision. Please retry registration." }, 409);
       if (error.message === "NAME_REQUIRED") return json({ error: "Name is required." }, 400);
       return json({ error: "Registration could not be completed. Please retry." }, 500);
     }
