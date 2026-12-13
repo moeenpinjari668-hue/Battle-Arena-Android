@@ -95,6 +95,12 @@ async function handle(request, env) {
       if (error.message === "PHONE_ALREADY_REGISTERED") return json({ error: "This mobile number is already registered." }, 409);
       if (error.message === "REFERRAL_CODE_COLLISION") return json({ error: "Referral code collision. Please retry registration." }, 409);
       if (error.message === "NAME_REQUIRED") return json({ error: "Name is required." }, 400);
+      // Diagnostic only: never log request bodies, auth tokens, or profile data.
+      console.error("[ensureProfile] failed", {
+        name: error?.name || "Error",
+        message: String(error?.message || error).slice(0, 500),
+        stack: typeof error?.stack === "string" ? error.stack.slice(0, 4000) : undefined,
+      });
       return json({ error: "Registration could not be completed. Please retry." }, 500);
     }
   }
