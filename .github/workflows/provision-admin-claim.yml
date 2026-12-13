@@ -1,0 +1,42 @@
+name: Provision Firebase Admin Claim
+
+on:
+  push:
+    branches:
+      - fix/coordinated-backend-repair
+  workflow_dispatch:
+    inputs:
+      admin_email:
+        description: Verified Firebase Auth email to grant admin access
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-admin-claim-provisioning
+  cancel-in-progress: false
+
+jobs:
+  grant-admin-claim:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[provision-admin]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install existing Firebase Admin dependency
+        run: npm install --prefix functions --omit=dev --no-audit --no-fund
+
+      - name: Grant and verify admin custom claim
+        env:
+          ADMIN_EMAIL: ${{ inputs.admin_email || 'herebattlearenasupport@gmail.com' }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node functions/scripts/set-admin-claim.js

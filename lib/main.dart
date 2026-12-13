@@ -4414,6 +4414,15 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
                     .where('matchId', isEqualTo: match.id)
                     .snapshots(),
                 builder: (context, snap) {
+                  if (snap.hasError) {
+                    debugPrint('Admin roster stream error: ${snap.error}');
+                    return const Center(
+                      child: Text(
+                        'Unable to load participants. Please retry.',
+                        style: TextStyle(color: AppColors.red),
+                      ),
+                    );
+                  }
                   if (!snap.hasData) {
                     return const Center(child: PremiumLoadingView(compact: true));
                   }
@@ -4903,7 +4912,9 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        // Use the public-safe roster projection; legacy entries are backfilled
+        // by scripts/backfill-safe-projections.js without changing match_entries.
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -6898,7 +6909,23 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
           onPressed: () {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
+            final cloneData = Map<String, dynamic>.from(d)
+              ..remove('roomId')
+              ..remove('roomPassword')
+              ..remove('scheduledAt')
+              ..remove('filledSlots')
+              ..remove('status')
+              ..remove('createdAt')
+              ..remove('isDeleted')
+              ..remove('deletedAt');
+            FirebaseFirestore.instance.collection('matches').doc(newId).set({
+              ...cloneData,
+              'status': 'UPCOMING',
+              'filledSlots': 0,
+              'matchTime': 'TBD',
+              'createdAt': FieldValue.serverTimestamp(),
+              'isDeleted': false,
+            });
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
           }
         ),
@@ -7162,13 +7189,29 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   try {
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
+                    final matchTimeText = _createTimeCtrl.text.trim();
+                    final parsedSchedule = _parseMatchTime(matchTimeText);
+                    if (parsedSchedule == null || !parsedSchedule.isAfter(DateTime.now())) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Enter a valid future match time.')),
+                      );
+                      return;
+                    }
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
-                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
-                      'mode': _selectedCreateMode!.toUpperCase(), 
-                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
-                      'version': 'FF MAX', 'banner': modeData.banner,
-                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
+                      'mode': _selectedCreateMode!.toUpperCase(),
+                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
+                      'version': 'FF MAX',
+                      'banner': modeData.banner,
+                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100,
+                      'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10,
+                      'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      'matchTime': matchTimeText,
+                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                      'status': 'UPCOMING',
+                      'createdAt': FieldValue.serverTimestamp(),
+                      'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -7540,7 +7583,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
+              stream: FirebaseFirestore.instance.collection('trusted_leaderboard').snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 

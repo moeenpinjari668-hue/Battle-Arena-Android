@@ -1,13 +1,15 @@
+import 'dart:convert';
 import 'dart:math' as math;
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:http/http.dart' as http;
 
-/// Security-sensitive writes are executed by authenticated callable functions.
+/// Security-sensitive writes are executed by the authenticated Cloudflare Worker.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
 class SecureBackend {
   SecureBackend._();
   static final SecureBackend instance = SecureBackend._();
 
-  final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-south1');
+  static const String _workerBaseUrl = 'https://battle-arena-backend.moeenpinjari668.workers.dev';
 
   String newOperationId(String prefix) {
     final random = math.Random.secure();
@@ -17,26 +19,50 @@ class SecureBackend {
   }
 
   Future<Map<String, dynamic>> _call(String name, Map<String, dynamic> data) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception('Please sign in again and retry.');
+    final idToken = await user.getIdToken(true);
+    final response = await http.post(
+      Uri.parse('$_workerBaseUrl/v1/$name'),
+      headers: {
+        'content-type': 'application/json',
+        'authorization': 'Bearer $idToken',
+      },
+      body: jsonEncode(data),
+    ).timeout(const Duration(seconds: 120));
+    Map<String, dynamic> payload = {};
     try {
-      final result = await _functions.httpsCallable(name).call<Map<String, dynamic>>(data);
-      return Map<String, dynamic>.from(result.data);
-    } on FirebaseFunctionsException catch (error) {
-      final code = error.code.toLowerCase();
-      if (code == 'not-found') {
-        throw Exception('Backend function "$name" is not deployed in asia-south1. Ask the administrator to deploy the Firebase Functions from this project.');
-      }
-      if (code == 'unauthenticated') {
-        throw Exception('Your session has expired. Please sign out and sign in again.');
-      }
-      if (code == 'permission-denied') {
-        throw Exception(error.message ?? 'You are not authorized to perform this action.');
-      }
-      throw Exception('Backend request failed ($code): ${error.message ?? 'Please try again.'}');
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } catch (_) {}
+    if (response.statusCode < 200 || response.statusCode >= 300 || payload['error'] != null) {
+      final message = payload['error']?.toString() ?? 'Backend request failed (${response.statusCode}). Please retry.';
+      if (response.statusCode == 401) throw Exception('Your session has expired. Please sign out and sign in again.');
+      if (response.statusCode == 403) throw Exception(message);
+      throw Exception(message);
     }
+    return payload;
   }
-
   Future<void> ensureProfile({required String name, required String phone, String referralCode = ''}) async {
-    await _call('ensureProfile', {'name': name, 'phone': phone, 'referralCode': referralCode});
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) throw Exception('Please sign in again and retry registration.');
+    final idToken = await user.getIdToken(true);
+    final response = await http.post(
+      Uri.parse('$_workerBaseUrl/v1/ensureProfile'),
+      headers: {
+        'content-type': 'application/json',
+        'authorization': 'Bearer $idToken',
+      },
+      body: jsonEncode({'name': name, 'phone': phone, 'referralCode': referralCode}),
+    ).timeout(const Duration(seconds: 25));
+    Map<String, dynamic> payload = {};
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) payload = decoded;
+    } catch (_) {}
+    if (response.statusCode < 200 || response.statusCode >= 300 || payload['ok'] != true) {
+      throw Exception(payload['error']?.toString() ?? 'Registration backend failed (${response.statusCode}). Please retry.');
+    }
   }
 
   Future<void> joinMatch({required String matchId, required String ign, required String gameUid, required int slot, required String position}) async {

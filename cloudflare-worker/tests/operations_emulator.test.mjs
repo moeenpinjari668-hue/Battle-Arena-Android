@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { FirestoreRest } from "../src/firestore_rest.js";
+import { dispatchProtectedOperation } from "../src/operations.js";
+import { createPlayerProfile } from "../src/profile.js";
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+const projectId = process.env.FIREBASE_PROJECT_ID || "demo-battle-arena-worker";
+
+test("all twelve Cloudflare operations preserve wallet, match, secret, and trusted-result invariants", { skip: !host, timeout: 120_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const playerClaims = { sub: "player-1", admin: false };
+  const adminClaims = { sub: "admin-1", admin: true };
+  const seed = async (collection, id, data) => db.commit([db.createWrite(collection, id, data)]);
+  const read = async (collection, id) => db.get(collection, id);
+  const now = Date.now();
+
+  await seed("users", "player-1", {
+    uid: "player-1", name: "Player One", username: "PLAYER ONE", email: "p1@example.test",
+    phone: "9999999999", role: "player", isAdmin: false, isBlocked: false,
+    systemBalance: 10, depositBalance: 100, winningBalance: 50, totalBalance: 160,
+    totalMatches: 0, totalKills: 0, totalWins: 0, totalWonCoins: 0, joinedMatches: [],
+  });
+  console.log("Worker emulator checkpoint: seeded player-1");
+  await seed("users", "player-2", {
+    uid: "player-2", name: "Player Two", username: "PLAYER TWO", email: "p2@example.test",
+    phone: "9999999998", role: "player", isAdmin: false, isBlocked: false,
+    systemBalance: 0, depositBalance: 20, winningBalance: 0, totalBalance: 20,
+    totalMatches: 0, totalKills: 0, totalWins: 0, totalWonCoins: 0, joinedMatches: [],
+  });
+  console.log("Worker emulator checkpoint: seeded player-2");
+  await seed("referral_codes", "PLAYER2-REF", { uid: "player-2" });
+  console.log("Worker emulator checkpoint: seeded referral code");
+  const registration = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, {
+    name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF",
+  });
+  assert.equal(registration.created, true);
+  assert.equal(registration.referralApplied, true);
+  assert.equal((await read("users", "player-3")).data.totalBalance, 0);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("referral_claims", "player-3")).data.referrerUid, "player-2");
+  assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
+  const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
+  assert.equal(registrationRetry.created, false);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  console.log("Worker emulator checkpoint: registration/referral passed");
+  await seed("matches", "m-join", {
+    title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
+    totalSlots: 4, entryFee: 20, filledSlots: 0, isDeleted: false,
+  });
+
+  const joined = await dispatchProtectedOperation(env, "/v1/joinMatch", playerClaims, {
+    matchId: "m-join", ign: "P1", gameUid: "123456", slot: 1, position: "SLOT 1", operationId: "JOIN_TEST_1",
+  });
+  assert.deepEqual(joined, { ok: true, matchId: "m-join", slot: 1 });
+  const afterJoin = (await read("users", "player-1")).data;
+  assert.equal(afterJoin.systemBalance, 0);
+  assert.equal(afterJoin.depositBalance, 90);
+  assert.equal(afterJoin.totalBalance, 140);
+  assert.deepEqual(afterJoin.joinedMatches, ["m-join"]);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/joinMatch", playerClaims, {
+      matchId: "m-join", ign: "P1", gameUid: "123456", slot: 1, position: "SLOT 1", operationId: "JOIN_TEST_DUP",
+    }),
+    (error) => error.status === 409,
+  );
+
+  await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, {
+    amount: 100, utr: "UTRTEST12345", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_TEST_1",
+  });
+  assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.status, "PENDING");
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, {
+      amount: 100, utr: "UTRTEST12345", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_TEST_DUP",
+    }),
+    (error) => error.status === 409,
+  );
+
+  await dispatchProtectedOperation(env, "/v1/submitWithdrawal", playerClaims, {
+    amount: 15, upiId: "player@upi", operationId: "WDR_TEST_1",
+  });
+  assert.equal((await read("users", "player-1")).data.winningBalance, 35);
+  await dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, {
+    requestId: "WDR_TEST_1", decision: "REJECT", reason: "Test refund",
+  });
+  assert.equal((await read("users", "player-1")).data.winningBalance, 50);
+
+  await dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, {
+    requestId: "DEP_TEST_1", decision: "APPROVE", reason: "Test approval",
+  });
+  assert.equal((await read("users", "player-1")).data.depositBalance, 190);
+  assert.equal((await read("deposits", "DEP_TEST_1")).data.status, "APPROVED");
+
+  await seed("matches", "m-secret", {
+    title: "Secret Test", status: "UPCOMING", scheduledAt: new Date(now + 60000), isDeleted: false,
+  });
+  await seed("match_entries", "m-secret__user_player-1", { matchId: "m-secret", userId: "player-1", slot: 1 });
+  await seed("match_secrets", "m-secret", { matchId: "m-secret", roomId: "ROOM-1", roomPassword: "PASS-1" });
+  const secret = await dispatchProtectedOperation(env, "/v1/getMatchSecret", playerClaims, { matchId: "m-secret" });
+  assert.deepEqual(secret, { roomId: "ROOM-1", roomPassword: "PASS-1" });
+  const adminSecret = await dispatchProtectedOperation(env, "/v1/adminGetMatchSecret", adminClaims, { matchId: "m-secret" });
+  assert.equal(adminSecret.configured, true);
+  await dispatchProtectedOperation(env, "/v1/adminSaveMatchSecrets", adminClaims, {
+    matchId: "m-secret", roomId: "ROOM-2", roomPassword: "PASS-2",
+  });
+  assert.equal((await read("match_secrets", "m-secret")).data.roomId, "ROOM-2");
+
+  await seed("matches", "m-cancel", { title: "Cancel Test", status: "UPCOMING", totalSlots: 2 });
+  const debit = { system: 0, deposit: 5, winning: 0 };
+  await seed("match_entries", "m-cancel__slot_1", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
+  await seed("match_entries", "m-cancel__user_player-2", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
+  await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Test cancellation" });
+  assert.equal((await read("users", "player-2")).data.depositBalance, 25);
+  const repeatCancel = await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Retry" });
+  assert.equal(repeatCancel.alreadyCancelled, true);
+  assert.equal((await read("users", "player-2")).data.depositBalance, 25);
+
+  await seed("matches", "m-settle", { title: "Settlement Test", status: "UPCOMING" });
+  await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
+  await seed("match_entries", "m-settle__user_player-1", { matchId: "m-settle", userId: "player-1", ign: "P1", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
+  const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }] };
+  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
+  assert.equal((await read("result_settlements", "m-settle")).data.status, "SETTLED");
+  const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
+  assert.equal(boardRows.length, 1);
+  assert.equal(boardRows[0].data.totalKills, 5);
+  assert.equal(boardRows[0].data.totalWonCoins, 10);
+  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
+  const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
+  assert.equal(boardAgain[0].data.totalKills, 5);
+  assert.equal(boardAgain[0].data.totalWonCoins, 10);
+
+  await dispatchProtectedOperation(env, "/v1/adminSetUserBlocked", adminClaims, {
+    userId: "player-2", blocked: true, reason: "Test block",
+  });
+  assert.equal((await read("users", "player-2")).data.isBlocked, true);
+  await dispatchProtectedOperation(env, "/v1/adminAdjustWallet", adminClaims, {
+    userId: "player-2", bucket: "systemBalance", delta: 5, reason: "Test credit", operationId: "ADJ_TEST_1",
+  });
+  assert.equal((await read("users", "player-2")).data.systemBalance, 5);
+});

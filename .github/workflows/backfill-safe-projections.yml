@@ -1,0 +1,43 @@
+name: Backfill Safe Match and Leaderboard Projections
+
+on:
+  push:
+    branches:
+      - fix/coordinated-backend-repair
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Write missing match_roster and trusted leaderboard projection documents'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: battle-arena-safe-projection-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Firebase Admin SDK
+        run: npm install --no-save firebase-admin@12.7.0
+      - name: Dry run or apply safe projections
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          APPLY_PROJECTIONS: ${{ (github.event_name == 'push' && contains(github.event.head_commit.message, '[apply-projections]')) || inputs.apply }}
+        run: |
+          set -euo pipefail
+          if [ "$APPLY_PROJECTIONS" = "true" ]; then
+            node scripts/backfill-safe-projections.js --apply
+          else
+            node scripts/backfill-safe-projections.js
+          fi
