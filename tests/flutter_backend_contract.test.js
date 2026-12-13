@@ -30,6 +30,21 @@ test('new match creation and cloning do not write public room credentials', () =
   assert.equal(main.includes("'roomPassword': 'TBD'"), false);
   assert.match(main, /adminSaveMatchSecrets/);
   assert.match(main, /adminGetMatchSecret/);
+  assert.match(main, /final cloneData = Map<String, dynamic>\.from\(d\)/);
+  assert.match(main, /cloneData[\s\S]*?remove\('roomId'\)[\s\S]*?remove\('roomPassword'\)/);
+});
+
+test('new match creation stores a validated future scheduledAt timestamp', () => {
+  assert.match(main, /final parsedSchedule = _parseMatchTime\(matchTimeText\)/);
+  assert.match(main, /'scheduledAt': Timestamp\.fromDate\(parsedSchedule\)/);
+  assert.match(main, /if \(parsedSchedule == null \|\| !parsedSchedule\.isAfter\(DateTime\.now\(\)\)\)/);
+});
+
+test('notifications query and Firestore rule allow signed-in global announcements', () => {
+  const rules = read('firestore.rules');
+  assert.match(main, /where\('userId', whereIn: \[user\.uid, 'ALL'\]\)/);
+  assert.match(rules, /resource\.data\.userId == 'ALL'/);
+  assert.doesNotMatch(rules, /resource\.data\.createdAt >= profile\(request\.auth\.uid\)\.createdAt/);
 });
 
 test('player room credential UI uses callable result rather than direct match-secret document reads', () => {
