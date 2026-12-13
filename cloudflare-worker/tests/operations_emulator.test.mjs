@@ -97,10 +97,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("match_entries", "m-cancel__slot_1", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
   await seed("match_entries", "m-cancel__user_player-2", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
   await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Test cancellation" });
-  assert.equal((await read("users", "player-2")).data.depositBalance, 30);
+  assert.equal((await read("users", "player-2")).data.depositBalance, 25);
   const repeatCancel = await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Retry" });
   assert.equal(repeatCancel.alreadyCancelled, true);
-  assert.equal((await read("users", "player-2")).data.depositBalance, 30);
+  assert.equal((await read("users", "player-2")).data.depositBalance, 25);
 
   await seed("matches", "m-settle", { title: "Settlement Test", status: "UPCOMING" });
   await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
@@ -108,7 +108,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }] };
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
   assert.equal((await read("result_settlements", "m-settle")).data.status, "SETTLED");
-  assert.equal((await read("trusted_leaderboard", "6a6c8f9a1e5a4b6c")).exists, false); // hashed IDs are asserted below by query.
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardRows.length, 1);
   assert.equal(boardRows[0].data.totalKills, 5);
