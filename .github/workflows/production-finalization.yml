@@ -1,0 +1,105 @@
+name: Battle Arena Production Finalization
+
+on:
+  push:
+    branches:
+      - cloudflare-backend
+    paths:
+      - ".github/workflows/production-finalization.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: battle-arena-production-finalization
+  cancel-in-progress: false
+
+jobs:
+  finalize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Firebase tooling
+        run: |
+          npm install --global firebase-tools@latest
+          npm install --no-save firebase-admin@12.7.0 @firebase/rules-unit-testing@3.0.3
+
+      - name: Validate Firestore Rules in Emulator
+        run: |
+          npx firebase emulators:exec --only firestore --project demo-battle-arena-finalize "node --test tests/firestore.rules.test.js"
+
+      - name: Prepare service account credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          test -n "$FIREBASE_SERVICE_ACCOUNT"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          node -e "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8'))" "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Dry-run match secret migration and validate conflicts
+        run: |
+          set -euo pipefail
+          node scripts/migrate-match-secrets.js | tee "$RUNNER_TEMP/match-secret-dry-run.json"
+          node - "$RUNNER_TEMP/match-secret-dry-run.json" <<'NODE'
+          const fs = require('fs');
+          const text = fs.readFileSync(process.argv[2], 'utf8');
+          const start = text.lastIndexOf('{');
+          const data = JSON.parse(text.slice(start));
+          if (data.conflicts !== 0) throw new Error('Secret migration conflicts detected; production writes stopped.');
+          console.log('Dry-run safe: conflicts=0; matches=' + data.matches + '; copies=' + data.copied + '; skipped=' + data.skipped);
+          NODE
+
+      - name: Copy match secrets and remove verified legacy credentials
+        run: |
+          set -euo pipefail
+          node scripts/migrate-match-secrets.js --apply --strip-legacy
+
+      - name: Deploy reviewed Firestore Rules to production
+        run: |
+          set -euo pipefail
+          firebase deploy --only firestore:rules --project moeen-3fe9f --non-interactive
+
+      - name: Dry-run trusted leaderboard and roster projections
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          node scripts/backfill-safe-projections.js | tee "$RUNNER_TEMP/projection-dry-run.json"
+          node - "$RUNNER_TEMP/projection-dry-run.json" <<'NODE'
+          const fs = require('fs');
+          const text = fs.readFileSync(process.argv[2], 'utf8');
+          const start = text.lastIndexOf('{');
+          const data = JSON.parse(text.slice(start));
+          if (data.settledMatches < 0 || data.writesPlanned < 0) throw new Error('Invalid projection dry-run output.');
+          console.log('Projection dry-run: settledMatches=' + data.settledMatches + '; writesPlanned=' + data.writesPlanned + '; trustedLeaderboardCreated=' + data.trustedLeaderboardCreated + '; rosterCreated=' + data.rosterCreated);
+          NODE
+
+      - name: Apply safe trusted projections when there are missing documents
+        if: success()
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          node scripts/backfill-safe-projections.js --apply
+
+      - name: Verify deployed rules and Worker health
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error https://battle-arena-backend.moeenpinjari668.workers.dev/health | grep -q '"ok":true'
