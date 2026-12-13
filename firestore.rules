@@ -42,6 +42,13 @@ service cloud.firestore {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
     }
+    match /trusted_leaderboard/{uid} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if admin();
+    }
+    match /trusted_leaderboard_settlements/{id} {
+      allow read, write: if admin();
+    }
     match /matches/{matchId} {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
