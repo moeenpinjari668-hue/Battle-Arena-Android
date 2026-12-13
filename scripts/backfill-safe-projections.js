@@ -136,8 +136,21 @@ async function main() {
     scheduledAt: matches.get(matchId)?.scheduledAt?.toDate?.()?.toISOString?.() || null,
   })).sort((a, b) => b.entries - a.entries);
 
+  const targetMatchId = 'BA-851284';
+  const targetRows = entriesSnap.docs.map((d) => d.data()).filter((row) => row.matchId === targetMatchId && typeof row.userId === 'string' && row.userId);
+  const targetUsers = new Set(targetRows.map((row) => row.userId));
+  const targetSlots = [...new Set(targetRows.map((row) => Number(row.slot)).filter((slot) => Number.isInteger(slot) && slot > 0))].sort((a, b) => a - b);
+  const targetRosterDocs = [...selected.entries()].filter(([, row]) => row.matchId === targetMatchId);
+  const targetRosterMissing = targetRosterDocs.filter(([id]) => writes.some((item) => item.ref.path === `match_roster/${id}`)).length;
   process.stdout.write(JSON.stringify({
     mode: apply ? 'APPLY' : 'DRY_RUN',
+    targetMatchId,
+    targetMatchEntries: targetRows.length,
+    targetUniquePlayers: targetUsers.size,
+    targetUniqueValidSlots: targetSlots.length,
+    targetSlots,
+    targetRosterDocsSelected: targetRosterDocs.length,
+    targetRosterDocsMissing: targetRosterMissing,
     users: usersSnap.size,
     legacyEntries: entriesSnap.size,
     settledMatches: settled.size,
@@ -147,7 +160,7 @@ async function main() {
     skipped,
     writesPlanned: writes.length,
     note: 'Only match_roster and leaderboard projections are created. No wallet, passbook, match_entries, or user documents are modified.',
-  }, null, 2) + '\n');
+  }, null, 2) + '\\n');
 }
 main().catch((error) => {
   process.stderr.write((error && error.message ? error.message : String(error)) + '\n');
