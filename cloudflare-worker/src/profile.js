@@ -75,7 +75,7 @@ export async function createPlayerProfile(env, uid, claims, input) {
   const requestedReferral = typeof input?.referralCode === "string" ? input.referralCode.trim().toUpperCase() : "";
   const referralCode = /^[A-Z0-9-]{3,40}$/.test(requestedReferral) ? requestedReferral : "";
   if (!name) throw new Error("NAME_REQUIRED");
-  const digits = phone.replace(/\\D/g, "");
+  const digits = phone.replace(/\D/g, "");
   const phoneValid = phone === "Not Provided" || (digits.length >= 10 && digits.length <= 15);
   if (!phoneValid) throw new Error("PHONE_INVALID");
   const ownCode = (name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16) || "PLAYER") + "-" + uid.slice(0, 6).toUpperCase();
