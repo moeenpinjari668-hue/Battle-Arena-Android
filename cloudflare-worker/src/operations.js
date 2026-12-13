@@ -305,13 +305,15 @@ async function adminAdjustWallet(db, claims, input) {
 
 async function adminCancelMatch(db, claims, input) {
   admin(claims); const matchId = text(input.matchId, "matchId"), reason = text(input.reason, "reason", 500);
+  let alreadyCancelled = false;
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx); if (!match.exists) fail(404, "Match not found.");
     const status = String(match.data.status || "").toUpperCase();
-    if (status === "CANCELLED") return { writes: [] };
+    if (status === "CANCELLED") { alreadyCancelled = true; return { writes: [] }; }
     if (status === "RESULTED") fail(412, "A resulted match cannot be cancelled.");
     return { writes: [update(db, "matches", matchId, { status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp() })] };
   });
+  if (alreadyCancelled) return { ok: true, refundedParticipants: 0, alreadyCancelled: true };
   const entries = await db.query("match_entries", queryEq("matchId", matchId, 300));
   if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; paginated reconciliation is required before cancellation.");
   const byUid = new Map();
