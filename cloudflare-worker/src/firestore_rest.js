@@ -12,7 +12,7 @@ export class FirestoreRestError extends Error {
 }
 
 export class FirestoreRest {
-  constructor({ projectId, getAccessToken, fetchImpl = fetch, apiBase = API }) {
+  constructor({ projectId, getAccessToken, fetchImpl = globalThis.fetch.bind(globalThis), apiBase = API }) {
     if (!projectId || typeof projectId !== "string") throw new TypeError("Firebase project ID is required.");
     if (typeof getAccessToken !== "function") throw new TypeError("Firestore access-token provider is required.");
     this.projectId = projectId;
