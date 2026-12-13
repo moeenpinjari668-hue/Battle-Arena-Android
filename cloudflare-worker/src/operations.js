@@ -65,7 +65,7 @@ async function transaction(db, callback) {
   const tx = await db.beginTransaction();
   try {
     const result = await callback(tx);
-    const commit = result.writes.length ? await db.commit(result.writes, tx) : null;
+    const commit = result.writes.length ? await db.commit(result.writes, tx) : (await db.rollback(tx), null);
     return { result, commit };
   } catch (error) {
     await db.rollback(tx).catch(() => {});
