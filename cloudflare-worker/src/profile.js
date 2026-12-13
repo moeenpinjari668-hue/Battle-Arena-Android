@@ -22,7 +22,7 @@ function encodeFields(value) {
   }
   return fields;
 }
-async function serviceToken(env) {
+export async function serviceToken(env) {
   const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || "{}");
   if (!account.client_email || !account.private_key) throw new Error("Firebase service account secret is not configured.");
   const now = Math.floor(Date.now() / 1000);
