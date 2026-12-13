@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 
-/// Security-sensitive writes are executed by authenticated callable functions.
+/// Security-sensitive writes are executed by the authenticated Cloudflare Worker.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
 class SecureBackend {
   SecureBackend._();
@@ -29,7 +29,7 @@ class SecureBackend {
         'authorization': 'Bearer $idToken',
       },
       body: jsonEncode(data),
-    ).timeout(const Duration(seconds: 45));
+    ).timeout(const Duration(seconds: 120));
     Map<String, dynamic> payload = {};
     try {
       final decoded = jsonDecode(response.body);
