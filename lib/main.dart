@@ -7583,7 +7583,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
+              stream: FirebaseFirestore.instance.collection('trusted_leaderboard').snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
