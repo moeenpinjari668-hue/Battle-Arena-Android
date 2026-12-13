@@ -19,11 +19,24 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - name: Setup Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
       - name: Validate Worker syntax
         run: |
           node --check cloudflare-worker/src/index.js
           node --check cloudflare-worker/src/profile.js
+          node --check cloudflare-worker/src/operations.js
+          node --check cloudflare-worker/src/firestore_rest.js
+          node --check cloudflare-worker/src/firestore_codec.js
+          node --test cloudflare-worker/tests/*.test.mjs
           test -f cloudflare-worker/wrangler.toml
+      - name: Install Firebase Emulator CLI
+        run: npm install --no-save firebase-tools
+      - name: Verify all protected operations against Firestore Emulator
+        run: npx firebase emulators:exec --only firestore --project demo-battle-arena-worker "FIREBASE_PROJECT_ID=demo-battle-arena-worker FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test cloudflare-worker/tests/operations_emulator.test.mjs"
       - name: Install Wrangler
         run: npm install --global wrangler@4
       - name: Upload Firebase service account as Worker secret

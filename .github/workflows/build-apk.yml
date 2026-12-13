@@ -6,9 +6,14 @@ on:
     branches:
       - main
       - cloudflare-backend
+      - fix/coordinated-backend-repair
 
 permissions:
   contents: read
+
+concurrency:
+  group: battle-arena-release-apk
+  cancel-in-progress: true
   
 jobs:
   build:
@@ -176,6 +181,14 @@ jobs:
       - name: Build release APK for ARM32 and ARM64
         run: flutter build apk --release --target-platform android-arm,android-arm64
 
+      - name: Verify APK release signature
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:

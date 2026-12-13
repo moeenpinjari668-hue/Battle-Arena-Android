@@ -31,11 +31,22 @@ async function main() {
     throw new Error('Admin claim verification failed.');
   }
 
+  // Keep legacy UI profile flags aligned with the authoritative custom claim.
+  // Firestore Rules and the Admin gate still rely on the verified token claim.
+  // Do not mutate leaderboard projections as part of privilege provisioning.
+  const db = admin.firestore();
+  const profileRef = db.collection('users').doc(user.uid);
+  const profileSnap = await profileRef.get();
+  if (profileSnap.exists) {
+    await profileRef.set({ role: 'admin', isAdmin: true }, { merge: true });
+  }
+
   process.stdout.write(JSON.stringify({
     success: true,
     uid: user.uid,
     email: user.email,
     adminClaim: verified.customClaims.admin,
+    profileUpdated: profileSnap.exists,
     note: 'The user must refresh the Firebase ID token (sign out/in or force-refresh) before the claim appears in the app.'
   }, null, 2) + '\n');
 }

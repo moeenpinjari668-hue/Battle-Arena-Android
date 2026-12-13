@@ -1,4 +1,5 @@
 import { createPlayerProfile } from "./profile.js";
+import { dispatchProtectedOperation } from "./operations.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -75,7 +76,7 @@ async function verifyFirebaseIdToken(token, projectId) {
 async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === "/health") {
-    return json({ ok: true, service: "battle-arena-backend", stage: "auth-foundation" });
+    return json({ ok: true, service: "battle-arena-backend", stage: "protected-operations-integration" });
   }
 
 
@@ -92,11 +93,28 @@ async function handle(request, env) {
     } catch (error) {
       if (error.message === "PHONE_INVALID") return json({ error: "Mobile number is invalid." }, 400);
       if (error.message === "PHONE_ALREADY_REGISTERED") return json({ error: "This mobile number is already registered." }, 409);
+      if (error.message === "REFERRAL_CODE_COLLISION") return json({ error: "Referral code collision. Please retry registration." }, 409);
       if (error.message === "NAME_REQUIRED") return json({ error: "Name is required." }, 400);
       return json({ error: "Registration could not be completed. Please retry." }, 500);
     }
   }
 
+  if (request.method === "POST" && url.pathname.startsWith("/v1/") && url.pathname !== "/v1/ensureProfile") {
+    if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
+    const authorization = request.headers.get("authorization") || "";
+    const match = authorization.match(/^Bearer (.+)$/i);
+    if (!match) return json({ error: "Authentication required." }, 401);
+    try {
+      const claims = await verifyFirebaseIdToken(match[1], env.FIREBASE_PROJECT_ID);
+      let input;
+      try { input = await request.json(); } catch (_) { return json({ error: "Invalid JSON request body." }, 400); }
+      const result = await dispatchProtectedOperation(env, url.pathname, claims, input || {});
+      return json(result);
+    } catch (error) {
+      const status = Number.isInteger(error.status) ? error.status : 500;
+      return json({ error: status === 500 ? "Backend operation failed. Please retry." : error.message }, status);
+    }
+  }
   if (request.method === "GET" && url.pathname === "/v1/me") {
     if (!env.FIREBASE_PROJECT_ID) return json({ error: "Server configuration missing." }, 500);
     const authorization = request.headers.get("authorization") || "";

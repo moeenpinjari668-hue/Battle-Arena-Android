@@ -1,5 +1,8 @@
+import { FirestoreRest } from "./firestore_rest.js";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+let cachedAccessToken = null;
+let cachedAccessTokenExpiry = 0;
 
 function b64url(bytes) {
   let binary = "";
@@ -22,7 +25,8 @@ function encodeFields(value) {
   }
   return fields;
 }
-async function serviceToken(env) {
+export async function serviceToken(env) {
+  if (cachedAccessToken && Date.now() < cachedAccessTokenExpiry - 60000) return cachedAccessToken;
   const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || "{}");
   if (!account.client_email || !account.private_key) throw new Error("Firebase service account secret is not configured.");
   const now = Math.floor(Date.now() / 1000);
@@ -45,7 +49,10 @@ async function serviceToken(env) {
     }),
   });
   if (!response.ok) throw new Error("Google service authorization failed.");
-  return (await response.json()).access_token;
+  const tokenPayload = await response.json();
+  cachedAccessToken = tokenPayload.access_token;
+  cachedAccessTokenExpiry = Date.now() + Number(tokenPayload.expires_in || 3600) * 1000;
+  return cachedAccessToken;
 }
 async function firestoreCommit(env, writes) {
   const token = await serviceToken(env);
@@ -65,47 +72,61 @@ async function firestoreCommit(env, writes) {
 export async function createPlayerProfile(env, uid, claims, input) {
   const name = String(input?.name || claims.name || claims.email?.split("@")[0] || "WARRIOR").trim().slice(0, 80);
   const phone = String(input?.phone || "Not Provided").trim().slice(0, 24);
+  const requestedReferral = typeof input?.referralCode === "string" ? input.referralCode.trim().toUpperCase() : "";
+  const referralCode = /^[A-Z0-9-]{3,40}$/.test(requestedReferral) ? requestedReferral : "";
   if (!name) throw new Error("NAME_REQUIRED");
   const digits = phone.replace(/\D/g, "");
-  if (phone !== "Not Provided" && (digits.length < 10 || digits.length > 15)) throw new Error("PHONE_INVALID");
-  const code = (name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16) || "PLAYER") + "-" + uid.slice(0, 6).toUpperCase();
-  const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits));
-  const phoneHash = [...new Uint8Array(hashBytes)].map(v => v.toString(16).padStart(2, "0")).join("");
-  const base = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
-  const profile = {
-    uid, name, username: name.toUpperCase(), email: claims.email || "", phone,
-    myReferralCode: code, depositBalance: 0, winningBalance: 0, totalWonCoins: 0,
-    systemBalance: 0, totalBalance: 0, totalMatches: 0, totalWins: 0, totalKills: 0,
-    joinedMatches: [], role: claims.admin === true ? "admin" : "player", isAdmin: claims.admin === true, isBlocked: false,
-    hasSeenTutorial: false, lastBonusDate: "",
-  };
-  const profileFields = encodeFields(profile);
-  profileFields.createdAt = { timestampValue: new Date().toISOString() };
-  const writes = [{
-    update: { name: `${base}/users/${uid}`, fields: profileFields },
-    currentDocument: { exists: false },
-  }, {
-    update: { name: `${base}/referral_codes/${code}`, fields: encodeFields({ uid }) },
-    currentDocument: { exists: false },
-  }];
-  if (phone !== "Not Provided") writes.push({
-    update: { name: `${base}/phone_claims/${phoneHash}`, fields: encodeFields({ uid }) },
-    currentDocument: { exists: false },
-  });
+  const phoneValid = phone === "Not Provided" || (digits.length >= 10 && digits.length <= 15);
+  if (!phoneValid) throw new Error("PHONE_INVALID");
+  const ownCode = (name.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16) || "PLAYER") + "-" + uid.slice(0, 6).toUpperCase();
+  const phoneHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+  const db = env.FIRESTORE_EMULATOR_HOST
+    ? new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: async () => "owner", apiBase: "http://" + env.FIRESTORE_EMULATOR_HOST + "/v1" })
+    : new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
+  const tx = await db.beginTransaction();
   try {
-    await firestoreCommit(env, writes);
-    return { ok: true, created: true, referralApplied: false };
-  } catch (error) {
-    if (error.message === "PROFILE_CONFLICT") {
-      // Idempotent retry: existing profile means registration already completed.
-      const token = await serviceToken(env);
-      const response = await fetch(`https://firestore.googleapis.com/v1/${base}/users/${uid}`, {
-        headers: { authorization: `Bearer ${token}` },
-      });
-      if (response.ok) return { ok: true, created: false, referralApplied: false };
-      if (phone !== "Not Provided") throw new Error("PHONE_ALREADY_REGISTERED");
-      throw new Error("REFERRAL_CODE_COLLISION");
+    const profileSnap = await db.get("users", uid, tx);
+    const ownCodeSnap = await db.get("referral_codes", ownCode, tx);
+    const phoneSnap = phone !== "Not Provided" ? await db.get("phone_claims", phoneHash, tx) : { exists: false };
+    const referralSnap = referralCode && referralCode !== ownCode ? await db.get("referral_codes", referralCode, tx) : { exists: false };
+    const referralClaimSnap = await db.get("referral_claims", uid, tx);
+    if (profileSnap.exists) {
+      if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
+        await db.commit([db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })], tx);
+      } else { await db.rollback(tx); }
+      return { ok: true, created: false, referralApplied: false };
     }
+    if (ownCodeSnap.exists && ownCodeSnap.data.uid !== uid) throw new Error("REFERRAL_CODE_COLLISION");
+    if (phoneSnap.exists && phoneSnap.data.uid !== uid) throw new Error("PHONE_ALREADY_REGISTERED");
+    const writes = [
+      db.createWrite("users", uid, {
+        uid, name, username: name.toUpperCase(), email: claims.email || "", phone, myReferralCode: ownCode,
+        depositBalance: 0, winningBalance: 0, totalWonCoins: 0, systemBalance: 0, totalBalance: 0,
+        totalMatches: 0, totalWins: 0, totalKills: 0, joinedMatches: [],
+        role: claims.admin === true ? "admin" : "player", isAdmin: claims.admin === true, isBlocked: false,
+        hasSeenTutorial: false, lastBonusDate: "", createdAt: new Date(),
+      }),
+    ];
+    if (!ownCodeSnap.exists) writes.push(db.createWrite("referral_codes", ownCode, { uid, createdAt: new Date() }));
+    if (phone !== "Not Provided" && !phoneSnap.exists) writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
+    let referralApplied = false;
+    if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists) {
+      const referrerUid = referralSnap.data.uid;
+      const referrerSnap = await db.get("users", referrerUid, tx);
+      if (referrerSnap.exists && referrerSnap.data.isBlocked !== true && referrerSnap.data.role !== "admin" && referrerSnap.data.isAdmin !== true) {
+        const referrer = referrerSnap.data;
+        const walletTotal = Number(referrer.depositBalance || 0) + Number(referrer.winningBalance || 0) + Number(referrer.systemBalance || 0);
+        writes.push(db.updateWrite("users", referrerUid, { winningBalance: Number(referrer.winningBalance || 0) + 5, totalBalance: walletTotal + 5 }, { merge: true }));
+        writes.push(db.createWrite("referral_claims", uid, { referredUid: uid, referrerUid, code: referralCode, bonus: 5, createdAt: new Date() }));
+        writes.push(db.createWrite("passbook", "REF-" + uid, { userId: referrerUid, type: "REFERRAL_BONUS", amount: 5, title: "Referral Bonus from " + name, operationId: "REF-" + uid, createdAt: new Date() }));
+        writes.push(db.createWrite("notifications", "REF-" + uid, { userId: referrerUid, title: "Referral Bonus!", desc: "You earned 5 Coins because " + name + " joined using your code.", cat: "WALLET", createdAt: new Date() }));
+        referralApplied = true;
+      }
+    }
+    await db.commit(writes, tx);
+    return { ok: true, created: true, referralApplied };
+  } catch (error) {
+    await db.rollback(tx).catch(() => {});
     throw error;
   }
 }
