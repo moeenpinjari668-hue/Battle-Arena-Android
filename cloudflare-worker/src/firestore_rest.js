@@ -18,7 +18,7 @@ export class FirestoreRest {
     this.projectId = projectId;
     this.getAccessToken = getAccessToken;
     this.fetchImpl = fetchImpl;
-    this.apiBase = apiBase.replace(/\\/$/, "");
+    this.apiBase = apiBase.replace(/\/$/, "");
     this.documentsRoot = `projects/${projectId}/databases/(default)/documents`;
   }
 
