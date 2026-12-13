@@ -42,7 +42,7 @@ export class FirestoreRest {
     let payload = {};
     if (raw) {
       try { payload = JSON.parse(raw); }
-      catch (_) { payload = raw.split(/\\r?\\n/).filter(Boolean).map((line) => JSON.parse(line)); }
+      catch (_) { payload = raw.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)); }
     }
     if (!response.ok) {
       if (response.status === 404) return null;
