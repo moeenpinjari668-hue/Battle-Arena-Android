@@ -140,7 +140,16 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const playerOneBoard = boardRows.find((row) => row.data.userId === "player-1");
   assert.equal(playerOneBoard.data.totalKills, 5);
   assert.equal(playerOneBoard.data.totalWonCoins, 10);
-  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
+  // Simulate a legacy RESULTED match whose players are missing from joinedMatches.
+  await db.commit([db.updateWrite("users", "player-2", { joinedMatches: [] }, { merge: true })]);
+  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, { ...settlementInput, results: [] });
+  assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
+  const repairedRoster = await db.query("match_roster", { where: { compositeFilter: { op: "AND", filters: [
+    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } },
+    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: "player-2" } } },
+  ] } }, limit: 1 });
+  assert.equal(repairedRoster.length, 1);
+  assert.equal(repairedRoster[0].data.gameUid, "222222");
   const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalKills, 5);
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalWonCoins, 10);
