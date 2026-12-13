@@ -45,7 +45,7 @@ export class FirestoreRest {
       catch (_) { payload = raw.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line)); }
     }
     if (!response.ok) {
-      if (response.status === 404) return null;
+      if (response.status === 404 && method === "GET") return null;
       throw new FirestoreRestError(response.status, payload?.error?.message, payload);
     }
     return payload;
