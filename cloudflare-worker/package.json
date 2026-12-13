@@ -1,0 +1,5 @@
+{
+  "name": "battle-arena-cloudflare-worker",
+  "private": true,
+  "type": "module"
+}
