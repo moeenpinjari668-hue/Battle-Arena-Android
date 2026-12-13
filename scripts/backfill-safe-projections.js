@@ -14,7 +14,7 @@ async function main() {
   admin.initializeApp({ credential });
   const db = admin.firestore();
 
-  const [usersSnap, entriesSnap, settlementsSnap] = await Promise.all([
+  const [usersSnap, entriesSnap, settlementsSnap, matchesSnap] = await Promise.all([
     db.collection('users').get(),
     db.collection('match_entries').get(),
     db.collection('result_settlements').get(),
