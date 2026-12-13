@@ -121,19 +121,39 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("users", "player-2")).data.depositBalance, 25);
 
   await seed("matches", "m-settle", { title: "Settlement Test", status: "UPCOMING" });
-  await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
-  await seed("match_entries", "m-settle__user_player-1", { matchId: "m-settle", userId: "player-1", ign: "P1", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
-  const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }] };
+  await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
+  await seed("match_entries", "m-settle__user_player-1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
+  await seed("match_entries", "m-settle__slot_2", { matchId: "m-settle", userId: "player-2", ign: "P2", gameUid: "222222", slot: 2, position: "SLOT 2", kills: 0, prizeWon: 0, result: "PENDING" });
+  await seed("match_entries", "m-settle__user_player-2", { matchId: "m-settle", userId: "player-2", ign: "P2", gameUid: "222222", slot: 2, position: "SLOT 2", kills: 0, prizeWon: 0, result: "PENDING" });
+  const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }, { userId: "player-2", kills: 2, rank: 2, prize: 0 }] };
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
   assert.equal((await read("result_settlements", "m-settle")).data.status, "SETTLED");
+  assert.equal((await read("matches", "m-settle")).data.status, "RESULTED");
+  assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
+  assert.deepEqual((await read("users", "player-1")).data.joinedMatches, ["m-join", "m-settle"]);
+  assert.equal((await read("users", "player-1")).data.winningBalance, 60);
+  const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
+  assert.equal(rosterRows.length, 2);
+  assert.ok(rosterRows.some((row) => row.data.userId === "player-1" && row.data.gameUid === "111111"));
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
-  assert.equal(boardRows.length, 1);
-  assert.equal(boardRows[0].data.totalKills, 5);
-  assert.equal(boardRows[0].data.totalWonCoins, 10);
-  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
+  assert.equal(boardRows.length, 2);
+  const playerOneBoard = boardRows.find((row) => row.data.userId === "player-1");
+  assert.equal(playerOneBoard.data.totalKills, 5);
+  assert.equal(playerOneBoard.data.totalWonCoins, 10);
+  // Simulate a legacy RESULTED match whose players are missing from joinedMatches.
+  await db.commit([db.updateWrite("users", "player-2", { joinedMatches: [] }, { merge: true })]);
+  await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, { ...settlementInput, results: [] });
+  assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
+  const repairedRoster = await db.query("match_roster", { where: { compositeFilter: { op: "AND", filters: [
+    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } },
+    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: "player-2" } } },
+  ] } }, limit: 1 });
+  assert.equal(repairedRoster.length, 1);
+  assert.equal(repairedRoster[0].data.gameUid, "222222");
   const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
-  assert.equal(boardAgain[0].data.totalKills, 5);
-  assert.equal(boardAgain[0].data.totalWonCoins, 10);
+  assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalKills, 5);
+  assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalWonCoins, 10);
+  assert.equal((await read("users", "player-1")).data.winningBalance, 60);
 
   await dispatchProtectedOperation(env, "/v1/adminSetUserBlocked", adminClaims, {
     userId: "player-2", blocked: true, reason: "Test block",

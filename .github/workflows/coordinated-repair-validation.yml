@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - fix/coordinated-backend-repair
+      - fix/result-history-settlement
   workflow_dispatch:
 
 permissions:

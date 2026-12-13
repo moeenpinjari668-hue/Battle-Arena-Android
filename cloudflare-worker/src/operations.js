@@ -381,7 +381,43 @@ async function adminSettleMatch(db, claims, input) {
     const settled = await db.get("result_settlements", matchId, tx);
     const entries = await db.query("match_entries", queryEq("matchId", matchId, 300), tx);
     if (!match.exists) fail(404, "Match not found.");
-    if (settled.exists) return { writes: [] };
+    if (settled.exists) {
+      // Safe legacy repair: never credit wallets or rewrite passbook on an already-settled match.
+      // Rebuild the result projection inputs exclusively from the persisted match entries.
+      const groupedLegacy = new Map();
+      for (const entry of entries) {
+        const uid = entry.data.userId;
+        if (!uid) continue;
+        if (!groupedLegacy.has(uid)) groupedLegacy.set(uid, []);
+        groupedLegacy.get(uid).push(entry);
+      }
+      const repairWrites = [];
+      results.clear();
+      for (const [uid, docs] of groupedLegacy) {
+        const row = docs[0].data;
+        const kills = Number(row.kills), rank = Number(row.rank), prize = amount(row.prizeWon || 0, "stored prize");
+        if (!Number.isInteger(kills) || kills < 0 || !Number.isInteger(rank) || rank < 0 ||
+            docs.some((doc) => Number(doc.data.kills) !== kills || Number(doc.data.rank) !== rank || amount(doc.data.prizeWon || 0) !== prize)) {
+          fail(412, "Stored result rows are incomplete or inconsistent; manual reconciliation is required.");
+        }
+        results.set(uid, { kills, rank, prize });
+        const userSnap = await db.get("users", uid, tx);
+        if (!userSnap.exists) fail(404, "Player not found: " + uid);
+        const u = userSnap.data, playerKey = await hash(matchId + "|" + uid);
+        const rosterId = matchId + "__" + playerKey;
+        repairWrites.push(update(db, "users", uid, {
+          joinedMatches: [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])],
+        }));
+        repairWrites.push(setMerge(db, "match_roster", rosterId, {
+          matchId, playerKey, userId: uid,
+          displayName: String(u.username || u.name || "Player").slice(0, 80),
+          ign: String(row.ign || "Player").slice(0, 80), gameUid: String(row.gameUid || ""),
+          slot: Number(row.slot || 0), position: String(row.position || ""),
+          kills, prizeWon: prize, result: prize > 0 ? "WIN" : "LOSS", rank,
+        }));
+      }
+      return { writes: repairWrites };
+    }
     const status = String(match.data.status || "").toUpperCase();
     if (status === "RESULTED") fail(412, "Legacy RESULTED match without settlement marker; reconcile before retrying.");
     if (["CANCELLED", "CANCELLING"].includes(status)) fail(412, "Cancelled or cancelling match cannot be settled.");
@@ -396,9 +432,10 @@ async function adminSettleMatch(db, claims, input) {
       if (!user.exists) fail(404, "Player not found: " + uid);
       const u = user.data, r = results.get(uid), playerKey = await hash(matchId + "|" + uid);
       const rosterId = matchId + "__" + playerKey, won = r.prize > 0;
-      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize, totalBalance: totals(u) + r.prize, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0) }));
+      const joinedMatches = [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])];
+      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize, totalBalance: totals(u) + r.prize, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
-      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
+      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), gameUid: String(docs[0].data.gameUid || ""), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
       if (won) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
@@ -414,19 +451,27 @@ async function adminSettleMatch(db, claims, input) {
   if (settlement.exists && settlement.data.status === "SETTLED") {
     for (const [uid, r] of results) {
       const leaderboardId = await hash(uid), markerId = matchId + "-" + uid;
-      await transaction(db, async (tx) => {
-        const marker = await db.get("trusted_leaderboard_settlements", markerId, tx);
-        const user = await db.get("users", uid, tx);
-        const board = await db.get("trusted_leaderboard", leaderboardId, tx);
-        if (marker.exists) return { writes: [] };
-        if (!user.exists) fail(404, "Player not found: " + uid);
-        const u = user.data, prior = board.exists ? board.data : {}, won = r.prize > 0;
-        const projection = { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(prior.totalKills || 0) + r.kills, totalWonCoins: amount(prior.totalWonCoins || 0) + r.prize, totalWins: Number(prior.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() };
-        return { writes: [
-          board.exists ? update(db, "trusted_leaderboard", leaderboardId, projection) : create(db, "trusted_leaderboard", leaderboardId, projection),
-          create(db, "trusted_leaderboard_settlements", markerId, { matchId, userId: uid, status: "PROJECTED", projectedAt: stamp() }),
-        ] };
-      });
+      try {
+        await transaction(db, async (tx) => {
+          const marker = await db.get("trusted_leaderboard_settlements", markerId, tx);
+          const user = await db.get("users", uid, tx);
+          const board = await db.get("trusted_leaderboard", leaderboardId, tx);
+          if (marker.exists) return { writes: [] };
+          if (!user.exists) fail(404, "Player not found: " + uid);
+          const u = user.data, prior = board.exists ? board.data : {}, won = r.prize > 0;
+          const projection = { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(prior.totalKills || 0) + r.kills, totalWonCoins: amount(prior.totalWonCoins || 0) + r.prize, totalWins: Number(prior.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() };
+          return { writes: [
+            board.exists ? update(db, "trusted_leaderboard", leaderboardId, projection) : create(db, "trusted_leaderboard", leaderboardId, projection),
+            create(db, "trusted_leaderboard_settlements", markerId, { matchId, userId: uid, status: "PROJECTED", projectedAt: stamp() }),
+          ] };
+        });
+      } catch (error) {
+        console.error("[adminSettleMatch] leaderboard projection pending", {
+          matchId,
+          playerKey: await hash(uid),
+          message: String(error?.message || error).slice(0, 300),
+        });
+      }
     }
   }
   return { ok: true };
