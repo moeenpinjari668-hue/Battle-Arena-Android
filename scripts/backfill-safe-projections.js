@@ -98,13 +98,14 @@ async function main() {
       totalWonCoins += stat.prize;
       if (stat.prize > 0) totalWins++;
     }
-    const ref = db.collection('leaderboard').doc(hash(uid));
+    const ref = db.collection('trusted_leaderboard').doc(hash(uid));
     const old = await ref.get();
     if (old.exists) continue;
     leaderboardCreated++;
     writes.push({
       ref,
       data: {
+        userId: uid,
         displayName: String(user.username || user.name || 'Player').slice(0, 80),
         totalKills,
         totalWonCoins,
@@ -114,6 +115,12 @@ async function main() {
         source: 'settled_match_entries',
       },
     });
+    for (const matchId of matches.keys()) {
+      const markerId = `${matchId}-${uid}`;
+      const markerRef = db.collection('trusted_leaderboard_settlements').doc(markerId);
+      const marker = await markerRef.get();
+      if (!marker.exists) writes.push({ ref: markerRef, data: { matchId, userId: uid, status: 'BACKFILLED', projectedAt: admin.firestore.FieldValue.serverTimestamp() } });
+    }
   }
 
   if (apply) {
@@ -159,7 +166,7 @@ async function main() {
     trustedLeaderboardCreated: leaderboardCreated,
     skipped,
     writesPlanned: writes.length,
-    note: 'Only match_roster and leaderboard projections are created. No wallet, passbook, match_entries, or user documents are modified.',
+    note: 'Only match_roster, trusted_leaderboard, and trusted_leaderboard_settlements projections are created from server-marked SETTLED results. No wallet, passbook, match_entries, or user documents are modified.',
   }, null, 2) + '\\n');
 }
 main().catch((error) => {
