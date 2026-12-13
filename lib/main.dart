@@ -4414,6 +4414,15 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
                     .where('matchId', isEqualTo: match.id)
                     .snapshots(),
                 builder: (context, snap) {
+                  if (snap.hasError) {
+                    debugPrint('Admin roster stream error: ${snap.error}');
+                    return const Center(
+                      child: Text(
+                        'Unable to load participants. Please retry.',
+                        style: TextStyle(color: AppColors.red),
+                      ),
+                    );
+                  }
                   if (!snap.hasData) {
                     return const Center(child: PremiumLoadingView(compact: true));
                   }
