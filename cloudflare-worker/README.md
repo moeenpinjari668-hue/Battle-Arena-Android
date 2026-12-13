@@ -15,3 +15,10 @@ Pushes to `cloudflare-backend` deploy through GitHub Actions. The workflow check
 
 ## Not migrated yet
 Wallet operations, deposit/withdrawal processing, match joining, match-secret access, admin actions, settlement/refunds, referral rewards, and leaderboard projection are not yet implemented in this Worker. Existing Flutter calls for those actions still target Firebase callable Functions and will continue to fail on Spark until those operations are migrated. Do not treat this stage as a complete production backend.
+
+## Migration foundation added on the repair branch
+- `src/firestore_codec.js` provides typed Firestore REST value encoding/decoding, including nested maps, arrays, timestamps, nulls, and finite numeric values.
+- `src/firestore_rest.js` provides authenticated Firestore REST document reads, structured queries, explicit read-write transaction lifecycle calls, and create/update/delete write builders.
+- `tests/firestore_codec.test.mjs` exercises serialization, validation, transaction request construction, and write preconditions; the coordinated validation workflow runs these tests.
+
+These are migration building blocks only. They do not yet implement the 12 business operations, do not switch Flutter away from Firebase callable Functions, and have not been deployed to production. The existing production Worker remains unchanged until the complete operation set and integration tests are ready.
