@@ -12,12 +12,13 @@ export class FirestoreRestError extends Error {
 }
 
 export class FirestoreRest {
-  constructor({ projectId, getAccessToken, fetchImpl = fetch }) {
+  constructor({ projectId, getAccessToken, fetchImpl = fetch, apiBase = API }) {
     if (!projectId || typeof projectId !== "string") throw new TypeError("Firebase project ID is required.");
     if (typeof getAccessToken !== "function") throw new TypeError("Firestore access-token provider is required.");
     this.projectId = projectId;
     this.getAccessToken = getAccessToken;
     this.fetchImpl = fetchImpl;
+    this.apiBase = apiBase.replace(/\\/$/, "");
     this.documentsRoot = `projects/${projectId}/databases/(default)/documents`;
   }
 
@@ -27,7 +28,7 @@ export class FirestoreRest {
 
   async request(resource, { method = "GET", body, transaction } = {}) {
     const token = await this.getAccessToken();
-    const url = new URL(`${API}/${resource}`);
+    const url = new URL(`${this.apiBase}/${resource}`);
     const response = await this.fetchImpl(url.toString(), {
       method,
       headers: {
