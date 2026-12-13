@@ -32,7 +32,7 @@ jobs:
           node-version: '20'
 
       - name: Install existing Firebase Admin dependency
-        run: npm ci --prefix functions --omit=dev
+        run: npm install --prefix functions --omit=dev --no-audit --no-fund
 
       - name: Grant and verify admin custom claim
         env:
