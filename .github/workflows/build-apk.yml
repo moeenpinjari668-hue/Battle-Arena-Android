@@ -10,6 +10,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: battle-arena-release-apk
+  cancel-in-progress: true
   
 jobs:
   build:
