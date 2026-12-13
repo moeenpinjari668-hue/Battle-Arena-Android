@@ -1,5 +1,7 @@
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+let cachedAccessToken = null;
+let cachedAccessTokenExpiry = 0;
 
 function b64url(bytes) {
   let binary = "";
@@ -23,6 +25,7 @@ function encodeFields(value) {
   return fields;
 }
 export async function serviceToken(env) {
+  if (cachedAccessToken && Date.now() < cachedAccessTokenExpiry - 60000) return cachedAccessToken;
   const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || "{}");
   if (!account.client_email || !account.private_key) throw new Error("Firebase service account secret is not configured.");
   const now = Math.floor(Date.now() / 1000);
@@ -45,7 +48,10 @@ export async function serviceToken(env) {
     }),
   });
   if (!response.ok) throw new Error("Google service authorization failed.");
-  return (await response.json()).access_token;
+  const tokenPayload = await response.json();
+  cachedAccessToken = tokenPayload.access_token;
+  cachedAccessTokenExpiry = Date.now() + Number(tokenPayload.expires_in || 3600) * 1000;
+  return cachedAccessToken;
 }
 async function firestoreCommit(env, writes) {
   const token = await serviceToken(env);
