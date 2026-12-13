@@ -66,6 +66,13 @@ function queryEq(field, value, limit = 300) {
 }
 function docData(snap) { return snap?.exists ? snap.data : null; }
 function makeDb(env) {
+  if (env.FIRESTORE_EMULATOR_HOST) {
+    return new FirestoreRest({
+      projectId: env.FIREBASE_PROJECT_ID,
+      getAccessToken: async () => "owner",
+      apiBase: "http://" + env.FIRESTORE_EMULATOR_HOST + "/v1",
+    });
+  }
   return new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
 }
 async function transaction(db, callback) {
