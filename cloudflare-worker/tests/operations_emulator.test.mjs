@@ -42,6 +42,9 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("users", "player-2")).data.winningBalance, 5);
   assert.equal((await read("referral_claims", "player-3")).data.referrerUid, "player-2");
   assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
+  const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
+  assert.equal(registrationRetry.created, false);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
     totalSlots: 4, entryFee: 20, filledSlots: 0, isDeleted: false,
