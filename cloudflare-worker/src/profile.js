@@ -105,9 +105,9 @@ export async function createPlayerProfile(env, uid, claims, input) {
         role: claims.admin === true ? "admin" : "player", isAdmin: claims.admin === true, isBlocked: false,
         hasSeenTutorial: false, lastBonusDate: "", createdAt: new Date(),
       }),
-      db.createWrite("referral_codes", ownCode, { uid, createdAt: new Date() }),
     ];
-    if (phone !== "Not Provided") writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
+    if (!ownCodeSnap.exists) writes.push(db.createWrite("referral_codes", ownCode, { uid, createdAt: new Date() }));
+    if (phone !== "Not Provided" && !phoneSnap.exists) writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
     let referralApplied = false;
     if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists) {
       const referrerUid = referralSnap.data.uid;
