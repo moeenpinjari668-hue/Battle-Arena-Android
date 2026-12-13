@@ -11,7 +11,7 @@ const secure = read('lib/secure_backend.dart');
 const operations = read('cloudflare-worker/src/operations.js');
 
 test('every protected Flutter wrapper maps to a Cloudflare Worker operation', () => {
-  const clientNames = new Set([...secure.matchAll(/_call\\('([^']+)'/g)].map((m) => m[1]));
+  const clientNames = new Set([...secure.matchAll(/_call\('([^']+)'/g)].map((m) => m[1]));
   assert.ok([...clientNames].every((name) => operations.includes('/v1/' + name)));
   assert.equal(secure.includes('cloud_functions'), false);
   assert.ok(secure.includes('v1/$name'));
