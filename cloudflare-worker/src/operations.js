@@ -64,7 +64,8 @@ async function transaction(db, callback) {
   const tx = await db.beginTransaction();
   try {
     const result = await callback(tx);
-    return { result, commit: await db.commit(result.writes, tx) };
+    const commit = result.writes.length ? await db.commit(result.writes, tx) : null;
+    return { result, commit };
   } catch (error) {
     await db.rollback(tx).catch(() => {});
     throw error;
@@ -302,6 +303,7 @@ async function adminCancelMatch(db, claims, input) {
     return { writes: [update(db, "matches", matchId, { status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp() })] };
   });
   const entries = await db.query("match_entries", queryEq("matchId", matchId, 300));
+  if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; paginated reconciliation is required before cancellation.");
   const byUid = new Map();
   for (const row of entries) {
     const d = row.data, w = d.walletDebit;
