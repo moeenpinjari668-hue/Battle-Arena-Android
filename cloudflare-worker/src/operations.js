@@ -43,8 +43,9 @@ function debit(user, fee) {
 function windowState(old, limit, label) {
   const current = Date.now();
   let times = Array.isArray(old?.timestampsMs) ? old.timestampsMs.filter((n) => Number.isFinite(n) && n > current - 86400000) : [];
-  if (!Array.isArray(old?.timestampsMs) && old?.windowStart?.seconds && old.windowStart.seconds * 1000 > current - 86400000) {
-    times = Array.from({ length: Math.min(limit, Math.max(0, Number(old.count || 0))) }, () => old.windowStart.seconds * 1000);
+  if (!Array.isArray(old?.timestampsMs)) {
+    const legacyStart = old?.windowStart instanceof Date ? old.windowStart.getTime() : Number(old?.windowStart?.seconds || 0) * 1000;
+    if (legacyStart > current - 86400000) times = Array.from({ length: Math.min(limit, Math.max(0, Number(old.count || 0))) }, () => legacyStart);
   }
   if (times.length >= limit) fail(429, "Maximum " + limit + " " + label + " requests per rolling 24-hour window.");
   times.push(current);
@@ -73,6 +74,7 @@ async function transaction(db, callback) {
 }
 function create(db, c, id, data) { return db.createWrite(c, id, data); }
 function update(db, c, id, data) { return db.updateWrite(c, id, data, { merge: true }); }
+function setMerge(db, c, id, data) { return db.setWrite(c, id, data); }
 
 async function joinMatch(db, uid, claims, input) {
   player(claims);
@@ -177,7 +179,7 @@ async function adminReviewDeposit(db, claims, input) {
   const id = text(input.requestId, "requestId"), decision = text(input.decision, "decision", 20).toUpperCase(), reason = String(input.reason || "").trim().slice(0, 500);
   if (!["APPROVE", "REJECT"].includes(decision)) fail(400, "Invalid deposit decision.");
   await transaction(db, async (tx) => {
-    const [reqSnap, opSnap] = await Promise.all([db.get("deposit_requests", id, tx), db.get("wallet_operations", "DEP-REVIEW-" + id, tx)]);
+    const [reqSnap, opSnap, mirrorSnap] = await Promise.all([db.get("deposit_requests", id, tx), db.get("wallet_operations", "DEP-REVIEW-" + id, tx), db.get("deposits", id, tx)]);
     if (!reqSnap.exists) fail(404, "Deposit request not found.");
     if (opSnap.exists) return { writes: [] };
     const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
@@ -191,7 +193,8 @@ async function adminReviewDeposit(db, claims, input) {
     }
     const status = decision === "APPROVE" ? "APPROVED" : "REJECTED";
     writes.push(update(db, "deposit_requests", id, { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
-    writes.push(update(db, "deposits", id, { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
+    const mirrorPatch = { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" };
+    writes.push(mirrorSnap.exists ? update(db, "deposits", id, mirrorPatch) : create(db, "deposits", id, { userId: req.userId, amount: req.amount, utr: req.utr || "", ...mirrorPatch }));
     writes.push(create(db, "wallet_operations", "DEP-REVIEW-" + id, { userId: req.userId, type: "DEPOSIT_" + decision, amount: req.amount, createdAt: stamp() }));
     return { writes };
   });
@@ -354,6 +357,7 @@ async function adminSettleMatch(db, claims, input) {
     if (["CANCELLED", "CANCELLING"].includes(status)) fail(412, "Cancelled or cancelling match cannot be settled.");
     const grouped = new Map();
     for (const entry of entries) { const uid = entry.data.userId; if (!uid) continue; if (!grouped.has(uid)) grouped.set(uid, []); grouped.get(uid).push(entry); }
+    if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; reconcile before settlement.");
     if (grouped.size > 80 || grouped.size !== results.size) fail(400, "Provide exactly one result for every joined player (maximum 80).");
     for (const uid of grouped.keys()) if (!results.has(uid)) fail(400, "Missing result for " + uid + ".");
     const writes = [];
@@ -364,7 +368,7 @@ async function adminSettleMatch(db, claims, input) {
       const rosterId = matchId + "__" + playerKey, won = r.prize > 0;
       writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize, totalBalance: totals(u) + r.prize, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0) }));
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
-      writes.push(create(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
+      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
       if (won) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
