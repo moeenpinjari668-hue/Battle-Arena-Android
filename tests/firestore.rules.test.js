@@ -39,6 +39,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'match_entries/m1__slot_2'), { matchId: 'm1', userId: 'bob', slot: 2 });
     await setDoc(doc(db, 'match_roster/m1__key-alice'), { matchId: 'm1', playerKey: 'key-alice', displayName: 'Alice', ign: 'AliceFF', slot: 1, result: 'PENDING', kills: 0, rank: 0, prizeWon: 0 });
     await setDoc(doc(db, 'leaderboard/hashed-alice'), { displayName: 'Alice', totalKills: 10, totalWonCoins: 50 });
+    await setDoc(doc(db, 'trusted_leaderboard/hashed-alice'), { userId: 'alice', displayName: 'Alice', totalKills: 8, totalWonCoins: 40, totalWins: 2 });
+    await setDoc(doc(db, 'trusted_leaderboard_settlements/m1-alice'), { matchId: 'm1', userId: 'alice', status: 'BACKFILLED' });
     await setDoc(doc(db, 'match_secrets/m1'), { matchId: 'm1', roomId: '123456', roomPassword: 'secret' });
     await setDoc(doc(db, 'notifications/old-global'), { userId: 'ALL', title: 'Old', createdAt: Timestamp.fromMillis(now - 120_000) });
     await setDoc(doc(db, 'notifications/new-global'), { userId: 'ALL', title: 'New', createdAt: Timestamp.fromMillis(now - 1_000) });
@@ -95,6 +97,17 @@ test('public-safe roster is readable while private room secrets are admin-only',
   await assertSucceeds(getDocs(collection(alice, 'leaderboard')));
   await assertFails(getDoc(doc(alice, 'match_secrets/m1')));
   await assertSucceeds(getDoc(doc(admin, 'match_secrets/m1')));
+});
+
+
+test('trusted leaderboard is readable to signed-in players but client writes are denied', async () => {
+  const alice = env.authenticatedContext('alice').firestore();
+  const admin = env.authenticatedContext('root', { admin: true }).firestore();
+  await assertSucceeds(getDoc(doc(alice, 'trusted_leaderboard/hashed-alice')));
+  await assertSucceeds(getDocs(collection(alice, 'trusted_leaderboard')));
+  await assertFails(setDoc(doc(alice, 'trusted_leaderboard/forged'), { userId: 'alice', totalKills: 999999 }));
+  await assertFails(getDoc(doc(alice, 'trusted_leaderboard_settlements/m1-alice')));
+  await assertSucceeds(getDoc(doc(admin, 'trusted_leaderboard_settlements/m1-alice')));
 });
 
 test('signed-in player can query own and global notifications using the app query', async () => {
