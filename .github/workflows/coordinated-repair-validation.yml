@@ -45,6 +45,21 @@ jobs:
       - name: Run Firestore Rules Emulator tests
         run: npx firebase emulators:exec --only firestore --project demo-battle-arena-rules "node --test tests/firestore.rules.test.js"
 
+  worker-firestore-emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Firebase Emulator CLI
+        run: npm install --no-save firebase-tools
+      - name: Run Worker integration tests against Firestore Emulator
+        run: npx firebase emulators:exec --only firestore --project demo-battle-arena-worker "FIREBASE_PROJECT_ID=demo-battle-arena-worker FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test cloudflare-worker/tests/operations_emulator.test.mjs"
   flutter-analysis:
     runs-on: ubuntu-latest
     steps:
