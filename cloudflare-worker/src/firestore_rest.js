@@ -115,6 +115,14 @@ export class FirestoreRest {
     return write;
   }
 
+  setWrite(collection, id, data) {
+    const fields = encodeFields(data);
+    return {
+      update: { name: this.path(collection, id), fields },
+      updateMask: { fieldPaths: Object.keys(fields) },
+    };
+  }
+
   deleteWrite(collection, id) {
     return {
       delete: this.path(collection, id),
