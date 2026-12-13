@@ -28,7 +28,6 @@ export class FirestoreRest {
   async request(resource, { method = "GET", body, transaction } = {}) {
     const token = await this.getAccessToken();
     const url = new URL(`${API}/${resource}`);
-    if (transaction) url.searchParams.set("transaction", transaction);
     const response = await this.fetchImpl(url.toString(), {
       method,
       headers: {
@@ -39,6 +38,7 @@ export class FirestoreRest {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
+      if (response.status === 404) return null;
       throw new FirestoreRestError(response.status, payload?.error?.message, payload);
     }
     return payload;
@@ -54,8 +54,9 @@ export class FirestoreRest {
   }
 
   async get(collection, id, transaction) {
-    const result = await this.request(this.path(collection, id), { transaction });
-    return result.name ? {
+    const resource = this.path(collection, id) + (transaction ? "?transaction=" + encodeURIComponent(transaction) : "");
+    const result = await this.request(resource);
+    return result?.name ? {
       id: result.name.split("/").pop(),
       exists: true,
       data: decodeFields(result.fields || {}),
