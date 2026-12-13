@@ -1,6 +1,9 @@
 name: Backfill Safe Match and Leaderboard Projections
 
 on:
+  push:
+    branches:
+      - fix/coordinated-backend-repair
   workflow_dispatch:
     inputs:
       apply:
