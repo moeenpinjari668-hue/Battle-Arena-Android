@@ -1,6 +1,9 @@
 name: Provision Firebase Admin Claim
 
 on:
+  push:
+    branches:
+      - fix/coordinated-backend-repair
   workflow_dispatch:
     inputs:
       admin_email:
@@ -33,6 +36,6 @@ jobs:
 
       - name: Grant and verify admin custom claim
         env:
-          ADMIN_EMAIL: ${{ inputs.admin_email }}
+          ADMIN_EMAIL: ${{ inputs.admin_email || 'adminpanel95841620@gmail.com' }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node functions/scripts/set-admin-claim.js
