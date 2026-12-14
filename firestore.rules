@@ -8,11 +8,13 @@ service cloud.firestore {
     function hasProfile(uid) { return exists(profilePath(uid)); }
     function profile(uid) { return get(profilePath(uid)).data; }
     function notificationAllowed() {
+      // The client query is constrained to [current UID, ALL]. Global
+      // announcements are intentionally readable by every signed-in player;
+      // requiring a per-user createdAt comparison here makes that query
+      // impossible for Firestore Rules to prove and causes the stream to fail.
       return signedIn() && hasProfile(request.auth.uid)
         && (resource.data.userId == request.auth.uid
-          || (resource.data.userId == 'ALL'
-            && resource.data.createdAt is timestamp
-            && resource.data.createdAt >= profile(request.auth.uid).createdAt));
+          || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
@@ -40,6 +42,13 @@ service cloud.firestore {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
     }
+    match /trusted_leaderboard/{uid} {
+      allow get, list: if signedIn();
+      allow create, update, delete: if admin();
+    }
+    match /trusted_leaderboard_settlements/{id} {
+      allow read, write: if admin();
+    }
     match /matches/{matchId} {
       allow get, list: if signedIn();
       allow create, update, delete: if admin();
@@ -65,6 +74,11 @@ service cloud.firestore {
       allow list: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create, update, delete: if admin();
     }
+    match /deposit_payment_methods/{methodId} {
+      // Players may read active methods only. Mutations are trusted-backend only.
+      allow get, list: if admin() || (signedIn() && resource.data.active == true);
+      allow create, update, delete: if false;
+    }
     match /deposit_requests/{requestId} {
       allow get, list: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create, update, delete: if admin();
@@ -84,7 +98,7 @@ service cloud.firestore {
       allow list: if admin();
       allow create, update, delete: if admin();
     }
-    match /referral_claims/{id} { allow read, write: if admin(); }
+    match /referral_claims/{id} { allow get, list: if admin() || (signedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid)); allow create, update, delete: if admin(); }
     match /deposit_rate_limits/{id} { allow read, write: if admin(); }
     match /withdrawal_rate_limits/{id} { allow read, write: if admin(); }
     match /result_settlements/{id} { allow read, write: if admin(); }

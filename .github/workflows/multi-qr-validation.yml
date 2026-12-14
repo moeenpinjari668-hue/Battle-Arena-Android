@@ -1,0 +1,61 @@
+name: Multi-QR Feature Validation
+
+on:
+  push:
+    branches: [feature/dynamic-multi-qr-deposits]
+  pull_request:
+    branches: [cloudflare-backend]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  flutter-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none lib/main.dart
+      # Keep informational legacy lint notices visible without failing CI; errors and warnings still fail.
+      - run: flutter analyze --no-fatal-infos
+
+  firestore-rules-emulator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-save firebase@10.14.1 @firebase/rules-unit-testing@3.0.3 firebase-tools@13.35.1
+      - run: npx firebase emulators:exec --project demo-battle-arena-rules --only firestore "node --test tests/firestore.rules.test.js"
+
+  worker-emulator-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm install --no-save firebase-tools@13.35.1
+      - run: npx firebase emulators:exec --project demo-battle-arena-worker --only firestore "FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test cloudflare-worker/tests/*.test.mjs"
+
+  backend-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm --prefix functions install
+      - run: npm --prefix functions run lint
+      - run: npm --prefix functions test

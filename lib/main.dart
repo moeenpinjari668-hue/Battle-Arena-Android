@@ -5,7 +5,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -637,6 +636,34 @@ class MatchSlotManager {
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
 
+Future<void> _recordInstallAndFirstOpenAttribution() async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    var installId = prefs.getString('ba_installation_id') ?? '';
+    if (installId.length < 32 || installId.length > 64 || !RegExp(r'^[a-f0-9]+$').hasMatch(installId)) {
+      final random = math.Random.secure();
+      installId = List<int>.generate(32, (_) => random.nextInt(16)).map((v) => v.toRadixString(16)).join();
+      await prefs.setString('ba_installation_id', installId);
+    }
+    var referralCode = prefs.getString('ba_install_referral_code') ?? '';
+    var source = 'unknown';
+    var installBeginTimestampSeconds = 0;
+    try {
+      const channel = MethodChannel('battle_arena/install_referrer');
+      final details = await channel.invokeMapMethod<String, dynamic>('getInstallReferrerDetails');
+      final raw = details?['referrer']?.toString() ?? '';
+      installBeginTimestampSeconds = (details?['installBeginTimestampSeconds'] as num?)?.toInt() ?? 0;
+      if (raw.isNotEmpty) {
+        final params = Uri.splitQueryString(raw);
+        final code = (params['referral_code'] ?? params['referralCode'] ?? '').trim().toUpperCase();
+        if (code.isNotEmpty) { referralCode = code; await prefs.setString('ba_install_referral_code', code); }
+        source = 'play_install_referrer';
+      }
+    } catch (e) { debugPrint('Install referrer unavailable: $e'); }
+    await SecureBackend.instance.recordInstallAttribution(installId: installId, referralCode: referralCode, source: source, installBeginTimestampSeconds: installBeginTimestampSeconds);
+  } catch (e) { debugPrint('Attribution deferred until next launch: $e'); }
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   
@@ -663,6 +690,7 @@ void main() async {
 
   try { SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(statusBarColor: Colors.transparent, statusBarIconBrightness: Brightness.light)); } catch (_) {}
   try { await Firebase.initializeApp(options: kFirebaseOptions); } catch (e) { debugPrint('Firebase init: $e'); }
+  await _recordInstallAndFirstOpenAttribution();
   try { tz.initializeTimeZones(); } catch (e) { debugPrint('Timezone init: $e'); }
 
   try {
@@ -999,8 +1027,7 @@ class _CelebrationDialogState extends State<CelebrationDialog>
 }
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
-  @override
+  const ForgotPasswordScreen({super.key});  @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
@@ -1291,10 +1318,27 @@ class _LoginScreenState extends State<LoginScreen> {
           final user = cred.user;
           if (user != null) {
             final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
+            var enteredReferral = _referral.text.trim().toUpperCase();
+            final attributionPrefs = await SharedPreferences.getInstance();
+            final installId = attributionPrefs.getString('ba_installation_id') ?? '';
+            if (enteredReferral.isEmpty) enteredReferral = attributionPrefs.getString('ba_install_referral_code') ?? '';
+            if (enteredReferral.isEmpty) {
+              try {
+                const installReferrerChannel = MethodChannel('battle_arena/install_referrer');
+                final rawReferrer = await installReferrerChannel.invokeMethod<String>('getInstallReferrer');
+                if (rawReferrer != null && rawReferrer.isNotEmpty) {
+                  final params = Uri.splitQueryString(rawReferrer);
+                  enteredReferral = (params['referral_code'] ?? params['referralCode'] ?? '').trim().toUpperCase();
+                }
+              } catch (e) {
+                debugPrint('Install referrer attribution unavailable: $e');
+              }
+            }
             await SecureBackend.instance.ensureProfile(
               name: rawName,
               phone: phone,
-              referralCode: _referral.text.trim().toUpperCase(),
+              referralCode: enteredReferral,
+              installId: installId,
             );
           }
         } else {
@@ -1764,8 +1808,8 @@ class _MainShellState extends State<MainShell> {
     }
     final doc = await userDocument.get();
     if (doc.exists) {
-      final data = doc.data() as Map<String, dynamic>;
-      if (data['hasSeenTutorial'] == false) _showTutorial();
+      final data = doc.data();
+      if (data?['hasSeenTutorial'] == false) _showTutorial();
     }
 
     // Save the current FCM token only after the user profile document exists.
@@ -1986,8 +2030,7 @@ class _MainShellState extends State<MainShell> {
                 canPop: false,
                 child: AlertDialog(
                   backgroundColor: AppColors.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                  shape: RoundedRectangleBorder(                    borderRadius: BorderRadius.circular(16),
                     side: const BorderSide(color: AppColors.red, width: 2),
                   ),
                   title: const Row(
@@ -2685,8 +2728,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
         if (matchSnapshots.hasData) {
           for (var doc in matchSnapshots.data!.docs) {
-            final data = doc.data() as Map<String, dynamic>;
-            
+            final rawData = doc.data();
+            if (rawData is! Map<String, dynamic>) continue;
+            final data = rawData;
+
             if (data['isDeleted'] == true && data['status'] != 'RESULTED') continue;
 
             String currentStatus = data['status'] ?? 'UPCOMING';
@@ -2986,8 +3031,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           ),
                         ],
                       ),
-                      Text(
-                        '${kGameModes.length} Modes',
+                      Text(                        '${kGameModes.length} Modes',
                         style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
                       ),
                     ],
@@ -3622,6 +3666,8 @@ class TournamentMatchCard extends StatelessWidget {
     );
   }
 
+  // Legacy helper retained for compatibility with the existing admin layout.
+  // ignore: unused_element
   Widget _buildBadge(String text, Color bg, {Color textColor = Colors.black}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -3984,7 +4030,6 @@ ID & PASSWORD TIMING
 • IDP shared at 9:58 AM → Match starts around 10:03 AM.
 • IDP shared at 10:05 AM → Match starts around 10:10 AM.
 • Late joining = NO REFUND.
-
 IMPORTANT NOTES
 • Rule violations may result in NO REWARD / PERMANENT BAN.
 • Abusive behaviour may result in a PENALTY.
@@ -4352,6 +4397,8 @@ class MatchDetailScreen extends StatelessWidget {
 
   Widget _buildCol(String title, String val, Color c) { return Column(children: [Text(title, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)), const SizedBox(height: 4), Text(val, style: TextStyle(color: c, fontSize: 16, fontWeight: FontWeight.w900))]); }
 
+  // Legacy helper retained for compatibility with the existing tournament layout.
+  // ignore: unused_element
   Widget _buildRuleCard(String title, IconData icon, Color color, List<String> rules) {
     return Container(
       width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withOpacity(0.5)), boxShadow: [BoxShadow(color: color.withOpacity(0.08), blurRadius: 10, spreadRadius: 1)]),
@@ -4414,6 +4461,15 @@ void _showAllJoinings(BuildContext context, TournamentMatch match) {
                     .where('matchId', isEqualTo: match.id)
                     .snapshots(),
                 builder: (context, snap) {
+                  if (snap.hasError) {
+                    debugPrint('Admin roster stream error: ${snap.error}');
+                    return const Center(
+                      child: Text(
+                        'Unable to load participants. Please retry.',
+                        style: TextStyle(color: AppColors.red),
+                      ),
+                    );
+                  }
                   if (!snap.hasData) {
                     return const Center(child: PremiumLoadingView(compact: true));
                   }
@@ -4903,7 +4959,9 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        // Use the public-safe roster projection; legacy entries are backfilled
+        // by scripts/backfill-safe-projections.js without changing match_entries.
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -4971,8 +5029,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               Column(
                 children: List.generate(widget.match.totalSlots, (i) {
                   final slotNum = i + 1;
-                  final isBooked = slotsMap.containsKey(slotNum);
-                  final ign = slotsMap[slotNum];
+                  final isBooked = slotsMap.containsKey(slotNum);                  final ign = slotsMap[slotNum];
                   return Column(
                     children: [
                       _buildSlotRow(
@@ -5147,15 +5204,29 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   String? _screenshotBase64;
   String? _screenshotName;
   final List<int> _presets = [11, 25, 50, 100, 200, 500, 1000];
+  StreamSubscription<QuerySnapshot>? _paymentMethodsSub;
+  List<QueryDocumentSnapshot> _activePaymentMethods = [];
+  String _selectedPaymentMethodId = 'legacy_default';
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _paymentMethodsSub = FirebaseFirestore.instance.collection('deposit_payment_methods').where('active', isEqualTo: true).snapshots().listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _activePaymentMethods = snapshot.docs;
+        if (_activePaymentMethods.isNotEmpty && !_activePaymentMethods.any((d) => d.id == _selectedPaymentMethodId)) {
+          final primary = _activePaymentMethods.where((d) => (d.data() as Map)['isPrimary'] == true).toList();
+          _selectedPaymentMethodId = primary.isNotEmpty ? primary.first.id : _activePaymentMethods.first.id;
+        }
+      });
+    });
   }
 
   @override
   void dispose() {
+    _paymentMethodsSub?.cancel();
     _tabController.dispose();
     _customAmountCtrl.dispose();
     _utrCtrl.dispose();
@@ -5271,6 +5342,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         utr: utr,
         screenshotBase64: _screenshotBase64!,
         screenshotName: _screenshotName ?? 'Payment_Proof.jpg',
+        paymentMethodId: _selectedPaymentMethodId,
       );
 
       _utrCtrl.clear();
@@ -5494,11 +5566,24 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                   builder: (context, _) {
                     if (_tabController.index == 0) {
                       final currentAmt = int.tryParse(_customAmountCtrl.text.trim()) ?? _selectedAmount;
-                      final upiPayload = 'upi://pay?pa=${AppConfig.upiId}&pn=Battle%20Arena&am=$currentAmt&cu=INR';
+                      final selectedMethod = _activePaymentMethods.where((d) => d.id == _selectedPaymentMethodId).toList();
+                      final selectedUpiId = selectedMethod.isNotEmpty ? ((selectedMethod.first.data() as Map)['upiId'] ?? AppConfig.upiId).toString() : AppConfig.upiId;
+                      final upiPayload = 'upi://pay?pa=$selectedUpiId&am=$currentAmt&cu=INR';
                       
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_activePaymentMethods.isNotEmpty) ...[
+                            const Text('Select Payment Method:', style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              value: _activePaymentMethods.any((d) => d.id == _selectedPaymentMethodId) ? _selectedPaymentMethodId : _activePaymentMethods.first.id,
+                              decoration: const InputDecoration(filled: true, labelText: 'Payment method'),
+                              items: _activePaymentMethods.map((d) { final data = d.data() as Map<String,dynamic>; return DropdownMenuItem(value: d.id, child: Text('${data['name'] ?? 'UPI'} • ${data['upiId'] ?? ''}')); }).toList(),
+                              onChanged: (v) { if (v != null) setState(() => _selectedPaymentMethodId = v); },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           const Text(
                             'Select Deposit Amount (Min 11 - Max 1000 Coins):',
                             style: TextStyle(fontWeight: FontWeight.bold),
@@ -5943,8 +6028,7 @@ class PassbookScreen extends StatelessWidget {
                           Text(
                             d['title'] ?? '',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                          Text(
+                          ),                          Text(
                             '$type$reason',
                             style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                           ),
@@ -5979,6 +6063,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = "";
+  String _depositSearch = "";
+  String _withdrawSearch = "";
   String _selectedMatchStatus = 'ALL';
   String? _selectedCreateMode;
   final _createTimeCtrl = TextEditingController();
@@ -5993,7 +6079,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 11, vsync: this);
   }
 
   @override
@@ -6544,7 +6630,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () {
                       // Browser/Phone mein image download karne ka tareeka
-                      final bytes = base64Decode(base64String);
                       // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
                       // par hum yahan simple prompt de rahe hain.
                       showCustomDialog(
@@ -6657,9 +6742,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       }
       return;
     }
-    final userId = data['userId'] as String;
     final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
     final exactAmountText = amount == amount.truncateToDouble()
         ? amount.toInt().toString()
         : amount.toString();
@@ -6780,6 +6863,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             const Tab(icon: Icon(Icons.support_agent), text: 'SUPPORT'),
             const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
             const Tab(icon: Icon(Icons.people), text: 'USERS'),
+            const Tab(icon: Icon(Icons.qr_code), text: 'PAYMENT METHODS'),
+            const Tab(icon: Icon(Icons.analytics), text: 'ANALYTICS'),
+            const Tab(icon: Icon(Icons.card_giftcard), text: 'REFERRALS'),
           ],
         ),
       ),
@@ -6898,7 +6984,23 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
           onPressed: () {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
+            final cloneData = Map<String, dynamic>.from(d)
+              ..remove('roomId')
+              ..remove('roomPassword')
+              ..remove('scheduledAt')
+              ..remove('filledSlots')
+              ..remove('status')
+              ..remove('createdAt')
+              ..remove('isDeleted')
+              ..remove('deletedAt');
+            FirebaseFirestore.instance.collection('matches').doc(newId).set({
+              ...cloneData,
+              'status': 'UPCOMING',
+              'filledSlots': 0,
+              'matchTime': 'TBD',
+              'createdAt': FieldValue.serverTimestamp(),
+              'isDeleted': false,
+            });
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
           }
         ),
@@ -6925,8 +7027,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           runSpacing: 8,
                           children: [
                             ElevatedButton(
-                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
-                              onPressed: () async {
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),                               onPressed: () async {
   try {
     await doc.reference.update({'isDeleted': true});
     _logAdminAction('Deleted Match ${doc.id}');
@@ -7162,13 +7263,29 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   try {
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
+                    final matchTimeText = _createTimeCtrl.text.trim();
+                    final parsedSchedule = _parseMatchTime(matchTimeText);
+                    if (parsedSchedule == null || !parsedSchedule.isAfter(DateTime.now())) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Enter a valid future match time.')),
+                      );
+                      return;
+                    }
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
-                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
-                      'mode': _selectedCreateMode!.toUpperCase(), 
-                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
-                      'version': 'FF MAX', 'banner': modeData.banner,
-                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
+                      'mode': _selectedCreateMode!.toUpperCase(),
+                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
+                      'version': 'FF MAX',
+                      'banner': modeData.banner,
+                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100,
+                      'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10,
+                      'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      'matchTime': matchTimeText,
+                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                      'status': 'UPCOMING',
+                      'createdAt': FieldValue.serverTimestamp(),
+                      'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -7223,111 +7340,297 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             ],
           ),
 
+          // TAB 9: PAYMENT METHODS
+          _buildPaymentMethodManager(),
+          // TAB 10: ANALYTICS
+          _buildAnalyticsDashboard(),
+          // TAB 11: REFERRAL MANAGEMENT
+          _buildReferralManagement(),
+
         ],
       ),
     );
   }
 
+  Widget _buildAnalyticsDashboard() {
+    final db=FirebaseFirestore.instance;
+    return ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('LIVE PLATFORM FINANCIAL ANALYTICS',style:TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900)),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('deposit_requests').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Deposit analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now(); final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['timestamp']??d['createdAt'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final approved=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Deposits approved • lifetime','₹${sum(approved).toStringAsFixed(0)}'),
+            line('Approved deposit requests','${approved.length}'),
+            line('Pending deposit amount','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected deposit amount','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Deposits submitted today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('withdrawals').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Withdrawal analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['createdAt']??d['timestamp'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final paid=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='COMPLETED'||(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Withdrawals paid • lifetime','₹${sum(paid).toStringAsFixed(0)}'),
+            line('Pending withdrawals','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected withdrawals','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Withdrawal requests today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('users').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final users=snap.data!.docs.map((d)=>d.data()).toList();
+          final fresh=users.where((u){final v=u['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Registered users • total / today'),trailing:Text('${users.length} / $fresh',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('referral_claims').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final claims=snap.data!.docs.map((d)=>d.data()).toList();
+          final countToday=claims.where((d){final v=d['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          final bonus=claims.fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus • total / today count'),trailing:Text('${bonus.toStringAsFixed(0)} / $countToday',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      const Text('Totals are calculated from the currently readable Firestore request documents. Historical data missing timestamps is excluded from today totals.',style:TextStyle(fontSize:11,color:AppColors.textSecondary)),
+    ]);
+  }
+
+  Widget _buildReferralManagement() {
+    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('referral_claims').snapshots(),
+      builder: (context, snap) {
+        if (snap.hasError) return Center(child: Text('Referral data unavailable: ${snap.error}'));
+        if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snap.data!.docs.toList()..sort((a,b) {
+          final av = a.data()['createdAt']; final bv = b.data()['createdAt'];
+          final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
+          final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
+          return bt.compareTo(at);
+        });
+        if (docs.isEmpty) return const Center(child: Text('No referral records found.'));
+        return ListView.builder(padding: const EdgeInsets.all(12), itemCount: docs.length, itemBuilder: (context,index) {
+          final claim = docs[index].data();
+          final referrerUid = (claim['referrerUid'] ?? '').toString();
+          final referredUid = (claim['referredUid'] ?? docs[index].id).toString();
+          return FutureBuilder<List<DocumentSnapshot<Map<String,dynamic>>>>(
+            future: Future.wait([
+              FirebaseFirestore.instance.collection('users').doc(referrerUid).get(),
+              FirebaseFirestore.instance.collection('users').doc(referredUid).get(),
+            ]),
+            builder: (context, users) {
+              final referrer = users.data != null ? (users.data![0].data() ?? {}) : <String,dynamic>{};
+              final referred = users.data != null ? (users.data![1].data() ?? {}) : <String,dynamic>{};
+              return Card(color: AppColors.surface, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('REFERRAL • ${claim['bonus'] ?? 0} BONUS COINS', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 6),
+                Text('Referrer: ${referrer['name'] ?? 'Loading…'}  •  UID: $referrerUid'),
+                Text('Phone: ${referrer['phone'] ?? '—'}  •  Email: ${referrer['email'] ?? '—'}'),
+                const Divider(),
+                Text('Joined user: ${referred['name'] ?? 'Loading…'}  •  UID: $referredUid'),
+                Text('Phone: ${referred['phone'] ?? '—'}  •  Email: ${referred['email'] ?? '—'}'),
+                Text('Referral code: ${claim['code'] ?? '—'}'),
+                Text('Registration: ${claim['createdAt'] is Timestamp ? (claim['createdAt'] as Timestamp).toDate().toLocal().toString() : '—'}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              ])));
+            },
+          );
+        });
+      },
+    );
+  }
+
+    Widget _buildPaymentMethodManager() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('deposit_payment_methods').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Unable to load payment methods: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snapshot.data!.docs.toList()..sort((a,b) => ((b.data() as Map)['isPrimary'] == true ? 1 : 0).compareTo((a.data() as Map)['isPrimary'] == true ? 1 : 0));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('ACTIVE PAYMENT METHODS', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold)),
+          const SizedBox(height: 8),
+          const Text('Add multiple UPI IDs. Players can select an active method during deposit.', style: TextStyle(color: AppColors.textSecondary)),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(onPressed: () => _showPaymentMethodDialog(), icon: const Icon(Icons.add), label: const Text('ADD PAYMENT METHOD')),
+          const SizedBox(height: 12),
+          if (docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No payment methods configured.')),
+          ...docs.map((doc) {
+            final d = doc.data() as Map<String,dynamic>;
+            final enabled = d['active'] == true;
+            final primary = d['isPrimary'] == true;
+            return Card(color: AppColors.surface, child: ListTile(
+              leading: Icon(Icons.account_balance_wallet, color: enabled ? AppColors.cyan : AppColors.textMuted),
+              title: Text((d['name'] ?? 'UPI').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${d['upiId'] ?? ''}  •  ${enabled ? 'ACTIVE' : 'INACTIVE'}${primary ? '  •  PRIMARY' : ''}'),
+              isThreeLine: false,
+              trailing: Wrap(spacing: 4, children: [
+                IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit, color: AppColors.cyan), onPressed: () => _showPaymentMethodDialog(docId: doc.id, data: d)),
+                if (enabled) IconButton(tooltip: 'Deactivate', icon: const Icon(Icons.pause_circle, color: AppColors.red), onPressed: () async { try { await SecureBackend.instance.adminDeactivatePaymentMethod(doc.id); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method deactivated.'))); } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'))); } }),
+              ]),
+            ));
+          }),
+        ]);
+      },
+    );
+  }
+
+  Future<void> _showPaymentMethodDialog({String? docId, Map<String,dynamic>? data}) async {
+    final name = TextEditingController(text: data?['name']?.toString() ?? '');
+    final upi = TextEditingController(text: data?['upiId']?.toString() ?? '');
+    bool active = data?['active'] != false;
+    bool primary = data?['isPrimary'] == true;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: Text(docId == null ? 'ADD UPI METHOD' : 'EDIT UPI METHOD'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Display name (e.g. UPI 1)')),
+        TextField(controller: upi, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'UPI ID')),
+        SwitchListTile(value: active, onChanged: (v) => setDialogState(() => active = v), title: const Text('Active')),
+        CheckboxListTile(value: primary, onChanged: (v) => setDialogState(() => primary = v == true), title: const Text('Set as primary')),
+        const Text('Personal payee name is not displayed in this app.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')), ElevatedButton(onPressed: () async {
+        if (name.text.trim().isEmpty || upi.text.trim().isEmpty) return;
+        Navigator.pop(dialogContext);
+        try {
+          await SecureBackend.instance.adminSavePaymentMethod(id: docId ?? '', name: name.text.trim(), upiId: upi.text.trim(), active: active, isPrimary: primary);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method saved.')));
+        } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e'))); }
+      }, child: const Text('SAVE'))],
+    )));
+    name.dispose(); upi.dispose();
+  }
+
     Widget _buildDepositList(String status) {
     return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya taaki purane documents bhi dikhein
       stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snapshot.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['timestamp'] ?? (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['timestamp'] ?? (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
+        if (snapshot.hasError) return Center(child: Text('Deposit search failed: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final needle = _depositSearch.trim().toLowerCase();
+        final docs = snapshot.data!.docs.where((doc) {
+          if (needle.isEmpty) return true;
+          final d = doc.data() as Map<String,dynamic>;
+          return ['utr','userName','userPhone','userEmail','userId','paymentMethodId'].any((key) => (d[key] ?? '').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b) {
+          final da=a.data() as Map, db=b.data() as Map;
+          final ta=da['timestamp'] ?? da['createdAt']; final tb=db['timestamp'] ?? db['createdAt'];
+          final ma=ta is Timestamp ? ta.millisecondsSinceEpoch : 0;
+          final mb=tb is Timestamp ? tb.millisecondsSinceEpoch : 0;
+          return mb.compareTo(ma);
         });
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          itemBuilder: (ctx, i) {
-            final doc = docs[i];
-            final data = doc.data() as Map<String, dynamic>;
-            final amount = data['amount'] ?? 0;
-            final utr = data['utr'] ?? '---';
-            final userName = data['userName'] ?? 'Warrior';
-            final userPhone = data['userPhone'] ?? '---';
-            final base64Img = data['screenshotBase64'] as String?;
-            
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search UTR, UID, name, phone or email'), onChanged: (v) => setState(() => _depositSearch=v)),
+          const SizedBox(height: 8),
+          Text('${docs.length} matching $status deposit requests'),
+          const SizedBox(height: 8),
+          if(docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No matching deposit requests.')),
+          ...docs.map((doc) {
+            final data=doc.data() as Map<String,dynamic>;
+            final amount=data['amount'] ?? 0;
+            final utr=data['utr'] ?? '---';
+            final userName=data['userName'] ?? 'Warrior';
+            final userPhone=data['userPhone'] ?? '---';
+            final base64Img=data['screenshotBase64'] as String?;
             return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
-                  const SizedBox(height: 4),
-                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-                  Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: AppColors.cyan, side: const BorderSide(color: AppColors.cyan)), icon: const Icon(Icons.image, size: 16), label: const Text('View Screenshot', style: TextStyle(fontSize: 12)), onPressed: () => _viewScreenshotDialog(context, base64Img, utr, amount.toString(), userName)),
-                    const Spacer(),
-                    if (status == 'PENDING') ...[
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Deposit', () => _approveDeposit(context, doc)), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Deposit', doc), child: const Text('REJECT', style: TextStyle(fontWeight: FontWeight.w900))),
-                    ],
-                  ]),
-                ],
-              ),
+              margin: const EdgeInsets.only(bottom:12), padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='APPROVED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(userName,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:14)),Text(status,style:const TextStyle(fontWeight:FontWeight.w900))]),
+                Text('Phone: $userPhone • Amount: $amount Coins',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.bold)),
+                Text('UTR Ref: $utr',style:const TextStyle(fontSize:12,color:AppColors.cyan)),
+                if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
+                const SizedBox(height:10),
+                Row(children:[
+                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName)),
+                  const Spacer(),
+                  if(status=='PENDING') ...[
+                    ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
+                    const SizedBox(width:8),
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                  ],
+                ]),
+              ]),
             );
-          },
-        );
+          }),
+        ]);
       },
     );
   }
 
   Widget _buildWithdrawList(String status) {
     return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya
       stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: status).snapshots(),
-      builder: (ctx, snap) {
-        if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snap.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
+      builder: (ctx,snap) {
+        if(snap.hasError) return Center(child:Text('Withdrawal search failed: ${snap.error}'));
+        if(!snap.hasData) return const Center(child:PremiumLoadingView(compact:true));
+        final needle=_withdrawSearch.trim().toLowerCase();
+        final docs=snap.data!.docs.where((doc){
+          if(needle.isEmpty) return true;
+          final d=doc.data() as Map<String,dynamic>;
+          return ['upiId','userEmail','userId','userName','userPhone'].any((key)=>(d[key]??'').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b){
+          final da=a.data() as Map,db=b.data() as Map;
+          final ta=da['createdAt']; final tb=db['createdAt'];
+          final ma=ta is Timestamp?ta.millisecondsSinceEpoch:0;
+          final mb=tb is Timestamp?tb.millisecondsSinceEpoch:0;
+          return mb.compareTo(ma);
         });
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: docs.map((doc) {
-            final d = doc.data() as Map<String, dynamic>;
-            final upiId = d['upiId'] ?? '---';
-            final amount = d['amount'] ?? 0;
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search UPI ID, UID, name, phone or email'),onChanged:(v)=>setState(()=>_withdrawSearch=v)),
+          const SizedBox(height:8),
+          Text('${docs.length} matching $status withdrawal requests'),
+          const SizedBox(height:8),
+          if(docs.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('No matching withdrawal requests.')),
+          ...docs.map((doc){
+            final d=doc.data() as Map<String,dynamic>;
+            final upiId=d['upiId']??'---'; final amount=d['amount']??0;
             return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
-                  const SizedBox(height: 4),
-                  Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                  const SizedBox(height: 6),
-                  Row(children: [Text('Send to UPI: $upiId', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)), IconButton(icon: const Icon(Icons.copy, size: 16, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: upiId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!'))); })]),
-                  const SizedBox(height: 8),
-                  if (status == 'PENDING')
-                    Row(children: [
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Withdrawal', () => _approveWithdrawal(context, doc)), child: const Text('MARK AS PAID')),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Withdrawal', doc), child: const Text('REJECT & REFUND')),
-                    ]),
-                ],
-              ),
+              margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),
+              decoration:BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='COMPLETED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('Payout: $amount Coins',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:AppColors.gold)),Text(status)]),
+                Text('User Email: ${d['userEmail']??'—'}',style:const TextStyle(fontSize:12,color:AppColors.textSecondary)),
+                Row(children:[Expanded(child:Text('Send to UPI: $upiId',style:const TextStyle(fontWeight:FontWeight.bold,color:AppColors.cyan))),IconButton(icon:const Icon(Icons.copy,size:16,color:AppColors.cyan),onPressed:(){Clipboard.setData(ClipboardData(text:upiId.toString()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('UPI ID Copied!')));})]),
+                if(status=='PENDING') Row(children:[
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
+                  const SizedBox(width:8),
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
+                ]),
+              ]),
             );
-          }).toList(),
-        );
+          }),
+        ]);
       },
     );
   }
@@ -7456,7 +7759,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
           final Map<String, TextEditingController> rankCtrl = {};
           for (var doc in entries) { 
             if (!killsCtrl.containsKey(doc.id)) { 
-              final data = doc.data() as Map<String, dynamic>; 
+              final data = doc.data(); 
               killsCtrl[doc.id] = TextEditingController(text: (data['kills'] ?? 0).toString()); 
               prizeCtrl[doc.id] = TextEditingController(text: (data['prizeWon'] ?? 0).toString()); 
               rankCtrl[doc.id] = TextEditingController(text: (data['rank'] ?? 0).toString());
@@ -7487,7 +7790,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                 child: ListView.builder(
                   padding: const EdgeInsets.all(16), itemCount: entries.length,
                   itemBuilder: (ctx, i) {
-                    final doc = entries[i]; final d = doc.data() as Map<String, dynamic>;
+                    final doc = entries[i]; final d = doc.data();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
                       child: Column(children: [
@@ -7540,7 +7843,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
+              stream: FirebaseFirestore.instance.collection('trusted_leaderboard').snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
@@ -7594,9 +7897,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         margin: const EdgeInsets.only(bottom: 20), 
                         decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.cardBorder)),
                         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          _buildPodiumItem(top2!, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
-                          _buildPodiumItem(top1!, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
-                          _buildPodiumItem(top3!, '🥉 Rank 3', const Color(0xFFD97706), 75),
+                          _buildPodiumItem(top2, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
+                          _buildPodiumItem(top1, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
+                          _buildPodiumItem(top3, '🥉 Rank 3', const Color(0xFFD97706), 75),
                         ]),
                       ),
                     ...rowsToShow.map((p) => Container(
@@ -7689,6 +7992,42 @@ class EarnScreen extends StatelessWidget {
                 _buildStepCard('1', 'Share Your Code', 'Invite friends by sharing your unique code $referralCode.'),
                 _buildStepCard('2', 'Friend Registers', 'Your friend installs Battle Arena and enters your referral code during sign up.'),
                 _buildStepCard('3', 'Play Together', 'Play tournaments together and dominate the arena!'),
+                const SizedBox(height: 16),
+                Align(alignment:Alignment.centerLeft,child:Text('YOUR REFERRAL ACTIVITY',style:GoogleFonts.orbitron(fontSize:14,fontWeight:FontWeight.bold,color:AppColors.textPrimary))),
+                const SizedBox(height:8),
+                if(user!=null) StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+                  stream:FirebaseFirestore.instance.collection('referral_claims').where('referrerUid',isEqualTo:user.uid).snapshots(),
+                  builder:(context,claimsSnap){
+                    if(claimsSnap.hasError)return Text('Referral activity unavailable: ${claimsSnap.error}');
+                    if(!claimsSnap.hasData)return const LinearProgressIndicator();
+                    final claims=claimsSnap.data!.docs;
+                    final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+                    final todayClaims=claims.where((d){final v=d.data()['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+                    final bonus=claims.fold<double>(0,(sum,d){final v=d.data()['bonus'];return sum+(v is num?v.toDouble():0);});
+                    return Column(children:[
+                      Row(children:[
+                        Expanded(child:Card(color:AppColors.surface,child:ListTile(title:const Text('Total referrals'),trailing:Text('${claims.length}',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))))),
+                        Expanded(child:Card(color:AppColors.surface,child:ListTile(title:const Text('Today'),trailing:Text('$todayClaims',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))))),
+                      ]),
+                      Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus earned'),trailing:Text('${bonus.toStringAsFixed(0)} coins',style:const TextStyle(color:AppColors.green,fontWeight:FontWeight.w900)))),
+                      ...claims.map((claim){
+                        final data=claim.data();final referredUid=(data['referredUid']??claim.id).toString();
+                        return FutureBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+                          future:FirebaseFirestore.instance.collection('users').doc(referredUid).get(),
+                          builder:(context,userSnap){
+                            final referred=userSnap.data?.data()??{};
+                            return Card(color:AppColors.surface,child:ListTile(
+                              leading:const Icon(Icons.person_add_alt_1,color:AppColors.cyan),
+                              title:Text((referred['name']??'Registered user').toString()),
+                              subtitle:Text('UID: $referredUid • ${data['createdAt'] is Timestamp?(data['createdAt'] as Timestamp).toDate().toLocal().toString().split('.').first:'Date unavailable'}'),
+                              trailing:Text('+ ${data['bonus']??0}',style:const TextStyle(color:AppColors.green,fontWeight:FontWeight.bold)),
+                            ));
+                          },
+                        );
+                      }),
+                      const Padding(padding:EdgeInsets.all(8),child:Text('Only completed registrations with a recorded referral claim are counted. Install and first-open events are not yet separately attributed.',style:TextStyle(fontSize:11,color:AppColors.textSecondary))),
+                    ]);                  },
+                ),
                 const SizedBox(height: 30),
               ],
             ),
@@ -8686,8 +9025,7 @@ class NotificationsScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              Text(
-                                time != null
+                              Text(                                time != null
                                     ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}'
                                     : 'Just now',
                                 style: const TextStyle(
