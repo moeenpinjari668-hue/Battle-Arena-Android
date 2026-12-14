@@ -13,7 +13,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
-                if (call.method != "getInstallReferrer") {
+                if (call.method != "getInstallReferrer" && call.method != "getInstallReferrerDetails") {
                     result.notImplemented()
                     return@setMethodCallHandler
                 }
@@ -22,8 +22,14 @@ class MainActivity : FlutterActivity() {
                     override fun onInstallReferrerSetupFinished(responseCode: Int) {
                         try {
                             if (responseCode == InstallReferrerClient.InstallReferrerResponse.OK) {
-                                val value = client.installReferrer.installReferrer
-                                runOnUiThread { result.success(value) }
+                                val details = client.installReferrer
+                                val value = details.installReferrer
+                                val payload = if (call.method == "getInstallReferrerDetails") mapOf(
+                                    "referrer" to value,
+                                    "installBeginTimestampSeconds" to details.installBeginTimestampSeconds,
+                                    "referrerClickTimestampSeconds" to details.referrerClickTimestampSeconds
+                                ) else value
+                                runOnUiThread { result.success(payload) }
                             } else {
                                 runOnUiThread { result.success(null) }
                             }

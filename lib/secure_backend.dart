@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Security-sensitive writes are executed by the authenticated Cloudflare Worker.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
@@ -43,17 +44,28 @@ class SecureBackend {
     }
     return payload;
   }
-  Future<void> ensureProfile({required String name, required String phone, String referralCode = ''}) async {
+  Future<void> recordInstallAttribution({required String installId, required String referralCode, required String source, required int installBeginTimestampSeconds}) async {
+    final response = await http.post(Uri.parse('$_workerBaseUrl/v1/recordInstallAttribution'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({'installId': installId, 'referralCode': referralCode, 'source': source, 'installBeginTimestampSeconds': installBeginTimestampSeconds}),
+    ).timeout(const Duration(seconds: 12));
+    if (response.statusCode < 200 || response.statusCode >= 300) throw Exception('Attribution request failed (' + response.statusCode.toString() + ').');
+  }
+
+  Future<void> ensureProfile({required String name, required String phone, String referralCode = '', String installId = ''}) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) throw Exception('Please sign in again and retry registration.');
     final idToken = await user.getIdToken(true);
+    final prefs = await SharedPreferences.getInstance();
+    final resolvedInstallId = installId.isNotEmpty ? installId : (prefs.getString('ba_installation_id') ?? '');
+    final resolvedReferralCode = referralCode.isNotEmpty ? referralCode : (prefs.getString('ba_install_referral_code') ?? '');
     final response = await http.post(
       Uri.parse('$_workerBaseUrl/v1/ensureProfile'),
       headers: {
         'content-type': 'application/json',
         'authorization': 'Bearer $idToken',
       },
-      body: jsonEncode({'name': name, 'phone': phone, 'referralCode': referralCode}),
+      body: jsonEncode({'name': name, 'phone': phone, 'referralCode': resolvedReferralCode, 'installId': resolvedInstallId}),
     ).timeout(const Duration(seconds: 25));
     Map<String, dynamic> payload = {};
     try {
