@@ -1,0 +1,565 @@
+import { FirestoreRest } from "./firestore_rest.js";
+import { serviceToken } from "./profile.js";
+
+export const PROTECTED_OPERATION_PATHS = [
+  "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",
+  "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
+  "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
+  "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
+  "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
+];
+
+const now = () => new Date();
+const stamp = () => now();
+const hash = async (value) => {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
+  return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
+};
+function fail(status, message) { const error = new Error(message); error.status = status; throw error; }
+function text(value, field, max = 120, optional = false) {
+  if (optional && (value === undefined || value === null || value === "")) return "";
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) fail(400, "Invalid " + field + ".");
+  return value.trim();
+}
+function opId(value) {
+  const id = text(value, "operationId", 100);
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) fail(400, "Invalid operationId.");
+  return id;
+}
+function amount(value, field = "amount") {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 10000000) fail(400, "Invalid " + field + ".");
+  return Math.round(n * 100) / 100;
+}
+function admin(claims) { if (claims.admin !== true) fail(403, "Admin permission required."); }
+function player(claims) { if (claims.admin === true) fail(403, "Admin accounts cannot perform player transactions."); }
+function active(user) {
+  if (!user || user.isBlocked === true || user.role === "admin" || user.isAdmin === true) fail(403, "This account cannot perform player transactions.");
+}
+function totals(user) {
+  return amount(user.depositBalance || 0) + amount(user.winningBalance || 0) + amount(user.systemBalance || 0);
+}
+function debit(user, fee) {
+  let remaining = fee;
+  let system = amount(user.systemBalance || 0), deposit = amount(user.depositBalance || 0), winning = amount(user.winningBalance || 0);
+  if (system + deposit + winning < fee) fail(412, "Insufficient wallet balance.");
+  const fromSystem = Math.min(system, remaining); system -= fromSystem; remaining -= fromSystem;
+  const fromDeposit = Math.min(deposit, remaining); deposit -= fromDeposit; remaining -= fromDeposit;
+  const fromWinning = Math.min(winning, remaining); winning -= fromWinning; remaining -= fromWinning;
+  return { system, deposit, winning, breakdown: { system: fromSystem, deposit: fromDeposit, winning: fromWinning } };
+}
+function windowState(old, limit, label) {
+  const current = Date.now();
+  let times = Array.isArray(old?.timestampsMs) ? old.timestampsMs.filter((n) => Number.isFinite(n) && n > current - 86400000) : [];
+  if (!Array.isArray(old?.timestampsMs)) {
+    const legacyStart = old?.windowStart instanceof Date ? old.windowStart.getTime() : Number(old?.windowStart?.seconds || 0) * 1000;
+    if (legacyStart > current - 86400000) times = Array.from({ length: Math.min(limit, Math.max(0, Number(old.count || 0))) }, () => legacyStart);
+  }
+  if (times.length >= limit) fail(429, "Maximum " + limit + " " + label + " requests per rolling 24-hour window.");
+  times.push(current);
+  return { timestampsMs: times, count: times.length, updatedAt: stamp() };
+}
+function queryEq(field, value, limit = 300) {
+  return {
+    where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: typeof value === "number" ? { integerValue: String(value) } : { stringValue: value } } },
+    limit,
+  };
+}
+function docData(snap) { return snap?.exists ? snap.data : null; }
+function makeDb(env) {
+  if (env.FIRESTORE_EMULATOR_HOST) {
+    return new FirestoreRest({
+      projectId: env.FIREBASE_PROJECT_ID,
+      getAccessToken: async () => "owner",
+      apiBase: "http://" + env.FIRESTORE_EMULATOR_HOST + "/v1",
+    });
+  }
+  return new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
+}
+async function transaction(db, callback) {
+  const tx = await db.beginTransaction();
+  try {
+    const result = await callback(tx);
+    const commit = result.writes.length ? await db.commit(result.writes, tx) : (await db.rollback(tx), null);
+    return { result, commit };
+  } catch (error) {
+    await db.rollback(tx).catch(() => {});
+    throw error;
+  }
+}
+function create(db, c, id, data) { return db.createWrite(c, id, data); }
+function update(db, c, id, data) { return db.updateWrite(c, id, data, { merge: true }); }
+function setMerge(db, c, id, data) { return db.setWrite(c, id, data); }
+
+async function joinMatch(db, uid, claims, input) {
+  player(claims);
+  const matchId = text(input.matchId, "matchId"), ign = text(input.ign, "IGN", 80), gameUid = text(input.gameUid, "game UID", 40);
+  const slot = Number(input.slot), position = text(input.position || "SLOT " + input.slot, "position", 40), operation = opId(input.operationId);
+  if (!Number.isInteger(slot) || slot < 1 || slot > 100) fail(400, "Invalid slot.");
+  const userId = uid, slotId = matchId + "__slot_" + slot, userEntryId = matchId + "__user_" + uid;
+  const legacyQuery = queryEq("matchId", matchId, 300);
+  await transaction(db, async (tx) => {
+    const op = await db.get("wallet_operations", operation, tx);
+    const userSnap = await db.get("users", userId, tx);
+    const matchSnap = await db.get("matches", matchId, tx);
+    const slotSnap = await db.get("match_entries", slotId, tx);
+    const userEntry = await db.get("match_entries", userEntryId, tx);
+    const legacy = await db.query("match_entries", legacyQuery, tx);
+    if (op.exists) return { writes: [] };
+    const user = docData(userSnap), match = docData(matchSnap);
+    if (!user || !match) fail(404, "Player profile or match not found.");
+    active(user);
+    if (String(match.status || "").toUpperCase() !== "UPCOMING" || match.isDeleted === true) fail(412, "Match is closed for joining.");
+    const scheduled = match.scheduledAt instanceof Date ? match.scheduledAt.getTime() : Date.parse(match.scheduledAt || "");
+    if (!Number.isFinite(scheduled) || scheduled <= Date.now()) fail(412, "Match schedule is missing or has already started.");
+    const capacity = Number(match.totalSlots || 0), fee = amount(match.entryFee || 0, "entryFee");
+    if (!Number.isInteger(capacity) || capacity < 1 || slot > capacity) fail(400, "Slot is outside match capacity.");
+    if (slotSnap.exists || userEntry.exists) fail(409, "Slot or player already joined.");
+    const oldUsers = new Set(legacy.map((d) => d.data.userId).filter(Boolean));
+    const oldSlots = new Set(legacy.map((d) => Number(d.data.slot)).filter(Number.isInteger));
+    if (oldUsers.has(uid)) fail(409, "You have already joined this match.");
+    if (oldSlots.has(slot)) fail(409, "This slot is already occupied.");
+    const filled = Math.max(Number(match.filledSlots || 0), oldSlots.size);
+    if (filled >= capacity) fail(412, "All match slots are full.");
+    const d = debit(user, fee), entry = {
+      matchId, userId: uid, userEmail: user.email || "", ign, gameUid, slot, position, joinedAt: stamp(),
+      result: "PENDING", kills: 0, rank: 0, prizeWon: 0, walletDebit: d.breakdown, operationId: operation,
+    };
+    const playerKey = await hash(matchId + "|" + uid), rosterId = matchId + "__" + playerKey;
+    return { writes: [
+      update(db, "users", uid, { depositBalance: d.deposit, winningBalance: d.winning, systemBalance: d.system, totalBalance: d.deposit + d.winning + d.system, totalMatches: Number(user.totalMatches || 0) + 1, joinedMatches: [...new Set([...(Array.isArray(user.joinedMatches) ? user.joinedMatches : []), matchId])] }),
+      create(db, "match_entries", slotId, entry), create(db, "match_entries", userEntryId, entry),
+      create(db, "passbook", operation, { userId: uid, type: "MATCH_ENTRY", amount: fee, title: "Entry Fee: " + (match.title || matchId), operationId: operation, createdAt: stamp() }),
+      create(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(user.username || user.name || "Player").slice(0, 80), ign, slot, position, result: "PENDING", kills: 0, rank: 0, prizeWon: 0 }),
+      update(db, "matches", matchId, { filledSlots: filled + 1 }),
+      create(db, "wallet_operations", operation, { userId: uid, type: "MATCH_JOIN", status: "COMPLETED", amount: fee, result: { ok: true, matchId, slot }, createdAt: stamp() }),
+    ] };
+  });
+  return { ok: true, matchId, slot };
+}
+
+
+async function adminSavePaymentMethod(db, claims, input) {
+  admin(claims);
+  const id = text(input.id || ("pm_" + crypto.randomUUID().replace(/-/g, "")), "payment method id", 80);
+  const name = text(input.name, "payment method name", 60);
+  const upiId = text(input.upiId, "UPI ID", 120).toLowerCase();
+  if (!/^[a-z0-9._-]{2,80}@[a-z0-9.-]{2,40}$/.test(upiId)) fail(400, "Invalid UPI ID.");
+  if (typeof input.active !== "boolean" || typeof input.isPrimary !== "boolean") fail(400, "Invalid payment method state.");
+  const bankName = text(input.bankName || "", "bank name", 80, true);
+  const accountName = text(input.accountName || "", "account name", 80, true);
+  const accountNumber = text(input.accountNumber || "", "account number", 40, true);
+  const ifsc = text(input.ifsc || "", "IFSC", 20, true).toUpperCase();
+  await transaction(db, async (tx) => {
+    const current = await db.get("deposit_payment_methods", id, tx);
+    const all = await db.query("deposit_payment_methods", { limit: 100 }, tx);
+    const writes = [];
+    if (input.isPrimary && input.active) {
+      for (const row of all) {
+        if (row.id !== id && row.data.isPrimary === true) {
+          writes.push(update(db, "deposit_payment_methods", row.id, { isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub }));
+        }
+      }
+    }
+    const payload = { id, name, type: "UPI", upiId, bankName, accountName, accountNumber, ifsc,
+      active: input.active, isPrimary: input.active && input.isPrimary,
+      createdAt: current.exists ? (current.data.createdAt || stamp()) : stamp(),
+      updatedAt: stamp(), updatedBy: claims.sub };
+    writes.push(current.exists ? update(db, "deposit_payment_methods", id, payload) : create(db, "deposit_payment_methods", id, payload));
+    return { writes };
+  });
+  return { ok: true, id };
+}
+
+async function adminDeactivatePaymentMethod(db, claims, input) {
+  admin(claims);
+  const id = text(input.id, "payment method id", 80);
+  await transaction(db, async (tx) => {
+    const current = await db.get("deposit_payment_methods", id, tx);
+    if (!current.exists) fail(404, "Payment method not found.");
+    return { writes: [update(db, "deposit_payment_methods", id, { active: false, isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub })] };
+  });
+  return { ok: true };
+}
+
+async function submitDeposit(db, uid, claims, input) {
+  player(claims);
+  const operation = opId(input.operationId), value = amount(input.amount), utr = text(input.utr, "UTR", 80).toUpperCase();
+  const screenshotBase64 = text(input.screenshotBase64, "screenshot", 800000), screenshotName = text(input.screenshotName || "Payment_Proof.jpg", "screenshotName", 100);
+  const requestedMethodId = input.paymentMethodId == null || input.paymentMethodId === "" ? "legacy_default" : text(input.paymentMethodId, "paymentMethodId", 80);
+  let paymentMethod;
+  if (requestedMethodId === "legacy_default") {
+    // Old APK compatibility: never trust a client-supplied payee for legacy requests.
+    paymentMethod = { id: "legacy_default", name: "Legacy UPI", type: "UPI", upiId: "9763151620@ybl", bankName: "", accountName: "", accountNumber: "", ifsc: "" };
+  } else {
+    const methodSnap = await db.get("deposit_payment_methods", requestedMethodId);
+    if (!methodSnap.exists || methodSnap.data.active !== true) fail(412, "Selected payment method is no longer available. Please refresh and try again.");
+    const m = methodSnap.data;
+    paymentMethod = { id: requestedMethodId, name: String(m.name || "UPI").slice(0, 60), type: "UPI",
+      upiId: text(m.upiId, "configured UPI ID", 120).toLowerCase(), bankName: String(m.bankName || ""),
+      accountName: String(m.accountName || ""), accountNumber: String(m.accountNumber || ""), ifsc: String(m.ifsc || "") };
+  }
+  if (value < 11 || value > 1000 || utr.length < 10 || !/^[A-Z0-9-]+$/.test(utr)) fail(400, "Deposit amount or UTR is invalid.");
+  const utrHash = await hash(utr);
+  await transaction(db, async (tx) => {
+    const userSnap = await db.get("users", uid, tx);
+    const opSnap = await db.get("wallet_operations", operation, tx);
+    const utrSnap = await db.get("utr_claims", utrHash, tx);
+    const legacyRequests = await db.query("deposit_requests", queryEq("utr", utr, 500), tx);
+    const legacyDeposits = await db.query("deposits", queryEq("utr", utr, 500), tx);
+    const legacyRequestsLower = await db.query("deposit_requests", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyDepositsLower = await db.query("deposits", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const limitSnap = await db.get("deposit_rate_limits", uid, tx);
+    if (opSnap.exists) return { writes: [] };
+    const user = docData(userSnap); if (!user) fail(412, "Player profile is missing."); active(user);
+    if (utrSnap.exists || legacyRequests.length || legacyDeposits.length || legacyRequestsLower.length || legacyDepositsLower.length) fail(409, "This UTR has already been used.");
+    const limit = windowState(docData(limitSnap), 8, "deposit");
+    const payload = { userId: uid, userName: user.name || "Warrior", userPhone: user.phone || "", userEmail: user.email || "", amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", timestamp: stamp(), createdAt: stamp(), operationId: operation };
+    return { writes: [
+      create(db, "deposit_requests", operation, payload),
+      create(db, "deposits", operation, { userId: uid, userEmail: user.email || "", amount: value, utr, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", createdAt: stamp(), operationId: operation }),
+      create(db, "utr_claims", utrHash, { userId: uid, requestId: operation, createdAt: stamp() }),
+      setMerge(db, "deposit_rate_limits", uid, limit),
+      create(db, "wallet_operations", operation, { userId: uid, type: "DEPOSIT_REQUEST", status: "PENDING", amount: value, createdAt: stamp() }),
+    ] };
+  });
+  return { ok: true, requestId: operation };
+}
+
+async function submitWithdrawal(db, uid, claims, input) {
+  player(claims);
+  const operation = opId(input.operationId), value = amount(input.amount), upiId = text(input.upiId, "UPI ID", 120);
+  if (value < 11 || value > 1000) fail(400, "Withdrawal amount must be between 11 and 1,000.");
+  const fingerprint = await hash(uid + "|WITHDRAWAL|" + value + "|" + upiId.toUpperCase() + "|" + Math.floor(Date.now() / 120000));
+  let requestId = operation;
+  await transaction(db, async (tx) => {
+    const userSnap = await db.get("users", uid, tx);
+    const opSnap = await db.get("wallet_operations", operation, tx);
+    const limitSnap = await db.get("withdrawal_rate_limits", uid, tx);
+    const dedupSnap = await db.get("operation_dedup", fingerprint, tx);
+    if (dedupSnap.exists) { requestId = dedupSnap.data.requestId || operation; return { writes: [] }; }
+    if (opSnap.exists) return { writes: [] };
+    const user = docData(userSnap); if (!user) fail(412, "Player profile is missing."); active(user);
+    const limit = windowState(docData(limitSnap), 5, "withdrawal"), winning = amount(user.winningBalance || 0);
+    if (winning < value) fail(412, "Insufficient winning balance.");
+    return { writes: [
+      update(db, "users", uid, { winningBalance: winning - value, totalBalance: totals(user) - value }),
+      create(db, "withdrawals", operation, { userId: uid, userEmail: user.email || "", amount: value, upiId, status: "PENDING", createdAt: stamp(), operationId: operation }),
+      create(db, "passbook", operation, { userId: uid, type: "WITHDRAWAL_REQUEST", amount: value, title: "Payout Request to " + upiId, operationId: operation, createdAt: stamp() }),
+      setMerge(db, "withdrawal_rate_limits", uid, limit),
+      create(db, "wallet_operations", operation, { userId: uid, type: "WITHDRAWAL_REQUEST", status: "PENDING", amount: value, createdAt: stamp() }),
+      create(db, "operation_dedup", fingerprint, { userId: uid, requestId: operation, createdAt: stamp(), expireAt: new Date(Date.now() + 86400000) }),
+    ] };
+  });
+  return { ok: true, requestId };
+}
+
+async function adminReviewDeposit(db, claims, input) {
+  admin(claims);
+  const id = text(input.requestId, "requestId"), decision = text(input.decision, "decision", 20).toUpperCase(), reason = String(input.reason || "").trim().slice(0, 500);
+  if (!["APPROVE", "REJECT"].includes(decision)) fail(400, "Invalid deposit decision.");
+  await transaction(db, async (tx) => {
+    const reqSnap = await db.get("deposit_requests", id, tx);
+    const opSnap = await db.get("wallet_operations", "DEP-REVIEW-" + id, tx);
+    const mirrorSnap = await db.get("deposits", id, tx);
+    if (!reqSnap.exists) fail(404, "Deposit request not found.");
+    if (opSnap.exists) return { writes: [] };
+    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
+    const legacyPassbook = await db.get("passbook", "DEP-" + id, tx);
+    if (decision === "APPROVE" && legacyPassbook.exists) fail(412, "Legacy deposit passbook exists without a review marker; reconcile this record before approval.");
+    const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
+    const writes = [];
+    if (decision === "APPROVE") {
+      const user = userSnap.data, value = amount(req.amount);
+      writes.push(update(db, "users", req.userId, { depositBalance: amount(user.depositBalance || 0) + value, totalBalance: totals(user) + value }));
+      writes.push(create(db, "passbook", "DEP-" + id, { userId: req.userId, type: "DEPOSIT", amount: value, title: "Deposit Approved", operationId: "DEP-" + id, createdAt: stamp() }));
+      writes.push(create(db, "notifications", "DEP-" + id, { userId: req.userId, title: "Deposit Approved", desc: value + " Coins have been added to your wallet.", cat: "WALLET", createdAt: stamp() }));
+    }
+    const status = decision === "APPROVE" ? "APPROVED" : "REJECTED";
+    writes.push(update(db, "deposit_requests", id, { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
+    const mirrorPatch = { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" };
+    writes.push(mirrorSnap.exists ? update(db, "deposits", id, mirrorPatch) : create(db, "deposits", id, { userId: req.userId, amount: req.amount, utr: req.utr || "", ...mirrorPatch }));
+    writes.push(create(db, "wallet_operations", "DEP-REVIEW-" + id, { userId: req.userId, type: "DEPOSIT_" + decision, amount: req.amount, createdAt: stamp() }));
+    return { writes };
+  });
+  return { ok: true };
+}
+
+async function adminReviewWithdrawal(db, claims, input) {
+  admin(claims);
+  const id = text(input.requestId, "requestId"), decision = text(input.decision, "decision", 20).toUpperCase(), reason = String(input.reason || "").trim().slice(0, 500);
+  if (!["APPROVE", "REJECT"].includes(decision)) fail(400, "Invalid withdrawal decision.");
+  await transaction(db, async (tx) => {
+    const reqSnap = await db.get("withdrawals", id, tx);
+    const opSnap = await db.get("wallet_operations", "WDR-REVIEW-" + id, tx);
+    if (!reqSnap.exists) fail(404, "Withdrawal request not found.");
+    if (opSnap.exists) return { writes: [] };
+    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Withdrawal is no longer pending.");
+    const legacyRefund = await db.get("passbook", "WDR-REFUND-" + id, tx);
+    if (decision === "REJECT" && legacyRefund.exists) fail(412, "Legacy withdrawal refund passbook exists without a review marker; reconcile this record before rejection.");
+    const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
+    const value = amount(req.amount), writes = [];
+    if (decision === "REJECT") {
+      const user = userSnap.data;
+      writes.push(update(db, "users", req.userId, { winningBalance: amount(user.winningBalance || 0) + value, totalBalance: totals(user) + value }));
+      writes.push(create(db, "passbook", "WDR-REFUND-" + id, { userId: req.userId, type: "WITHDRAWAL_REFUND", amount: value, title: "Withdrawal Rejected - Refund", operationId: "WDR-REFUND-" + id, createdAt: stamp() }));
+    }
+    writes.push(update(db, "withdrawals", id, { status: decision === "APPROVE" ? "COMPLETED" : "REJECTED", reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
+    writes.push(create(db, "notifications", "WDR-" + id, { userId: req.userId, title: decision === "APPROVE" ? "Withdrawal Approved" : "Withdrawal Rejected", desc: decision === "APPROVE" ? "Your withdrawal of " + value + " Coins has been processed." : "Your withdrawal was rejected and " + value + " Coins refunded. " + reason, cat: "WALLET", createdAt: stamp() }));
+    writes.push(create(db, "wallet_operations", "WDR-REVIEW-" + id, { userId: req.userId, type: "WITHDRAWAL_" + decision, amount: value, createdAt: stamp() }));
+    return { writes };
+  });
+  return { ok: true };
+}
+
+async function getMatchSecret(db, uid, claims, input) {
+  player(claims);
+  const matchId = text(input.matchId, "matchId");
+  const userSnap = await db.get("users", uid);
+  const matchSnap = await db.get("matches", matchId);
+  const entrySnap = await db.get("match_entries", matchId + "__user_" + uid);
+  const legacy = await db.query("match_entries", { where: { compositeFilter: { op: "AND", filters: [
+    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: matchId } } },
+    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: uid } } },
+  ] } }, limit: 1 });
+  const secretSnap = await db.get("match_secrets", matchId);
+  if (!userSnap.exists) fail(412, "Player profile is missing."); active(userSnap.data);
+  if (!matchSnap.exists || !((entrySnap.exists && entrySnap.data.userId === uid) || legacy.length)) fail(403, "You have not joined this match.");
+  const match = matchSnap.data, status = String(match.status || "").toUpperCase();
+  if (!["UPCOMING", "ONGOING"].includes(status) || match.isDeleted === true) fail(412, "Room details are not available for this match.");
+  const start = Date.parse(match.scheduledAt || "");
+  if (!Number.isFinite(start)) fail(412, "Match schedule is not configured.");
+  if (Date.now() < start - 300000 || Date.now() > start + 300000) fail(403, "Room details are available only from 5 minutes before until 5 minutes after match start.");
+  if (!secretSnap.exists) fail(404, "Room details have not been published yet.");
+  return { roomId: secretSnap.data.roomId, roomPassword: secretSnap.data.roomPassword };
+}
+
+async function adminGetMatchSecret(db, claims, input) {
+  admin(claims); const id = text(input.matchId, "matchId");
+  const match = await db.get("matches", id);
+  const secret = await db.get("match_secrets", id);
+  if (!match.exists) fail(404, "Match not found.");
+  return secret.exists ? { roomId: String(secret.data.roomId || ""), roomPassword: String(secret.data.roomPassword || ""), configured: true } : { roomId: "", roomPassword: "", configured: false };
+}
+
+async function adminSaveMatchSecrets(db, claims, input) {
+  admin(claims); const id = text(input.matchId, "matchId"), roomId = text(input.roomId, "roomId", 100), roomPassword = text(input.roomPassword, "roomPassword", 100);
+  await transaction(db, async (tx) => {
+    const match = await db.get("matches", id, tx); if (!match.exists) fail(404, "Match not found.");
+    const secret = await db.get("match_secrets", id, tx);
+    return { writes: [secret.exists ? update(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub }) : create(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub })] };
+  });
+  return { ok: true };
+}
+
+async function adminSetUserBlocked(db, claims, input) {
+  admin(claims); const uid = text(input.userId, "userId", 128);
+  if (typeof input.blocked !== "boolean") fail(400, "blocked must be a boolean.");
+  const reason = String(input.reason || "").trim().slice(0, 300);
+  if (input.blocked && !reason) fail(400, "A block reason is required.");
+  await transaction(db, async (tx) => {
+    const user = await db.get("users", uid, tx); if (!user.exists) fail(404, "Player not found.");
+    if (user.data.role === "admin" || user.data.isAdmin === true) fail(412, "Admin accounts cannot be blocked from the player panel.");
+    return { writes: [update(db, "users", uid, input.blocked ? { isBlocked: true, blockReason: reason, blockedAt: stamp(), blockedBy: claims.sub } : { isBlocked: false, blockReason: "", blockedAt: null, blockedBy: "" })] };
+  });
+  return { ok: true };
+}
+
+async function adminAdjustWallet(db, claims, input) {
+  admin(claims);
+  const uid = text(input.userId, "userId", 128), bucket = text(input.bucket, "bucket", 30), delta = Number(input.delta), reason = text(input.reason, "reason", 200), operation = opId(input.operationId);
+  if (!["depositBalance", "winningBalance", "systemBalance"].includes(bucket) || !Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100000) fail(400, "Invalid wallet adjustment.");
+  const fingerprint = await hash(claims.sub + "|ADMIN_ADJUST|" + uid + "|" + bucket + "|" + delta + "|" + reason + "|" + Math.floor(Date.now() / 120000));
+  await transaction(db, async (tx) => {
+    const user = await db.get("users", uid, tx);
+    const op = await db.get("wallet_operations", operation, tx);
+    const dedup = await db.get("operation_dedup", fingerprint, tx);
+    if (op.exists || dedup.exists) return { writes: [] };
+    if (!user.exists) fail(404, "Player not found.");
+    const next = amount(user.data[bucket] || 0) + delta; if (next < 0) fail(412, "Adjustment would make wallet balance negative.");
+    return { writes: [
+      update(db, "users", uid, { [bucket]: next, totalBalance: totals(user.data) + delta }),
+      create(db, "passbook", operation, { userId: uid, type: delta > 0 ? "ADMIN_CREDIT" : "ADMIN_DEBIT", amount: Math.abs(delta), delta, title: reason, operationId: operation, createdAt: stamp() }),
+      create(db, "wallet_operations", operation, { userId: uid, type: "ADMIN_ADJUSTMENT", status: "COMPLETED", amount: delta, bucket, reason, actorUid: claims.sub, createdAt: stamp() }),
+      create(db, "operation_dedup", fingerprint, { userId: uid, operationId: operation, createdAt: stamp(), expireAt: new Date(Date.now() + 86400000) }),
+    ] };
+  });
+  return { ok: true };
+}
+
+async function adminCancelMatch(db, claims, input) {
+  admin(claims); const matchId = text(input.matchId, "matchId"), reason = text(input.reason, "reason", 500);
+  let alreadyCancelled = false;
+  await transaction(db, async (tx) => {
+    const match = await db.get("matches", matchId, tx); if (!match.exists) fail(404, "Match not found.");
+    const status = String(match.data.status || "").toUpperCase();
+    if (status === "CANCELLED") { alreadyCancelled = true; return { writes: [] }; }
+    if (status === "RESULTED") fail(412, "A resulted match cannot be cancelled.");
+    return { writes: [update(db, "matches", matchId, { status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp() })] };
+  });
+  if (alreadyCancelled) return { ok: true, refundedParticipants: 0, alreadyCancelled: true };
+  const entries = await db.query("match_entries", queryEq("matchId", matchId, 300));
+  if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; paginated reconciliation is required before cancellation.");
+  const byUid = new Map();
+  for (const row of entries) {
+    const d = row.data, w = d.walletDebit;
+    if (!d.userId || !w || !Number.isFinite(Number(w.system)) || !Number.isFinite(Number(w.deposit)) || !Number.isFinite(Number(w.winning))) fail(412, "A legacy match entry lacks a valid walletDebit breakdown; reconcile before cancellation.");
+    const debitRecord = { system: amount(w.system), deposit: amount(w.deposit), winning: amount(w.winning) };
+    const old = byUid.get(d.userId);
+    if (old && (old.system !== debitRecord.system || old.deposit !== debitRecord.deposit || old.winning !== debitRecord.winning)) fail(412, "Conflicting duplicate debit records; reconcile before cancellation.");
+    byUid.set(d.userId, debitRecord);
+  }
+  for (const [uid, d] of byUid) {
+    await transaction(db, async (tx) => {
+      const user = await db.get("users", uid, tx);
+      const refund = await db.get("refund_operations", matchId + "-" + uid, tx);
+      if (refund.exists) return { writes: [] };
+      if (!user.exists) fail(404, "Player not found: " + uid);
+      const total = d.system + d.deposit + d.winning, u = user.data;
+      return { writes: [
+        update(db, "users", uid, { systemBalance: amount(u.systemBalance || 0) + d.system, depositBalance: amount(u.depositBalance || 0) + d.deposit, winningBalance: amount(u.winningBalance || 0) + d.winning, totalBalance: totals(u) + total }),
+        create(db, "refund_operations", matchId + "-" + uid, { matchId, userId: uid, amount: total, createdAt: stamp() }),
+        create(db, "passbook", "CANCEL-" + matchId + "-" + uid, { userId: uid, type: "MATCH_CANCELLED", amount: total, title: "Match Cancelled - Entry Fee Refunded", reason, operationId: "CANCEL-" + matchId + "-" + uid, createdAt: stamp() }),
+        create(db, "notifications", "CANCEL-" + matchId + "-" + uid, { userId: uid, title: "Match Cancelled", desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.", createdAt: stamp() }),
+      ] };
+    });
+  }
+  await transaction(db, async (tx) => {
+    const match = await db.get("matches", matchId, tx); if (!match.exists) fail(404, "Match not found.");
+    if (String(match.data.status || "").toUpperCase() === "CANCELLED") return { writes: [] };
+    if (String(match.data.status || "").toUpperCase() !== "CANCELLING") fail(412, "Match cancellation state changed unexpectedly.");
+    return { writes: [update(db, "matches", matchId, { status: "CANCELLED", cancelReason: reason, cancelledAt: stamp() })] };
+  });
+  return { ok: true, refundedParticipants: byUid.size };
+}
+
+async function adminSettleMatch(db, claims, input) {
+  admin(claims); const matchId = text(input.matchId, "matchId"), note = String(input.resultNote || "").trim().slice(0, 500);
+  if (!Array.isArray(input.results) || input.results.length > 100) fail(400, "Invalid results payload.");
+  const results = new Map();
+  for (const row of input.results) {
+    const uid = text(row.userId, "result userId", 128), kills = Number(row.kills), rank = Number(row.rank), prize = amount(row.prize, "prize");
+    if (!Number.isInteger(kills) || kills < 0 || kills > 1000 || !Number.isInteger(rank) || rank < 0 || rank > 1000 || results.has(uid)) fail(400, "Invalid or duplicate player result.");
+    results.set(uid, { kills, rank, prize });
+  }
+  await transaction(db, async (tx) => {
+    const match = await db.get("matches", matchId, tx);
+    const settled = await db.get("result_settlements", matchId, tx);
+    const entries = await db.query("match_entries", queryEq("matchId", matchId, 300), tx);
+    if (!match.exists) fail(404, "Match not found.");
+    if (settled.exists) {
+      // Safe legacy repair: never credit wallets or rewrite passbook on an already-settled match.
+      // Rebuild the result projection inputs exclusively from the persisted match entries.
+      const groupedLegacy = new Map();
+      for (const entry of entries) {
+        const uid = entry.data.userId;
+        if (!uid) continue;
+        if (!groupedLegacy.has(uid)) groupedLegacy.set(uid, []);
+        groupedLegacy.get(uid).push(entry);
+      }
+      const repairWrites = [];
+      results.clear();
+      for (const [uid, docs] of groupedLegacy) {
+        const row = docs[0].data;
+        const kills = Number(row.kills), rank = Number(row.rank), prize = amount(row.prizeWon || 0, "stored prize");
+        if (!Number.isInteger(kills) || kills < 0 || !Number.isInteger(rank) || rank < 0 ||
+            docs.some((doc) => Number(doc.data.kills) !== kills || Number(doc.data.rank) !== rank || amount(doc.data.prizeWon || 0) !== prize)) {
+          fail(412, "Stored result rows are incomplete or inconsistent; manual reconciliation is required.");
+        }
+        results.set(uid, { kills, rank, prize });
+        const userSnap = await db.get("users", uid, tx);
+        if (!userSnap.exists) fail(404, "Player not found: " + uid);
+        const u = userSnap.data, playerKey = await hash(matchId + "|" + uid);
+        const rosterId = matchId + "__" + playerKey;
+        repairWrites.push(update(db, "users", uid, {
+          joinedMatches: [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])],
+        }));
+        repairWrites.push(setMerge(db, "match_roster", rosterId, {
+          matchId, playerKey, userId: uid,
+          displayName: String(u.username || u.name || "Player").slice(0, 80),
+          ign: String(row.ign || "Player").slice(0, 80), gameUid: String(row.gameUid || ""),
+          slot: Number(row.slot || 0), position: String(row.position || ""),
+          kills, prizeWon: prize, result: prize > 0 ? "WIN" : "LOSS", rank,
+        }));
+      }
+      return { writes: repairWrites };
+    }
+    const status = String(match.data.status || "").toUpperCase();
+    if (status === "RESULTED") fail(412, "Legacy RESULTED match without settlement marker; reconcile before retrying.");
+    if (["CANCELLED", "CANCELLING"].includes(status)) fail(412, "Cancelled or cancelling match cannot be settled.");
+    const grouped = new Map();
+    for (const entry of entries) { const uid = entry.data.userId; if (!uid) continue; if (!grouped.has(uid)) grouped.set(uid, []); grouped.get(uid).push(entry); }
+    if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; reconcile before settlement.");
+    if (grouped.size > 80 || grouped.size !== results.size) fail(400, "Provide exactly one result for every joined player (maximum 80).");
+    for (const uid of grouped.keys()) if (!results.has(uid)) fail(400, "Missing result for " + uid + ".");
+    const writes = [];
+    for (const [uid, docs] of grouped) {
+      const user = await db.get("users", uid, tx);
+      if (!user.exists) fail(404, "Player not found: " + uid);
+      const u = user.data, r = results.get(uid), playerKey = await hash(matchId + "|" + uid);
+      const rosterId = matchId + "__" + playerKey, won = r.prize > 0;
+      const joinedMatches = [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])];
+      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize, totalBalance: totals(u) + r.prize, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
+      for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
+      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), gameUid: String(docs[0].data.gameUid || ""), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
+      // Trusted projection is written only by this server-side settlement path.
+      if (won) {
+        writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
+        writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, { userId: uid, title: "Match Result Published!", desc: "You won " + r.prize + " Coins in " + (match.data.title || matchId) + ".", cat: "RESULT", color: "green", createdAt: stamp() }));
+      }
+    }
+    writes.push(update(db, "matches", matchId, { status: "RESULTED", resultTime: stamp().toISOString(), resultNote: note, updatedAt: stamp() }));
+    writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
+    return { writes };
+  });
+  // Projection writes are separately idempotent and authorized only by the SETTLED marker.
+  const settlement = await db.get("result_settlements", matchId);
+  if (settlement.exists && settlement.data.status === "SETTLED") {
+    for (const [uid, r] of results) {
+      const leaderboardId = await hash(uid), markerId = matchId + "-" + uid;
+      try {
+        await transaction(db, async (tx) => {
+          const marker = await db.get("trusted_leaderboard_settlements", markerId, tx);
+          const user = await db.get("users", uid, tx);
+          const board = await db.get("trusted_leaderboard", leaderboardId, tx);
+          if (marker.exists) return { writes: [] };
+          if (!user.exists) fail(404, "Player not found: " + uid);
+          const u = user.data, prior = board.exists ? board.data : {}, won = r.prize > 0;
+          const projection = { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(prior.totalKills || 0) + r.kills, totalWonCoins: amount(prior.totalWonCoins || 0) + r.prize, totalWins: Number(prior.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() };
+          return { writes: [
+            board.exists ? update(db, "trusted_leaderboard", leaderboardId, projection) : create(db, "trusted_leaderboard", leaderboardId, projection),
+            create(db, "trusted_leaderboard_settlements", markerId, { matchId, userId: uid, status: "PROJECTED", projectedAt: stamp() }),
+          ] };
+        });
+      } catch (error) {
+        console.error("[adminSettleMatch] leaderboard projection pending", {
+          matchId,
+          playerKey: await hash(uid),
+          message: String(error?.message || error).slice(0, 300),
+        });
+      }
+    }
+  }
+  return { ok: true };
+}
+
+export async function dispatchProtectedOperation(env, path, claims, input) {
+  const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
+  switch (path) {
+    case "/v1/joinMatch": return joinMatch(db, uid, claims, input);
+    case "/v1/submitDeposit": return submitDeposit(db, uid, claims, input);
+    case "/v1/submitWithdrawal": return submitWithdrawal(db, uid, claims, input);
+    case "/v1/adminReviewDeposit": return adminReviewDeposit(db, claims, input);
+    case "/v1/adminReviewWithdrawal": return adminReviewWithdrawal(db, claims, input);
+    case "/v1/getMatchSecret": return getMatchSecret(db, uid, claims, input);
+    case "/v1/adminGetMatchSecret": return adminGetMatchSecret(db, claims, input);
+    case "/v1/adminSaveMatchSecrets": return adminSaveMatchSecrets(db, claims, input);
+    case "/v1/adminCancelMatch": return adminCancelMatch(db, claims, input);
+    case "/v1/adminSettleMatch": return adminSettleMatch(db, claims, input);
+    case "/v1/adminSetUserBlocked": return adminSetUserBlocked(db, claims, input);
+    case "/v1/adminAdjustWallet": return adminAdjustWallet(db, claims, input);
+    case "/v1/adminSavePaymentMethod": return adminSavePaymentMethod(db, claims, input);
+    case "/v1/adminDeactivatePaymentMethod": return adminDeactivatePaymentMethod(db, claims, input);
+    default: fail(404, "Unknown backend operation.");
+  }
+}
