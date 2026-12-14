@@ -5158,15 +5158,29 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   String? _screenshotBase64;
   String? _screenshotName;
   final List<int> _presets = [11, 25, 50, 100, 200, 500, 1000];
+  StreamSubscription<QuerySnapshot>? _paymentMethodsSub;
+  List<QueryDocumentSnapshot> _activePaymentMethods = [];
+  String _selectedPaymentMethodId = 'legacy_default';
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _paymentMethodsSub = FirebaseFirestore.instance.collection('deposit_payment_methods').where('active', isEqualTo: true).snapshots().listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _activePaymentMethods = snapshot.docs;
+        if (_activePaymentMethods.isNotEmpty && !_activePaymentMethods.any((d) => d.id == _selectedPaymentMethodId)) {
+          final primary = _activePaymentMethods.where((d) => (d.data() as Map)['isPrimary'] == true).toList();
+          _selectedPaymentMethodId = primary.isNotEmpty ? primary.first.id : _activePaymentMethods.first.id;
+        }
+      });
+    });
   }
 
   @override
   void dispose() {
+    _paymentMethodsSub?.cancel();
     _tabController.dispose();
     _customAmountCtrl.dispose();
     _utrCtrl.dispose();
@@ -5282,6 +5296,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         utr: utr,
         screenshotBase64: _screenshotBase64!,
         screenshotName: _screenshotName ?? 'Payment_Proof.jpg',
+        paymentMethodId: _selectedPaymentMethodId,
       );
 
       _utrCtrl.clear();
@@ -5505,11 +5520,24 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                   builder: (context, _) {
                     if (_tabController.index == 0) {
                       final currentAmt = int.tryParse(_customAmountCtrl.text.trim()) ?? _selectedAmount;
-                      final upiPayload = 'upi://pay?pa=${AppConfig.upiId}&pn=Battle%20Arena&am=$currentAmt&cu=INR';
+                      final selectedMethod = _activePaymentMethods.where((d) => d.id == _selectedPaymentMethodId).toList();
+                      final selectedUpiId = selectedMethod.isNotEmpty ? ((selectedMethod.first.data() as Map)['upiId'] ?? AppConfig.upiId).toString() : AppConfig.upiId;
+                      final upiPayload = 'upi://pay?pa=$selectedUpiId&am=$currentAmt&cu=INR';
                       
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_activePaymentMethods.isNotEmpty) ...[
+                            const Text('Select Payment Method:', style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              value: _activePaymentMethods.any((d) => d.id == _selectedPaymentMethodId) ? _selectedPaymentMethodId : _activePaymentMethods.first.id,
+                              decoration: const InputDecoration(filled: true, labelText: 'Payment method'),
+                              items: _activePaymentMethods.map((d) { final data = d.data() as Map<String,dynamic>; return DropdownMenuItem(value: d.id, child: Text('${data['name'] ?? 'UPI'} • ${data['upiId'] ?? ''}')); }).toList(),
+                              onChanged: (v) { if (v != null) setState(() => _selectedPaymentMethodId = v); },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           const Text(
                             'Select Deposit Amount (Min 11 - Max 1000 Coins):',
                             style: TextStyle(fontWeight: FontWeight.bold),
