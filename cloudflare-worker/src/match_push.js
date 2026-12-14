@@ -1,7 +1,6 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
 
-const MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const GENERIC_TITLE = "Room Details Available";
 const GENERIC_BODY = "Your match room details are available. Open Battle Arena to view them.";
 
@@ -26,7 +25,7 @@ function equalQuery(field, value, limit = 300) {
 }
 
 async function sendFcm(env, token, matchId) {
-  const accessToken = await serviceToken(env, MESSAGING_SCOPE);
+  const accessToken = await serviceToken(env);
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
     {
