@@ -6004,7 +6004,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
   }
 
   @override
@@ -6791,6 +6791,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             const Tab(icon: Icon(Icons.support_agent), text: 'SUPPORT'),
             const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
             const Tab(icon: Icon(Icons.people), text: 'USERS'),
+            const Tab(icon: Icon(Icons.qr_code), text: 'PAYMENT METHODS'),
           ],
         ),
       ),
@@ -7266,9 +7267,74 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             ],
           ),
 
+          // TAB 9: PAYMENT METHODS
+          _buildPaymentMethodManager(),
+
         ],
       ),
     );
+  }
+
+    Widget _buildPaymentMethodManager() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('deposit_payment_methods').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Unable to load payment methods: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snapshot.data!.docs.toList()..sort((a,b) => ((b.data() as Map)['isPrimary'] == true ? 1 : 0).compareTo((a.data() as Map)['isPrimary'] == true ? 1 : 0));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('ACTIVE PAYMENT METHODS', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold)),
+          const SizedBox(height: 8),
+          const Text('Add multiple UPI IDs. Players can select an active method during deposit.', style: TextStyle(color: AppColors.textSecondary)),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(onPressed: () => _showPaymentMethodDialog(), icon: const Icon(Icons.add), label: const Text('ADD PAYMENT METHOD')),
+          const SizedBox(height: 12),
+          if (docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No payment methods configured.')),
+          ...docs.map((doc) {
+            final d = doc.data() as Map<String,dynamic>;
+            final enabled = d['active'] == true;
+            final primary = d['isPrimary'] == true;
+            return Card(color: AppColors.surface, child: ListTile(
+              leading: Icon(Icons.account_balance_wallet, color: enabled ? AppColors.cyan : AppColors.textMuted),
+              title: Text((d['name'] ?? 'UPI').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${d['upiId'] ?? ''}  •  ${enabled ? 'ACTIVE' : 'INACTIVE'}${primary ? '  •  PRIMARY' : ''}'),
+              isThreeLine: false,
+              trailing: Wrap(spacing: 4, children: [
+                IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit, color: AppColors.cyan), onPressed: () => _showPaymentMethodDialog(docId: doc.id, data: d)),
+                if (enabled) IconButton(tooltip: 'Deactivate', icon: const Icon(Icons.pause_circle, color: AppColors.red), onPressed: () async { try { await SecureBackend.instance.adminDeactivatePaymentMethod(doc.id); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method deactivated.'))); } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'))); } }),
+              ]),
+            ));
+          }),
+        ]);
+      },
+    );
+  }
+
+  Future<void> _showPaymentMethodDialog({String? docId, Map<String,dynamic>? data}) async {
+    final name = TextEditingController(text: data?['name']?.toString() ?? '');
+    final upi = TextEditingController(text: data?['upiId']?.toString() ?? '');
+    bool active = data?['active'] != false;
+    bool primary = data?['isPrimary'] == true;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: Text(docId == null ? 'ADD UPI METHOD' : 'EDIT UPI METHOD'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Display name (e.g. UPI 1)')),
+        TextField(controller: upi, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'UPI ID')),
+        SwitchListTile(value: active, onChanged: (v) => setDialogState(() => active = v), title: const Text('Active')),
+        CheckboxListTile(value: primary, onChanged: (v) => setDialogState(() => primary = v == true), title: const Text('Set as primary')),
+        const Text('Personal payee name is not displayed in this app.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')), ElevatedButton(onPressed: () async {
+        if (name.text.trim().isEmpty || upi.text.trim().isEmpty) return;
+        Navigator.pop(dialogContext);
+        try {
+          await SecureBackend.instance.adminSavePaymentMethod(id: docId ?? '', name: name.text.trim(), upiId: upi.text.trim(), active: active, isPrimary: primary);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method saved.')));
+        } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e'))); }
+      }, child: const Text('SAVE'))],
+    )));
+    name.dispose(); upi.dispose();
   }
 
     Widget _buildDepositList(String status) {
