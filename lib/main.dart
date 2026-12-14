@@ -4,8 +4,6 @@
 
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' as math;
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -1777,7 +1775,7 @@ class _MainShellState extends State<MainShell> {
     }
     final doc = await userDocument.get();
     if (doc.exists) {
-      final data = doc.data() as Map<String, dynamic>;
+      final data = doc.data();
       if (data['hasSeenTutorial'] == false) _showTutorial();
     }
 
@@ -3635,6 +3633,8 @@ class TournamentMatchCard extends StatelessWidget {
     );
   }
 
+  // Legacy helper retained for compatibility with the existing admin layout.
+  // ignore: unused_element
   Widget _buildBadge(String text, Color bg, {Color textColor = Colors.black}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -4365,6 +4365,8 @@ class MatchDetailScreen extends StatelessWidget {
 
   Widget _buildCol(String title, String val, Color c) { return Column(children: [Text(title, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)), const SizedBox(height: 4), Text(val, style: TextStyle(color: c, fontSize: 16, fontWeight: FontWeight.w900))]); }
 
+  // Legacy helper retained for compatibility with the existing tournament layout.
+  // ignore: unused_element
   Widget _buildRuleCard(String title, IconData icon, Color color, List<String> rules) {
     return Container(
       width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withOpacity(0.5)), boxShadow: [BoxShadow(color: color.withOpacity(0.08), blurRadius: 10, spreadRadius: 1)]),
@@ -6598,7 +6600,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () {
                       // Browser/Phone mein image download karne ka tareeka
-                      final bytes = base64Decode(base64String);
                       // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
                       // par hum yahan simple prompt de rahe hain.
                       showCustomDialog(
@@ -6711,9 +6712,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       }
       return;
     }
-    final userId = data['userId'] as String;
     final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
     final exactAmountText = amount == amount.truncateToDouble()
         ? amount.toInt().toString()
         : amount.toString();
@@ -7762,7 +7761,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                 child: ListView.builder(
                   padding: const EdgeInsets.all(16), itemCount: entries.length,
                   itemBuilder: (ctx, i) {
-                    final doc = entries[i]; final d = doc.data() as Map<String, dynamic>;
+                    final doc = entries[i]; final d = doc.data();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
                       child: Column(children: [
@@ -7869,9 +7868,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         margin: const EdgeInsets.only(bottom: 20), 
                         decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.cardBorder)),
                         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          _buildPodiumItem(top2!, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
-                          _buildPodiumItem(top1!, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
-                          _buildPodiumItem(top3!, '🥉 Rank 3', const Color(0xFFD97706), 75),
+                          _buildPodiumItem(top2, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
+                          _buildPodiumItem(top1, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
+                          _buildPodiumItem(top3, '🥉 Rank 3', const Color(0xFFD97706), 75),
                         ]),
                       ),
                     ...rowsToShow.map((p) => Container(
