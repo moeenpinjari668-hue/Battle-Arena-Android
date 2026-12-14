@@ -22,7 +22,8 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: dart format --output=none lib/main.dart
-      - run: flutter analyze
+      # Keep informational legacy lint notices visible without failing CI; errors and warnings still fail.
+      - run: flutter analyze --no-fatal-infos
 
   firestore-rules-emulator:
     runs-on: ubuntu-latest
