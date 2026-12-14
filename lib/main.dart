@@ -7951,6 +7951,43 @@ class EarnScreen extends StatelessWidget {
                 _buildStepCard('1', 'Share Your Code', 'Invite friends by sharing your unique code $referralCode.'),
                 _buildStepCard('2', 'Friend Registers', 'Your friend installs Battle Arena and enters your referral code during sign up.'),
                 _buildStepCard('3', 'Play Together', 'Play tournaments together and dominate the arena!'),
+                const SizedBox(height: 16),
+                Align(alignment:Alignment.centerLeft,child:Text('YOUR REFERRAL ACTIVITY',style:GoogleFonts.orbitron(fontSize:14,fontWeight:FontWeight.bold,color:AppColors.textPrimary))),
+                const SizedBox(height:8),
+                if(user!=null) StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+                  stream:FirebaseFirestore.instance.collection('referral_claims').where('referrerUid',isEqualTo:user.uid).snapshots(),
+                  builder:(context,claimsSnap){
+                    if(claimsSnap.hasError)return Text('Referral activity unavailable: ${claimsSnap.error}');
+                    if(!claimsSnap.hasData)return const LinearProgressIndicator();
+                    final claims=claimsSnap.data!.docs;
+                    final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+                    final todayClaims=claims.where((d){final v=d.data()['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+                    final bonus=claims.fold<double>(0,(sum,d){final v=d.data()['bonus'];return sum+(v is num?v.toDouble():0);});
+                    return Column(children:[
+                      Row(children:[
+                        Expanded(child:Card(color:AppColors.surface,child:ListTile(title:const Text('Total referrals'),trailing:Text('${claims.length}',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))))),
+                        Expanded(child:Card(color:AppColors.surface,child:ListTile(title:const Text('Today'),trailing:Text('$todayClaims',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))))),
+                      ]),
+                      Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus earned'),trailing:Text('${bonus.toStringAsFixed(0)} coins',style:const TextStyle(color:AppColors.green,fontWeight:FontWeight.w900)))),
+                      ...claims.map((claim){
+                        final data=claim.data();final referredUid=(data['referredUid']??claim.id).toString();
+                        return FutureBuilder<DocumentSnapshot<Map<String,dynamic>>>(
+                          future:FirebaseFirestore.instance.collection('users').doc(referredUid).get(),
+                          builder:(context,userSnap){
+                            final referred=userSnap.data?.data()??{};
+                            return Card(color:AppColors.surface,child:ListTile(
+                              leading:const Icon(Icons.person_add_alt_1,color:AppColors.cyan),
+                              title:Text((referred['name']??'Registered user').toString()),
+                              subtitle:Text('UID: $referredUid • ${data['createdAt'] is Timestamp?(data['createdAt'] as Timestamp).toDate().toLocal().toString().split('.').first:'Date unavailable'}'),
+                              trailing:Text('+ ${data['bonus']??0}',style:const TextStyle(color:AppColors.green,fontWeight:FontWeight.bold)),
+                            ));
+                          },
+                        );
+                      }),
+                      const Padding(padding:EdgeInsets.all(8),child:Text('Only completed registrations with a recorded referral claim are counted. Install and first-open events are not yet separately attributed.',style:TextStyle(fontSize:11,color:AppColors.textSecondary))),
+                    ]);
+                  },
+                ),
                 const SizedBox(height: 30),
               ],
             ),
