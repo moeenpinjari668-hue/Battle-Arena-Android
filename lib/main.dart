@@ -6032,7 +6032,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 9, vsync: this);
+    _tabController = TabController(length: 11, vsync: this);
   }
 
   @override
@@ -6820,6 +6820,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
             const Tab(icon: Icon(Icons.people), text: 'USERS'),
             const Tab(icon: Icon(Icons.qr_code), text: 'PAYMENT METHODS'),
+            const Tab(icon: Icon(Icons.analytics), text: 'ANALYTICS'),
+            const Tab(icon: Icon(Icons.card_giftcard), text: 'REFERRALS'),
           ],
         ),
       ),
@@ -7297,9 +7299,85 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
           // TAB 9: PAYMENT METHODS
           _buildPaymentMethodManager(),
+          // TAB 10: ANALYTICS
+          _buildAnalyticsDashboard(),
+          // TAB 11: REFERRAL MANAGEMENT
+          _buildReferralManagement(),
 
         ],
       ),
+    );
+  }
+
+  Widget _buildAnalyticsDashboard() {
+    final db = FirebaseFirestore.instance;
+    Widget metric(String title, String collection, {String? statusField, String? status}) {
+      Query<Map<String,dynamic>> q = db.collection(collection);
+      if (statusField != null && status != null) q = q.where(statusField, isEqualTo: status);
+      return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream: q.snapshots(),
+        builder: (context, snap) => Card(color: AppColors.surface, child: ListTile(
+          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+          trailing: Text(snap.hasData ? '${snap.data!.size}' : '—', style: const TextStyle(fontSize: 20, color: AppColors.gold, fontWeight: FontWeight.w900)),
+        )),
+      );
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('LIVE PLATFORM OVERVIEW', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+      metric('Total registrations', 'users'),
+      metric('Deposit requests', 'deposit_requests'),
+      metric('Approved deposits', 'deposit_requests', statusField: 'status', status: 'APPROVED'),
+      metric('Pending deposits', 'deposit_requests', statusField: 'status', status: 'PENDING'),
+      metric('Rejected deposits', 'deposit_requests', statusField: 'status', status: 'REJECTED'),
+      metric('Withdrawal requests', 'withdrawals'),
+      metric('Pending withdrawals', 'withdrawals', statusField: 'status', status: 'PENDING'),
+      metric('Completed withdrawals', 'withdrawals', statusField: 'status', status: 'COMPLETED'),
+      metric('Referral attributions', 'referral_claims'),
+      metric('New registrations today', 'users'),
+      const Padding(padding: EdgeInsets.only(top: 8), child: Text('Counts are live document counts. Financial totals and day-bucket analytics require trusted aggregation records; this screen does not estimate them from partial client queries.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary))),
+    ]);
+  }
+
+  Widget _buildReferralManagement() {
+    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('referral_claims').snapshots(),
+      builder: (context, snap) {
+        if (snap.hasError) return Center(child: Text('Referral data unavailable: ${snap.error}'));
+        if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snap.data!.docs.toList()..sort((a,b) {
+          final av = a.data()['createdAt']; final bv = b.data()['createdAt'];
+          final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
+          final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
+          return bt.compareTo(at);
+        });
+        if (docs.isEmpty) return const Center(child: Text('No referral records found.'));
+        return ListView.builder(padding: const EdgeInsets.all(12), itemCount: docs.length, itemBuilder: (context,index) {
+          final claim = docs[index].data();
+          final referrerUid = (claim['referrerUid'] ?? '').toString();
+          final referredUid = (claim['referredUid'] ?? docs[index].id).toString();
+          return FutureBuilder<List<DocumentSnapshot<Map<String,dynamic>>>>(
+            future: Future.wait([
+              FirebaseFirestore.instance.collection('users').doc(referrerUid).get(),
+              FirebaseFirestore.instance.collection('users').doc(referredUid).get(),
+            ]),
+            builder: (context, users) {
+              final referrer = users.data != null ? (users.data![0].data() ?? {}) : <String,dynamic>{};
+              final referred = users.data != null ? (users.data![1].data() ?? {}) : <String,dynamic>{};
+              return Card(color: AppColors.surface, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('REFERRAL • ${claim['bonus'] ?? 0} BONUS COINS', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 6),
+                Text('Referrer: ${referrer['name'] ?? 'Loading…'}  •  UID: $referrerUid'),
+                Text('Phone: ${referrer['phone'] ?? '—'}  •  Email: ${referrer['email'] ?? '—'}'),
+                const Divider(),
+                Text('Joined user: ${referred['name'] ?? 'Loading…'}  •  UID: $referredUid'),
+                Text('Phone: ${referred['phone'] ?? '—'}  •  Email: ${referred['email'] ?? '—'}'),
+                Text('Referral code: ${claim['code'] ?? '—'}'),
+                Text('Registration: ${claim['createdAt'] is Timestamp ? (claim['createdAt'] as Timestamp).toDate().toLocal().toString() : '—'}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              ])));
+            },
+          );
+        });
+      },
     );
   }
 
