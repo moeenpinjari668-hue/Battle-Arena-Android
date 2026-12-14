@@ -5,7 +5,7 @@ const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, norm
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
-const { uniqueJoinedUserIds, buildJoinedMatchPush } = require('./match_push');
+const { selectJoinedUserIds, buildJoinedMatchPush } = require('./match_push');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -661,7 +661,10 @@ exports.sendJoinedMatchPush = onDocumentCreated({
     const entriesSnapshot = await db.collection('match_entries')
       .where('matchId', '==', matchId)
       .get();
-    const joinedIds = uniqueJoinedUserIds(entriesSnapshot.docs.map((doc) => doc.data()));
+    const joinedIds = selectJoinedUserIds(
+      entriesSnapshot.docs.map((doc) => doc.data()),
+      job.userIds,
+    );
     if (joinedIds.length === 0) {
       await jobRef.update({
         status: 'FAILED',
