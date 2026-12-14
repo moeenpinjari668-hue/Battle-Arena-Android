@@ -11,11 +11,27 @@ export function deriveJoinedRecipients(entries, matchId) {
     .filter((uid) => typeof uid === "string" && uid.length > 0))];
 }
 
-export function buildFcmMessage(token, matchId) {
+function cleanCredential(value, field) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("Published match secret is missing " + field + ".");
+  }
+  const cleaned = value.trim().replace(/[\r\n\u0000-\u001f\u007f]/g, " ").slice(0, 128);
+  if (!cleaned) throw new Error("Published match secret is invalid.");
+  return cleaned;
+}
+
+export function buildFcmMessage(token, matchId, roomId, roomPassword) {
+  const safeRoomId = cleanCredential(roomId, "roomId");
+  const safePassword = cleanCredential(roomPassword, "roomPassword");
   return {
     message: {
       token,
-      notification: { title: GENERIC_TITLE, body: GENERIC_BODY },
+      notification: {
+        title: GENERIC_TITLE,
+        body: `${GENERIC_BODY}\n\n🚀Room ID :${safeRoomId}\n\nPASS : ${safePassword}🔥`,
+      },
+      // Credentials are intentionally only in the visible notification text,
+      // never in FCM data fields or queue messages.
       data: { type: "MATCH_ROOM_READY", matchId },
       android: { priority: "high", ttl: "300s" },
     },
@@ -42,7 +58,7 @@ function equalQuery(field, value, limit = 300) {
   };
 }
 
-async function sendFcm(env, token, matchId) {
+async function sendFcm(env, token, matchId, roomId, roomPassword) {
   const accessToken = await serviceToken(env);
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
@@ -52,7 +68,7 @@ async function sendFcm(env, token, matchId) {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(buildFcmMessage(token, matchId)),
+      body: JSON.stringify(buildFcmMessage(token, matchId, roomId, roomPassword)),
     },
   );
   const result = await response.json().catch(() => ({}));
@@ -73,7 +89,7 @@ async function deliveryId(matchId, uid) {
   return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-async function deliverToPlayer(db, env, matchId, uid) {
+async function deliverToPlayer(db, env, matchId, uid, roomId, roomPassword) {
   const user = await db.get("users", uid);
   if (!user.exists || user.data.isBlocked === true ||
       user.data.role === "admin" || user.data.isAdmin === true) return "SKIPPED";
@@ -84,7 +100,6 @@ async function deliverToPlayer(db, env, matchId, uid) {
   const marker = await db.get("match_push_deliveries", id);
   if (marker.exists) return "DUPLICATE";
 
-  // Create-only marker makes repeated queue deliveries idempotent.
   try {
     await db.commit([
       db.createWrite("match_push_deliveries", id, {
@@ -100,7 +115,7 @@ async function deliverToPlayer(db, env, matchId, uid) {
   }
 
   try {
-    const fcmMessageName = await sendFcm(env, token, matchId);
+    const fcmMessageName = await sendFcm(env, token, matchId, roomId, roomPassword);
     await db.commit([
       db.updateWrite("match_push_deliveries", id, {
         status: "SENT",
@@ -110,9 +125,6 @@ async function deliverToPlayer(db, env, matchId, uid) {
     ]);
     return "SENT";
   } catch (error) {
-    // Release the claim on a known failed send so Queue retry can try again.
-    // A process crash after FCM accepted the message but before SENT is stored
-    // is the unavoidable at-least-once edge case of FCM + external queues.
     await db.commit([db.deleteWrite("match_push_deliveries", id)]).catch(() => {});
     if (error.status === 400 && /UNREGISTERED|INVALID_ARGUMENT/.test(error.fcmCode)) return "INVALID_TOKEN";
     throw error;
@@ -125,16 +137,20 @@ export async function processMatchPush(env, payload) {
     throw new Error("Invalid match push queue message.");
   }
   const db = dbFor(env);
+  const secret = await db.get("match_secrets", matchId);
+  if (!secret.exists) throw new Error("Published match secrets were not found.");
+  const roomId = cleanCredential(secret.data.roomId, "roomId");
+  const roomPassword = cleanCredential(secret.data.roomPassword, "roomPassword");
+
   const entries = await db.query("match_entries", equalQuery("matchId", matchId, 300));
   if (entries.length >= 300) {
     throw new Error("Match entry limit reached; notification requires roster pagination.");
   }
 
   const joinedUids = deriveJoinedRecipients(entries, matchId);
-
   const results = { matchId, joined: joinedUids.length, sent: 0, duplicate: 0, skipped: 0 };
   for (const uid of joinedUids) {
-    const status = await deliverToPlayer(db, env, matchId, uid);
+    const status = await deliverToPlayer(db, env, matchId, uid, roomId, roomPassword);
     if (status === "SENT") results.sent += 1;
     else if (status === "DUPLICATE") results.duplicate += 1;
     else results.skipped += 1;
