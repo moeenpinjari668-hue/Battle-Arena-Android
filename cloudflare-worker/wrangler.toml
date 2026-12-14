@@ -4,3 +4,14 @@ compatibility_date = "2026-12-12"
 
 [vars]
 FIREBASE_PROJECT_ID = "moeen-3fe9f"
+
+[[queues.producers]]
+binding = "MATCH_PUSH_QUEUE"
+queue = "battle-arena-match-push"
+
+[[queues.consumers]]
+queue = "battle-arena-match-push"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 5
+dead_letter_queue = "battle-arena-match-push-dlq"
