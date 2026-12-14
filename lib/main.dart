@@ -997,8 +997,7 @@ class _CelebrationDialogState extends State<CelebrationDialog>
 }
 
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
-  @override
+  const ForgotPasswordScreen({super.key});  @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
@@ -1997,8 +1996,7 @@ class _MainShellState extends State<MainShell> {
                 canPop: false,
                 child: AlertDialog(
                   backgroundColor: AppColors.surface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                  shape: RoundedRectangleBorder(                    borderRadius: BorderRadius.circular(16),
                     side: const BorderSide(color: AppColors.red, width: 2),
                   ),
                   title: const Row(
@@ -2696,8 +2694,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
         if (matchSnapshots.hasData) {
           for (var doc in matchSnapshots.data!.docs) {
-            final data = doc.data();
-            
+            final rawData = doc.data();
+            if (rawData is! Map<String, dynamic>) continue;
+            final data = rawData;
+
             if (data['isDeleted'] == true && data['status'] != 'RESULTED') continue;
 
             String currentStatus = data['status'] ?? 'UPCOMING';
@@ -2997,8 +2997,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                           ),
                         ],
                       ),
-                      Text(
-                        '${kGameModes.length} Modes',
+                      Text(                        '${kGameModes.length} Modes',
                         style: const TextStyle(color: AppColors.textMuted, fontSize: 12),
                       ),
                     ],
@@ -3997,7 +3996,6 @@ ID & PASSWORD TIMING
 • IDP shared at 9:58 AM → Match starts around 10:03 AM.
 • IDP shared at 10:05 AM → Match starts around 10:10 AM.
 • Late joining = NO REFUND.
-
 IMPORTANT NOTES
 • Rule violations may result in NO REWARD / PERMANENT BAN.
 • Abusive behaviour may result in a PENALTY.
@@ -4997,8 +4995,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               Column(
                 children: List.generate(widget.match.totalSlots, (i) {
                   final slotNum = i + 1;
-                  final isBooked = slotsMap.containsKey(slotNum);
-                  final ign = slotsMap[slotNum];
+                  final isBooked = slotsMap.containsKey(slotNum);                  final ign = slotsMap[slotNum];
                   return Column(
                     children: [
                       _buildSlotRow(
@@ -5997,8 +5994,7 @@ class PassbookScreen extends StatelessWidget {
                           Text(
                             d['title'] ?? '',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                          ),
-                          Text(
+                          ),                          Text(
                             '$type$reason',
                             style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                           ),
@@ -6997,8 +6993,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           runSpacing: 8,
                           children: [
                             ElevatedButton(
-                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
-                              onPressed: () async {
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)),                               onPressed: () async {
   try {
     await doc.reference.update({'isDeleted': true});
     _logAdminAction('Deleted Match ${doc.id}');
@@ -7730,7 +7725,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
           final Map<String, TextEditingController> rankCtrl = {};
           for (var doc in entries) { 
             if (!killsCtrl.containsKey(doc.id)) { 
-              final data = doc.data() as Map<String, dynamic>; 
+              final data = doc.data(); 
               killsCtrl[doc.id] = TextEditingController(text: (data['kills'] ?? 0).toString()); 
               prizeCtrl[doc.id] = TextEditingController(text: (data['prizeWon'] ?? 0).toString()); 
               rankCtrl[doc.id] = TextEditingController(text: (data['rank'] ?? 0).toString());
@@ -7997,8 +7992,7 @@ class EarnScreen extends StatelessWidget {
                         );
                       }),
                       const Padding(padding:EdgeInsets.all(8),child:Text('Only completed registrations with a recorded referral claim are counted. Install and first-open events are not yet separately attributed.',style:TextStyle(fontSize:11,color:AppColors.textSecondary))),
-                    ]);
-                  },
+                    ]);                  },
                 ),
                 const SizedBox(height: 30),
               ],
@@ -8997,8 +8991,7 @@ class NotificationsScreen extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              Text(
-                                time != null
+                              Text(                                time != null
                                     ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}'
                                     : 'Just now',
                                 style: const TextStyle(
