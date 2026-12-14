@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - cloudflare-backend
+      - cloudflare-match-push
       - fix/coordinated-backend-repair
 
 permissions:
@@ -77,6 +78,15 @@ jobs:
               with Image.open(source) as image:
                   image.save(target, "WEBP", quality=95, method=6)
               print(f"Converted: {source} -> {target}")
+
+          # The latest uploaded banner is stored as banmer_02 for compatibility.
+          # The app still references banner_02, so create that expected WebP alias
+          # in the temporary CI checkout without changing the repository asset.
+          typo_banner = assets / "banmer_02.webp"
+          expected_banner = assets / "banner_02.webp"
+          if typo_banner.is_file() and not expected_banner.is_file():
+              expected_banner.write_bytes(typo_banner.read_bytes())
+              print("Created compatibility asset: assets/banner_02.webp from assets/banmer_02.webp")
 
           dart_files = list(Path("lib").rglob("*.dart"))
           if not dart_files:
