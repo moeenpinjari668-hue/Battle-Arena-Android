@@ -18,18 +18,28 @@ test("joined recipients are derived only from this match entry rows and deduplic
   assert.deepEqual(deriveJoinedRecipients(entries, "MATCH-A"), ["player-1", "player-2"]);
 });
 
-test("FCM payload is generic and contains no room credentials", () => {
-  const payload = buildFcmMessage("fcm-device-token", "MATCH-A");
+test("FCM notification includes the published room credentials in its visible text only", () => {
+  const payload = buildFcmMessage("fcm-device-token", "MATCH-A", "1020202", "000");
   const serialized = JSON.stringify(payload);
+  assert.equal(payload.message.notification.title, "Room Details Available");
+  assert.match(payload.message.notification.body, /Your match room details are available\. Open Battle Arena to view them\./);
+  assert.match(payload.message.notification.body, /🚀Room ID :1020202/);
+  assert.match(payload.message.notification.body, /PASS : 000🔥/);
   assert.equal(payload.message.data.type, "MATCH_ROOM_READY");
   assert.equal(payload.message.data.matchId, "MATCH-A");
-  assert.match(payload.message.notification.body, /Open Battle Arena/);
-  assert.doesNotMatch(serialized, /roomId|roomPassword|password|ROOM-ID|SECRET-VALUE/i);
+  assert.doesNotMatch(JSON.stringify(payload.message.data), /1020202|000|password|roomId|roomPassword/i);
   assert.equal(typeof payload.message.data.matchId, "string");
+  assert.ok(serialized.includes("1020202"));
+  assert.ok(serialized.includes("000"));
 });
 
 test("FCM payload requires no client-supplied recipient list", () => {
-  const payload = buildFcmMessage("fcm-device-token", "MATCH-A");
+  const payload = buildFcmMessage("fcm-device-token", "MATCH-A", "1020202", "000");
   assert.equal("userIds" in payload.message.data, false);
   assert.equal("recipients" in payload.message.data, false);
+});
+
+test("FCM notification builder rejects missing room credentials", () => {
+  assert.throws(() => buildFcmMessage("fcm-device-token", "MATCH-A", "", "000"), /roomId/);
+  assert.throws(() => buildFcmMessage("fcm-device-token", "MATCH-A", "1020202", ""), /roomPassword/);
 });
