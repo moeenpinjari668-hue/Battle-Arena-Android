@@ -1291,10 +1291,23 @@ class _LoginScreenState extends State<LoginScreen> {
           final user = cred.user;
           if (user != null) {
             final rawName = _name.text.trim().isEmpty ? 'WARRIOR' : _name.text.trim();
+            var enteredReferral = _referral.text.trim().toUpperCase();
+            if (enteredReferral.isEmpty) {
+              try {
+                const installReferrerChannel = MethodChannel('battle_arena/install_referrer');
+                final rawReferrer = await installReferrerChannel.invokeMethod<String>('getInstallReferrer');
+                if (rawReferrer != null && rawReferrer.isNotEmpty) {
+                  final params = Uri.splitQueryString(rawReferrer);
+                  enteredReferral = (params['referral_code'] ?? params['referralCode'] ?? '').trim().toUpperCase();
+                }
+              } catch (e) {
+                debugPrint('Install referrer attribution unavailable: $e');
+              }
+            }
             await SecureBackend.instance.ensureProfile(
               name: rawName,
               phone: phone,
-              referralCode: _referral.text.trim().toUpperCase(),
+              referralCode: enteredReferral,
             );
           }
         } else {
