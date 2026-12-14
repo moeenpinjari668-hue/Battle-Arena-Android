@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { PROTECTED_OPERATION_PATHS, dispatchProtectedOperation } from "../src/operations.js";
 
 const adminPaths = new Set([
+  "/v1/adminSavePaymentMethod",
+  "/v1/adminDeactivatePaymentMethod",
   "/v1/adminReviewDeposit",
   "/v1/adminReviewWithdrawal",
   "/v1/adminGetMatchSecret",
@@ -27,13 +29,14 @@ function forbiddenDb() {
   };
 }
 
-test("all twelve protected backend operations are explicitly registered", () => {
-  assert.equal(PROTECTED_OPERATION_PATHS.length, 12);
+test("all fourteen protected backend operations are explicitly registered", () => {
+  assert.equal(PROTECTED_OPERATION_PATHS.length, 14);
   assert.deepEqual(new Set(PROTECTED_OPERATION_PATHS), new Set([
     "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",
     "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
     "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
     "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
+    "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
   ]));
 });
 

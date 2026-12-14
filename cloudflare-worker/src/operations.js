@@ -6,6 +6,7 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
   "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
   "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
+  "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
 ];
 
 const now = () => new Date();
@@ -137,25 +138,88 @@ async function joinMatch(db, uid, claims, input) {
   return { ok: true, matchId, slot };
 }
 
+
+async function adminSavePaymentMethod(db, claims, input) {
+  admin(claims);
+  const id = text(input.id || ("pm_" + crypto.randomUUID().replace(/-/g, "")), "payment method id", 80);
+  const name = text(input.name, "payment method name", 60);
+  const upiId = text(input.upiId, "UPI ID", 120).toLowerCase();
+  if (!/^[a-z0-9._-]{2,80}@[a-z0-9.-]{2,40}$/.test(upiId)) fail(400, "Invalid UPI ID.");
+  if (typeof input.active !== "boolean" || typeof input.isPrimary !== "boolean") fail(400, "Invalid payment method state.");
+  const bankName = text(input.bankName || "", "bank name", 80, true);
+  const accountName = text(input.accountName || "", "account name", 80, true);
+  const accountNumber = text(input.accountNumber || "", "account number", 40, true);
+  const ifsc = text(input.ifsc || "", "IFSC", 20, true).toUpperCase();
+  await transaction(db, async (tx) => {
+    const current = await db.get("deposit_payment_methods", id, tx);
+    const all = await db.query("deposit_payment_methods", { limit: 100 }, tx);
+    const writes = [];
+    if (input.isPrimary && input.active) {
+      for (const row of all) {
+        if (row.id !== id && row.data.isPrimary === true) {
+          writes.push(update(db, "deposit_payment_methods", row.id, { isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub }));
+        }
+      }
+    }
+    const payload = { id, name, type: "UPI", upiId, bankName, accountName, accountNumber, ifsc,
+      active: input.active, isPrimary: input.active && input.isPrimary,
+      createdAt: current.exists ? (current.data.createdAt || stamp()) : stamp(),
+      updatedAt: stamp(), updatedBy: claims.sub };
+    writes.push(current.exists ? update(db, "deposit_payment_methods", id, payload) : create(db, "deposit_payment_methods", id, payload));
+    return { writes };
+  });
+  return { ok: true, id };
+}
+
+async function adminDeactivatePaymentMethod(db, claims, input) {
+  admin(claims);
+  const id = text(input.id, "payment method id", 80);
+  await transaction(db, async (tx) => {
+    const current = await db.get("deposit_payment_methods", id, tx);
+    if (!current.exists) fail(404, "Payment method not found.");
+    return { writes: [update(db, "deposit_payment_methods", id, { active: false, isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub })] };
+  });
+  return { ok: true };
+}
+
 async function submitDeposit(db, uid, claims, input) {
   player(claims);
-  const operation = opId(input.operationId), value = amount(input.amount), utr = text(input.utr, "UTR", 80).toUpperCase();
+  const operation = opId(input.operationId), value = amount(input.amount), rawUtr = text(input.utr, "UTR", 80), utr = rawUtr.toUpperCase();
   const screenshotBase64 = text(input.screenshotBase64, "screenshot", 800000), screenshotName = text(input.screenshotName || "Payment_Proof.jpg", "screenshotName", 100);
+  const requestedMethodId = input.paymentMethodId == null || input.paymentMethodId === "" ? "legacy_default" : text(input.paymentMethodId, "paymentMethodId", 80);
+  let paymentMethod;
+  if (requestedMethodId === "legacy_default") {
+    // Old APK compatibility: never trust a client-supplied payee for legacy requests.
+    paymentMethod = { id: "legacy_default", name: "Legacy UPI", type: "UPI", upiId: "9763151620@ybl", bankName: "", accountName: "", accountNumber: "", ifsc: "" };
+  } else {
+    const methodSnap = await db.get("deposit_payment_methods", requestedMethodId);
+    if (!methodSnap.exists || methodSnap.data.active !== true) fail(412, "Selected payment method is no longer available. Please refresh and try again.");
+    const m = methodSnap.data;
+    paymentMethod = { id: requestedMethodId, name: String(m.name || "UPI").slice(0, 60), type: "UPI",
+      upiId: text(m.upiId, "configured UPI ID", 120).toLowerCase(), bankName: String(m.bankName || ""),
+      accountName: String(m.accountName || ""), accountNumber: String(m.accountNumber || ""), ifsc: String(m.ifsc || "") };
+  }
   if (value < 11 || value > 1000 || utr.length < 10 || !/^[A-Z0-9-]+$/.test(utr)) fail(400, "Deposit amount or UTR is invalid.");
   const utrHash = await hash(utr);
   await transaction(db, async (tx) => {
     const userSnap = await db.get("users", uid, tx);
     const opSnap = await db.get("wallet_operations", operation, tx);
     const utrSnap = await db.get("utr_claims", utrHash, tx);
+    const legacyRequests = await db.query("deposit_requests", queryEq("utr", utr, 500), tx);
+    const legacyDeposits = await db.query("deposits", queryEq("utr", utr, 500), tx);
+    const legacyRequestsLower = await db.query("deposit_requests", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyDepositsLower = await db.query("deposits", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyRequestsExact = await db.query("deposit_requests", queryEq("utr", rawUtr, 500), tx);
+    const legacyDepositsExact = await db.query("deposits", queryEq("utr", rawUtr, 500), tx);
     const limitSnap = await db.get("deposit_rate_limits", uid, tx);
     if (opSnap.exists) return { writes: [] };
     const user = docData(userSnap); if (!user) fail(412, "Player profile is missing."); active(user);
-    if (utrSnap.exists) fail(409, "This UTR has already been used.");
+    if (utrSnap.exists || legacyRequests.length || legacyDeposits.length || legacyRequestsLower.length || legacyDepositsLower.length || legacyRequestsExact.length || legacyDepositsExact.length) fail(409, "This UTR has already been used.");
     const limit = windowState(docData(limitSnap), 8, "deposit");
-    const payload = { userId: uid, userName: user.name || "Warrior", userPhone: user.phone || "", userEmail: user.email || "", amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, status: "PENDING", timestamp: stamp(), createdAt: stamp(), operationId: operation };
+    const payload = { userId: uid, userName: user.name || "Warrior", userPhone: user.phone || "", userEmail: user.email || "", amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", timestamp: stamp(), createdAt: stamp(), operationId: operation };
     return { writes: [
       create(db, "deposit_requests", operation, payload),
-      create(db, "deposits", operation, { userId: uid, userEmail: user.email || "", amount: value, utr, status: "PENDING", createdAt: stamp(), operationId: operation }),
+      create(db, "deposits", operation, { userId: uid, userEmail: user.email || "", amount: value, utr, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", createdAt: stamp(), operationId: operation }),
       create(db, "utr_claims", utrHash, { userId: uid, requestId: operation, createdAt: stamp() }),
       setMerge(db, "deposit_rate_limits", uid, limit),
       create(db, "wallet_operations", operation, { userId: uid, type: "DEPOSIT_REQUEST", status: "PENDING", amount: value, createdAt: stamp() }),
@@ -202,7 +266,9 @@ async function adminReviewDeposit(db, claims, input) {
     const mirrorSnap = await db.get("deposits", id, tx);
     if (!reqSnap.exists) fail(404, "Deposit request not found.");
     if (opSnap.exists) return { writes: [] };
-    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
+    const req = reqSnap.data; if (String(req.status || "").toUpperCase() !== "PENDING") fail(412, "Deposit is no longer pending.");
+    const legacyPassbook = await db.get("passbook", "DEP-" + id, tx);
+    if (decision === "APPROVE" && legacyPassbook.exists) fail(412, "Legacy deposit passbook exists without a review marker; reconcile this record before approval.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
     const writes = [];
     if (decision === "APPROVE") {
@@ -230,7 +296,9 @@ async function adminReviewWithdrawal(db, claims, input) {
     const opSnap = await db.get("wallet_operations", "WDR-REVIEW-" + id, tx);
     if (!reqSnap.exists) fail(404, "Withdrawal request not found.");
     if (opSnap.exists) return { writes: [] };
-    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Withdrawal is no longer pending.");
+    const req = reqSnap.data; if (String(req.status || "").toUpperCase() !== "PENDING") fail(412, "Withdrawal is no longer pending.");
+    const legacyRefund = await db.get("passbook", "WDR-REFUND-" + id, tx);
+    if (decision === "REJECT" && legacyRefund.exists) fail(412, "Legacy withdrawal refund passbook exists without a review marker; reconcile this record before rejection.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
     const value = amount(req.amount), writes = [];
     if (decision === "REJECT") {
@@ -492,6 +560,8 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminSettleMatch": return adminSettleMatch(db, claims, input);
     case "/v1/adminSetUserBlocked": return adminSetUserBlocked(db, claims, input);
     case "/v1/adminAdjustWallet": return adminAdjustWallet(db, claims, input);
+    case "/v1/adminSavePaymentMethod": return adminSavePaymentMethod(db, claims, input);
+    case "/v1/adminDeactivatePaymentMethod": return adminDeactivatePaymentMethod(db, claims, input);
     default: fail(404, "Unknown backend operation.");
   }
 }

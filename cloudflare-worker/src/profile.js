@@ -73,7 +73,6 @@ export async function createPlayerProfile(env, uid, claims, input) {
   const name = String(input?.name || claims.name || claims.email?.split("@")[0] || "WARRIOR").trim().slice(0, 80);
   const phone = String(input?.phone || "Not Provided").trim().slice(0, 24);
   const requestedReferral = typeof input?.referralCode === "string" ? input.referralCode.trim().toUpperCase() : "";
-  const referralCode = /^[A-Z0-9-]{3,40}$/.test(requestedReferral) ? requestedReferral : "";
   if (!name) throw new Error("NAME_REQUIRED");
   const digits = phone.replace(/\D/g, "");
   const phoneValid = phone === "Not Provided" || (digits.length >= 10 && digits.length <= 15);
@@ -85,11 +84,18 @@ export async function createPlayerProfile(env, uid, claims, input) {
     : new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
   const tx = await db.beginTransaction();
   try {
+    const installId = typeof input?.installId === "string" && /^[a-f0-9]{32,64}$/i.test(input.installId) ? input.installId.toLowerCase() : "";
+    const installIdHash = installId ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installId)))].map((v) => v.toString(16).padStart(2, "0")).join("") : "";
+    const installAttributionSnap = installIdHash ? await db.get("install_attributions", installIdHash, tx) : { exists: false, data: null };
+    const linkedReferral = installAttributionSnap.exists && typeof installAttributionSnap.data.referralCode === "string" ? installAttributionSnap.data.referralCode.trim().toUpperCase() : "";
+    const selectedReferral = linkedReferral || requestedReferral;
+    const referralCode = /^[A-Z0-9-]{3,40}$/.test(selectedReferral) ? selectedReferral : "";
     const profileSnap = await db.get("users", uid, tx);
     const ownCodeSnap = await db.get("referral_codes", ownCode, tx);
     const phoneSnap = phone !== "Not Provided" ? await db.get("phone_claims", phoneHash, tx) : { exists: false };
     const referralSnap = referralCode && referralCode !== ownCode ? await db.get("referral_codes", referralCode, tx) : { exists: false };
     const referralClaimSnap = await db.get("referral_claims", uid, tx);
+    const legacyReferralPassbook = await db.get("passbook", "REF-" + uid, tx);
     if (profileSnap.exists) {
       if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
         await db.commit([db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })], tx);
@@ -110,7 +116,8 @@ export async function createPlayerProfile(env, uid, claims, input) {
     if (!ownCodeSnap.exists) writes.push(db.createWrite("referral_codes", ownCode, { uid, createdAt: new Date() }));
     if (phone !== "Not Provided" && !phoneSnap.exists) writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
     let referralApplied = false;
-    if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists) {
+    let appliedReferrerUid = "";
+    if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists && !legacyReferralPassbook.exists) {
       const referrerUid = referralSnap.data.uid;
       const referrerSnap = await db.get("users", referrerUid, tx);
       if (referrerSnap.exists && referrerSnap.data.isBlocked !== true && referrerSnap.data.role !== "admin" && referrerSnap.data.isAdmin !== true) {
@@ -121,8 +128,14 @@ export async function createPlayerProfile(env, uid, claims, input) {
         writes.push(db.createWrite("passbook", "REF-" + uid, { userId: referrerUid, type: "REFERRAL_BONUS", amount: 5, title: "Referral Bonus from " + name, operationId: "REF-" + uid, createdAt: new Date() }));
         writes.push(db.createWrite("notifications", "REF-" + uid, { userId: referrerUid, title: "Referral Bonus!", desc: "You earned 5 Coins because " + name + " joined using your code.", cat: "WALLET", createdAt: new Date() }));
         referralApplied = true;
+        appliedReferrerUid = referrerUid;
       }
     }
+    const registeredAt = new Date();
+    const registrationEventId = "registration_" + uid;
+    const registrationEvent = await db.get("attribution_events", registrationEventId, tx);
+    if (!registrationEvent.exists) writes.push(db.createWrite("attribution_events", registrationEventId, { eventType: "SUCCESSFUL_REGISTRATION", userId: uid, installIdHash, referralCode, referrerUid: appliedReferrerUid, createdAt: registeredAt }));
+    if (installAttributionSnap.exists && !installAttributionSnap.data.registeredUid) writes.push(db.updateWrite("install_attributions", installIdHash, { registeredUid: uid, registeredAt }, { merge: true }));
     await db.commit(writes, tx);
     return { ok: true, created: true, referralApplied };
   } catch (error) {

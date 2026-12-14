@@ -48,6 +48,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'passbook/p-alice'), { userId: 'alice', amount: 5 });
     await setDoc(doc(db, 'passbook/p-bob'), { userId: 'bob', amount: 5 });
     await setDoc(doc(db, 'deposit_requests/d-alice'), { userId: 'alice', amount: 20, status: 'PENDING' });
+    await setDoc(doc(db, 'referral_claims/alice-claim'), { referrerUid: 'alice', referredUid: 'bob', bonus: 5, code: 'ALICE-123', createdAt });
   });
 });
 
@@ -131,4 +132,16 @@ test('support ticket create requires the authenticated owner', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   await assertSucceeds(setDoc(doc(alice, 'support_tickets/t-alice'), { userId: 'alice', status: 'Submitted', subject: 'Help', description: 'Need help' }));
   await assertFails(setDoc(doc(alice, 'support_tickets/t-forged'), { userId: 'bob', status: 'Submitted', subject: 'Help', description: 'Forged' }));
+});
+
+test('referral attribution is visible only to the referrer, referred user, and admins', async () => {
+  const alice = env.authenticatedContext('alice').firestore();
+  const bob = env.authenticatedContext('bob').firestore();
+  const mallory = env.authenticatedContext('mallory').firestore();
+  const admin = env.authenticatedContext('root', { admin: true }).firestore();
+  await assertSucceeds(getDoc(doc(alice, 'referral_claims/alice-claim')));
+  await assertSucceeds(getDoc(doc(bob, 'referral_claims/alice-claim')));
+  await assertFails(getDoc(doc(mallory, 'referral_claims/alice-claim')));
+  await assertSucceeds(getDoc(doc(admin, 'referral_claims/alice-claim')));
+  await assertFails(setDoc(doc(alice, 'referral_claims/forged'), { referrerUid: 'alice', referredUid: 'mallory', bonus: 999 }));
 });
