@@ -1,6 +1,9 @@
 import { FirestoreRest } from "./firestore_rest.js";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const FIRESTORE_SCOPE = "https://www.googleapis.com/auth/datastore";
+const SERVICE_SCOPES = [
+  "https://www.googleapis.com/auth/datastore",
+  "https://www.googleapis.com/auth/firebase.messaging",
+].join(" ");
 let cachedAccessToken = null;
 let cachedAccessTokenExpiry = 0;
 
@@ -32,7 +35,7 @@ export async function serviceToken(env) {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
   const claim = b64url(new TextEncoder().encode(JSON.stringify({
-    iss: account.client_email, scope: FIRESTORE_SCOPE, aud: TOKEN_URL, iat: now, exp: now + 3600,
+    iss: account.client_email, scope: SERVICE_SCOPES, aud: TOKEN_URL, iat: now, exp: now + 3600,
   })));
   const unsigned = header + "." + claim;
   const key = await crypto.subtle.importKey(
