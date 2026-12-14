@@ -6,8 +6,8 @@
     "node": "20"
   },
   "scripts": {
-    "lint": "node --check index.js && node --check domain.js && node --check match_push.js",
-    "test": "node --test ../tests/backend.unit.test.js ../tests/flutter_backend_contract.test.js ../tests/match_push.test.js"
+    "lint": "node --check index.js && node --check domain.js && node --check match_push.js && node --check ../cloudflare-worker/src/index.js && node --check ../cloudflare-worker/src/match_push.js && node --check ../cloudflare-worker/src/profile.js",
+    "test": "node --test ../tests/backend.unit.test.js ../tests/flutter_backend_contract.test.js ../tests/match_push.test.js ../tests/cloudflare_match_push.test.js"
   },
   "dependencies": {
     "firebase-admin": "^12.7.0",
