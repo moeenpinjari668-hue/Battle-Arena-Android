@@ -209,6 +209,7 @@ async function submitDeposit(db, uid, claims, input) {
     const legacyDeposits = await db.query("deposits", queryEq("utr", utr, 500), tx);
     const legacyRequestsLower = await db.query("deposit_requests", queryEq("utr", utr.toLowerCase(), 500), tx);
     const legacyDepositsLower = await db.query("deposits", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyRequestsExact = await db.query("deposit_requests", queryEq("utr", rawUtr, 500), tx);
     const legacyDepositsExact = await db.query("deposits", queryEq("utr", rawUtr, 500), tx);
     const limitSnap = await db.get("deposit_rate_limits", uid, tx);
     if (opSnap.exists) return { writes: [] };
