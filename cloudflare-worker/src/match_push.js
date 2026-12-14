@@ -1,0 +1,150 @@
+import { FirestoreRest } from "./firestore_rest.js";
+import { serviceToken } from "./profile.js";
+
+const MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+const GENERIC_TITLE = "Room Details Available";
+const GENERIC_BODY = "Your match room details are available. Open Battle Arena to view them.";
+
+function dbFor(env) {
+  return new FirestoreRest({
+    projectId: env.FIREBASE_PROJECT_ID,
+    getAccessToken: () => serviceToken(env),
+  });
+}
+
+function equalQuery(field, value, limit = 300) {
+  return {
+    where: {
+      fieldFilter: {
+        field: { fieldPath: field },
+        op: "EQUAL",
+        value: { stringValue: value },
+      },
+    },
+    limit,
+  };
+}
+
+async function sendFcm(env, token, matchId) {
+  const accessToken = await serviceToken(env, MESSAGING_SCOPE);
+  const response = await fetch(
+    `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
+    {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        message: {
+          token,
+          notification: { title: GENERIC_TITLE, body: GENERIC_BODY },
+          data: { type: "MATCH_ROOM_READY", matchId },
+          android: { priority: "high", ttl: "300s" },
+        },
+      }),
+    },
+  );
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error("FCM send failed (" + response.status + ").");
+    error.status = response.status;
+    error.fcmCode = result?.error?.details?.[0]?.errorCode || result?.error?.status || "";
+    throw error;
+  }
+  return result.name || "";
+}
+
+async function deliveryId(matchId, uid) {
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(matchId + "|" + uid),
+  );
+  return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+async function deliverToPlayer(db, env, matchId, uid) {
+  const user = await db.get("users", uid);
+  if (!user.exists || user.data.isBlocked === true ||
+      user.data.role === "admin" || user.data.isAdmin === true) return "SKIPPED";
+  const token = typeof user.data.fcmToken === "string" ? user.data.fcmToken.trim() : "";
+  if (!token) return "NO_TOKEN";
+
+  const id = await deliveryId(matchId, uid);
+  const marker = await db.get("match_push_deliveries", id);
+  if (marker.exists) return "DUPLICATE";
+
+  // Create-only marker makes repeated queue deliveries idempotent.
+  try {
+    await db.commit([
+      db.createWrite("match_push_deliveries", id, {
+        matchId,
+        userId: uid,
+        status: "SENDING",
+        createdAt: new Date(),
+      }),
+    ]);
+  } catch (error) {
+    if (error.status === 409 || error.status === 400) return "DUPLICATE";
+    throw error;
+  }
+
+  try {
+    const fcmMessageName = await sendFcm(env, token, matchId);
+    await db.commit([
+      db.updateWrite("match_push_deliveries", id, {
+        status: "SENT",
+        sentAt: new Date(),
+        fcmMessageName,
+      }, { merge: true }),
+    ]);
+    return "SENT";
+  } catch (error) {
+    // Release the claim on a known failed send so Queue retry can try again.
+    // A process crash after FCM accepted the message but before SENT is stored
+    // is the unavoidable at-least-once edge case of FCM + external queues.
+    await db.commit([db.deleteWrite("match_push_deliveries", id)]).catch(() => {});
+    if (error.status === 400 && /UNREGISTERED|INVALID_ARGUMENT/.test(error.fcmCode)) return "INVALID_TOKEN";
+    throw error;
+  }
+}
+
+export async function processMatchPush(env, payload) {
+  const matchId = typeof payload?.matchId === "string" ? payload.matchId.trim() : "";
+  if (!matchId || matchId.length > 120 || matchId.includes("/")) {
+    throw new Error("Invalid match push queue message.");
+  }
+  const db = dbFor(env);
+  const entries = await db.query("match_entries", equalQuery("matchId", matchId, 300));
+  if (entries.length >= 300) {
+    throw new Error("Match entry limit reached; notification requires roster pagination.");
+  }
+
+  const joinedUids = [...new Set(entries
+    .map((row) => row.data?.userId)
+    .filter((uid) => typeof uid === "string" && uid.length > 0))];
+
+  const results = { matchId, joined: joinedUids.length, sent: 0, duplicate: 0, skipped: 0 };
+  for (const uid of joinedUids) {
+    const status = await deliverToPlayer(db, env, matchId, uid);
+    if (status === "SENT") results.sent += 1;
+    else if (status === "DUPLICATE") results.duplicate += 1;
+    else results.skipped += 1;
+  }
+  return results;
+}
+
+export async function consumeMatchPushQueue(batch, env) {
+  for (const message of batch.messages) {
+    try {
+      await processMatchPush(env, message.body);
+      message.ack();
+    } catch (error) {
+      console.error("[match-push] delivery failed", {
+        messageId: String(message.id || "").slice(0, 80),
+        error: String(error?.message || error).slice(0, 300),
+      });
+      message.retry();
+    }
+  }
+}
