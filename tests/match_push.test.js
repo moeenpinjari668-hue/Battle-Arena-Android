@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { uniqueJoinedUserIds, buildJoinedMatchPush } = require('../functions/match_push');
+const { uniqueJoinedUserIds, selectJoinedUserIds, buildJoinedMatchPush } = require('../functions/match_push');
 
 test('joined recipient derivation deduplicates actual match entries and ignores empty ids', () => {
   assert.deepEqual(
@@ -30,4 +30,9 @@ test('push payload is generic and contains no room credentials', () => {
 
 test('push payload rejects a missing match id', () => {
   assert.throws(() => buildJoinedMatchPush(' '), /matchId/);
+});
+
+test('recipient selection intersects requested users with this match joined entries', () => {
+  const entries = [{ userId: 'joined-a' }, { userId: 'joined-b' }, { userId: 'joined-a' }];
+  assert.deepEqual(selectJoinedUserIds(entries, ['joined-a', 'not-joined', 'from-another-match']), ['joined-a']);
 });
