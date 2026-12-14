@@ -29,7 +29,7 @@ function forbiddenDb() {
   };
 }
 
-test("all twelve protected backend operations are explicitly registered", () => {
+test("all fourteen protected backend operations are explicitly registered", () => {
   assert.equal(PROTECTED_OPERATION_PATHS.length, 14);
   assert.deepEqual(new Set(PROTECTED_OPERATION_PATHS), new Set([
     "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",

@@ -105,14 +105,16 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     requestId: "WDR_TEST_1", decision: "REJECT", reason: "Test refund",
   });
   assert.equal((await read("users", "player-1")).data.winningBalance, 50);
-  await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, { requestId: "WDR_TEST_1", decision: "REJECT" }), (error) => error.status === 412 || error.status === 409);
+  await dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, { requestId: "WDR_TEST_1", decision: "REJECT" });
+  assert.equal((await read("users", "player-1")).data.winningBalance, 50);
 
   await dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, {
     requestId: "DEP_TEST_1", decision: "APPROVE", reason: "Test approval",
   });
   assert.equal((await read("users", "player-1")).data.depositBalance, 190);
   assert.equal((await read("deposits", "DEP_TEST_1")).data.status, "APPROVED");
-  await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "DEP_TEST_1", decision: "APPROVE" }), (error) => error.status === 412 || error.status === 409);
+  await dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "DEP_TEST_1", decision: "APPROVE" });
+  assert.equal((await read("users", "player-1")).data.depositBalance, 190);
 
   await seed("matches", "m-secret", {
     title: "Secret Test", status: "UPCOMING", scheduledAt: new Date(now + 60000), isDeleted: false,
