@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Security-sensitive writes are executed by the authenticated Cloudflare Worker.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
