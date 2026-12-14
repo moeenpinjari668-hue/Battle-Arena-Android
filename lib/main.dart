@@ -1776,7 +1776,7 @@ class _MainShellState extends State<MainShell> {
     final doc = await userDocument.get();
     if (doc.exists) {
       final data = doc.data();
-      if (data['hasSeenTutorial'] == false) _showTutorial();
+      if (data?['hasSeenTutorial'] == false) _showTutorial();
     }
 
     // Save the current FCM token only after the user profile document exists.
@@ -2696,7 +2696,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
         if (matchSnapshots.hasData) {
           for (var doc in matchSnapshots.data!.docs) {
-            final data = doc.data() as Map<String, dynamic>;
+            final data = doc.data();
             
             if (data['isDeleted'] == true && data['status'] != 'RESULTED') continue;
 
