@@ -57,6 +57,12 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
   assert.equal(registrationRetry.created, false);
   assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  await seed("referral_claims", "player-4", { referredUid: "player-4", referrerUid: "player-2", code: "PLAYER2-REF", bonus: 5 });
+  await seed("passbook", "REF-player-4", { userId: "player-2", type: "REFERRAL_BONUS", amount: 5 });
+  const legacyReferral = await createPlayerProfile(env, "player-4", { sub: "player-4", email: "p4@example.test" }, { name: "Legacy Player", phone: "9999999996", referralCode: "PLAYER2-REF" });
+  assert.equal(legacyReferral.created, true);
+  assert.equal(legacyReferral.referralApplied, false);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
@@ -89,6 +95,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 111, utr: "UTRNEW123456", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", paymentMethodId: "pm-new", operationId: "DEP_TEST_NEW" });
   assert.equal((await read("deposit_requests", "DEP_TEST_NEW")).data.paymentMethodSnapshot.upiId, "9763151620-2@axl");
   await seed("deposit_requests", "LEGACY_DEP_1", { userId: "player-1", amount: 50, utr: "LEGACYUTR1234", status: "REJECTED" });
+  await seed("deposit_requests", "LEGACY_DEP_PENDING", { userId: "player-1", amount: 25, utr: "LEGACYPENDING1", status: "pending" });
+  await seed("passbook", "DEP-LEGACY_DEP_PENDING", { userId: "player-1", type: "DEPOSIT", amount: 25 });
+  await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "LEGACY_DEP_PENDING", decision: "APPROVE" }), (error) => error.status === 412);
+  assert.equal((await read("users", "player-1")).data.depositBalance, 90);
   await assert.rejects(dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 50, utr: "LEGACYUTR1234", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_LEGACY_DUP" }), (error) => error.status === 409);
   await assert.rejects(
     dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, {

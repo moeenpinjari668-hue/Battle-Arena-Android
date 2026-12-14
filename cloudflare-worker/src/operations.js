@@ -264,7 +264,7 @@ async function adminReviewDeposit(db, claims, input) {
     const mirrorSnap = await db.get("deposits", id, tx);
     if (!reqSnap.exists) fail(404, "Deposit request not found.");
     if (opSnap.exists) return { writes: [] };
-    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
+    const req = reqSnap.data; if (String(req.status || "").toUpperCase() !== "PENDING") fail(412, "Deposit is no longer pending.");
     const legacyPassbook = await db.get("passbook", "DEP-" + id, tx);
     if (decision === "APPROVE" && legacyPassbook.exists) fail(412, "Legacy deposit passbook exists without a review marker; reconcile this record before approval.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
@@ -294,7 +294,7 @@ async function adminReviewWithdrawal(db, claims, input) {
     const opSnap = await db.get("wallet_operations", "WDR-REVIEW-" + id, tx);
     if (!reqSnap.exists) fail(404, "Withdrawal request not found.");
     if (opSnap.exists) return { writes: [] };
-    const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Withdrawal is no longer pending.");
+    const req = reqSnap.data; if (String(req.status || "").toUpperCase() !== "PENDING") fail(412, "Withdrawal is no longer pending.");
     const legacyRefund = await db.get("passbook", "WDR-REFUND-" + id, tx);
     if (decision === "REJECT" && legacyRefund.exists) fail(412, "Legacy withdrawal refund passbook exists without a review marker; reconcile this record before rejection.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");

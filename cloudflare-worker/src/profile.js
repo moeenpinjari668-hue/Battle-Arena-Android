@@ -73,7 +73,7 @@ export async function createPlayerProfile(env, uid, claims, input) {
   const name = String(input?.name || claims.name || claims.email?.split("@")[0] || "WARRIOR").trim().slice(0, 80);
   const phone = String(input?.phone || "Not Provided").trim().slice(0, 24);
   const requestedReferral = typeof input?.referralCode === "string" ? input.referralCode.trim().toUpperCase() : "";
-if (!name) throw new Error("NAME_REQUIRED");
+  if (!name) throw new Error("NAME_REQUIRED");
   const digits = phone.replace(/\D/g, "");
   const phoneValid = phone === "Not Provided" || (digits.length >= 10 && digits.length <= 15);
   if (!phoneValid) throw new Error("PHONE_INVALID");
@@ -95,6 +95,7 @@ if (!name) throw new Error("NAME_REQUIRED");
     const phoneSnap = phone !== "Not Provided" ? await db.get("phone_claims", phoneHash, tx) : { exists: false };
     const referralSnap = referralCode && referralCode !== ownCode ? await db.get("referral_codes", referralCode, tx) : { exists: false };
     const referralClaimSnap = await db.get("referral_claims", uid, tx);
+    const legacyReferralPassbook = await db.get("passbook", "REF-" + uid, tx);
     if (profileSnap.exists) {
       if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
         await db.commit([db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })], tx);
@@ -116,7 +117,7 @@ if (!name) throw new Error("NAME_REQUIRED");
     if (phone !== "Not Provided" && !phoneSnap.exists) writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
     let referralApplied = false;
     let appliedReferrerUid = "";
-    if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists) {
+    if (referralSnap.exists && referralSnap.data.uid && referralSnap.data.uid !== uid && !referralClaimSnap.exists && !legacyReferralPassbook.exists) {
       const referrerUid = referralSnap.data.uid;
       const referrerSnap = await db.get("users", referrerUid, tx);
       if (referrerSnap.exists && referrerSnap.data.isBlocked !== true && referrerSnap.data.role !== "admin" && referrerSnap.data.isAdmin !== true) {

@@ -78,7 +78,7 @@ async function handle(request, env) {
   const url = new URL(request.url);
   if (request.method === "POST" && url.pathname === "/v1/recordInstallAttribution") {
     if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
-    try { const input = await request.json(); return json(await recordInstallAttribution(env, input || {})); }
+    try { const input = await request.json(); return json(await recordInstallAttribution(env, input || {}, request.headers.get("CF-Connecting-IP") || "unknown")); }
     catch (error) { const status = Number.isInteger(error.status) ? error.status : 500; return json({ error: status === 500 ? "Attribution could not be recorded." : error.message }, status); }
   }
 
