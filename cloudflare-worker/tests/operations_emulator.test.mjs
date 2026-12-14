@@ -104,6 +104,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 111, utr: "UTRNEW123456", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", paymentMethodId: "pm-new", operationId: "DEP_TEST_NEW" });
   assert.equal((await read("deposit_requests", "DEP_TEST_NEW")).data.paymentMethodSnapshot.upiId, "9763151620-2@axl");
   await seed("deposit_requests", "LEGACY_DEP_1", { userId: "player-1", amount: 50, utr: "LEGACYUTR1234", status: "REJECTED" });
+  await seed("deposit_requests", "LEGACY_DEP_MIXED", { userId: "player-1", amount: 50, utr: "MiXeDUTR12345", status: "REJECTED" });
+  await assert.rejects(dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 50, utr: "MiXeDUTR12345", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_LEGACY_MIXED_DUP" }), (error) => error.status === 409);
   await seed("withdrawals", "LEGACY_WDR_1", { userId: "player-1", amount: 12, upiId: "legacy@upi", status: "pending" });
   await seed("passbook", "WDR-REFUND-LEGACY_WDR_1", { userId: "player-1", type: "WITHDRAWAL_REFUND", amount: 12 });
   await assert.rejects(

@@ -184,7 +184,7 @@ async function adminDeactivatePaymentMethod(db, claims, input) {
 
 async function submitDeposit(db, uid, claims, input) {
   player(claims);
-  const operation = opId(input.operationId), value = amount(input.amount), utr = text(input.utr, "UTR", 80).toUpperCase();
+  const operation = opId(input.operationId), value = amount(input.amount), rawUtr = text(input.utr, "UTR", 80), utr = rawUtr.toUpperCase();
   const screenshotBase64 = text(input.screenshotBase64, "screenshot", 800000), screenshotName = text(input.screenshotName || "Payment_Proof.jpg", "screenshotName", 100);
   const requestedMethodId = input.paymentMethodId == null || input.paymentMethodId === "" ? "legacy_default" : text(input.paymentMethodId, "paymentMethodId", 80);
   let paymentMethod;
@@ -209,10 +209,11 @@ async function submitDeposit(db, uid, claims, input) {
     const legacyDeposits = await db.query("deposits", queryEq("utr", utr, 500), tx);
     const legacyRequestsLower = await db.query("deposit_requests", queryEq("utr", utr.toLowerCase(), 500), tx);
     const legacyDepositsLower = await db.query("deposits", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyDepositsExact = await db.query("deposits", queryEq("utr", rawUtr, 500), tx);
     const limitSnap = await db.get("deposit_rate_limits", uid, tx);
     if (opSnap.exists) return { writes: [] };
     const user = docData(userSnap); if (!user) fail(412, "Player profile is missing."); active(user);
-    if (utrSnap.exists || legacyRequests.length || legacyDeposits.length || legacyRequestsLower.length || legacyDepositsLower.length) fail(409, "This UTR has already been used.");
+    if (utrSnap.exists || legacyRequests.length || legacyDeposits.length || legacyRequestsLower.length || legacyDepositsLower.length || legacyRequestsExact.length || legacyDepositsExact.length) fail(409, "This UTR has already been used.");
     const limit = windowState(docData(limitSnap), 8, "deposit");
     const payload = { userId: uid, userName: user.name || "Warrior", userPhone: user.phone || "", userEmail: user.email || "", amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", timestamp: stamp(), createdAt: stamp(), operationId: operation };
     return { writes: [
