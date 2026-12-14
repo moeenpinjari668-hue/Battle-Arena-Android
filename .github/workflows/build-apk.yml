@@ -72,6 +72,14 @@ jobs:
                   image.save(target, "WEBP", quality=95, method=6)
               print(f"Converted: {source} -> {target}")
 
+          # Backward-compatible correction for the existing misspelled asset.
+          # The Dart app expects banner_02, while the repository stores banmer_02.
+          typo_banner = assets / "banmer_02.webp"
+          expected_banner = assets / "banner_02.webp"
+          if typo_banner.is_file() and not expected_banner.is_file():
+              expected_banner.write_bytes(typo_banner.read_bytes())
+              print("Created compatibility asset: assets/banner_02.webp from assets/banmer_02.webp")
+
           dart_files = list(Path("lib").rglob("*.dart"))
           if not dart_files:
               raise SystemExit("ERROR: no Dart source files found under lib/")
