@@ -9,6 +9,11 @@ function uniqueJoinedUserIds(entries) {
   return [...ids];
 }
 
+function selectJoinedUserIds(entries, requestedIds) {
+  const requested = new Set((Array.isArray(requestedIds) ? requestedIds : []).map((uid) => String(uid).trim()).filter(Boolean));
+  return uniqueJoinedUserIds(entries).filter((uid) => requested.has(uid));
+}
+
 function buildJoinedMatchPush(matchId) {
   if (typeof matchId !== 'string' || !matchId.trim()) {
     throw new TypeError('A valid matchId is required.');
@@ -32,4 +37,4 @@ function buildJoinedMatchPush(matchId) {
   };
 }
 
-module.exports = { uniqueJoinedUserIds, buildJoinedMatchPush };
+module.exports = { uniqueJoinedUserIds, selectJoinedUserIds, buildJoinedMatchPush };
