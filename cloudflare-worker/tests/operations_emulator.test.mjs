@@ -38,6 +38,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("referral_codes", "PLAYER2-REF", { uid: "player-2" });
   const installId = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
   await recordInstallAttribution(env, { installId, referralCode: "PLAYER2-REF", source: "play_install_referrer", installBeginTimestampSeconds: Math.floor(now / 1000) });
+  await recordInstallAttribution(env, { installId, referralCode: "PLAYER2-REF", source: "play_install_referrer", installBeginTimestampSeconds: Math.floor(now / 1000) });
+  for (let i = 0; i < 29; i++) {
+    const extraId = (i + 1).toString(16).padStart(32, "0");
+    await recordInstallAttribution(env, { installId: extraId, referralCode: "", source: "unknown", installBeginTimestampSeconds: 0 });
+  }
+  await assert.rejects(
+    recordInstallAttribution(env, { installId: "ffffffffffffffffffffffffffffffff", source: "unknown" }),
+    (error) => error.status === 429,
+  );
   const installHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installId));
   const installIdHash = [...new Uint8Array(installHashBytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
   assert.equal((await read("attribution_events", "install_" + installIdHash)).data.eventType, "INSTALL");
@@ -95,6 +104,13 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 111, utr: "UTRNEW123456", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", paymentMethodId: "pm-new", operationId: "DEP_TEST_NEW" });
   assert.equal((await read("deposit_requests", "DEP_TEST_NEW")).data.paymentMethodSnapshot.upiId, "9763151620-2@axl");
   await seed("deposit_requests", "LEGACY_DEP_1", { userId: "player-1", amount: 50, utr: "LEGACYUTR1234", status: "REJECTED" });
+  await seed("withdrawals", "LEGACY_WDR_1", { userId: "player-1", amount: 12, upiId: "legacy@upi", status: "pending" });
+  await seed("passbook", "WDR-REFUND-LEGACY_WDR_1", { userId: "player-1", type: "WITHDRAWAL_REFUND", amount: 12 });
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, { requestId: "LEGACY_WDR_1", decision: "REJECT" }),
+    (error) => error.status === 412,
+  );
+  assert.equal((await read("users", "player-1")).data.winningBalance, 50);
   await seed("deposit_requests", "LEGACY_DEP_PENDING", { userId: "player-1", amount: 25, utr: "LEGACYPENDING1", status: "pending" });
   await seed("passbook", "DEP-LEGACY_DEP_PENDING", { userId: "player-1", type: "DEPOSIT", amount: 25 });
   await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "LEGACY_DEP_PENDING", decision: "APPROVE" }), (error) => error.status === 412);
