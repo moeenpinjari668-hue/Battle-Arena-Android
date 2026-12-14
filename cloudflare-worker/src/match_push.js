@@ -4,9 +4,10 @@ import { serviceToken } from "./profile.js";
 const GENERIC_TITLE = "Room Details Available";
 const GENERIC_BODY = "Your match room details are available. Open Battle Arena to view them.";
 
-export function deriveJoinedRecipients(entries) {
+export function deriveJoinedRecipients(entries, matchId) {
   return [...new Set((Array.isArray(entries) ? entries : [])
-    .map((row) => row?.data?.userId)
+    .filter((row) => row?.data?.matchId === matchId)
+    .map((row) => row.data.userId)
     .filter((uid) => typeof uid === "string" && uid.length > 0))];
 }
 
@@ -129,7 +130,7 @@ export async function processMatchPush(env, payload) {
     throw new Error("Match entry limit reached; notification requires roster pagination.");
   }
 
-  const joinedUids = deriveJoinedRecipients(entries);
+  const joinedUids = deriveJoinedRecipients(entries, matchId);
 
   const results = { matchId, joined: joinedUids.length, sent: 0, duplicate: 0, skipped: 0 };
   for (const uid of joinedUids) {
