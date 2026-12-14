@@ -1,6 +1,7 @@
 import { createPlayerProfile } from "./profile.js";
 import { dispatchProtectedOperation } from "./operations.js";
 import { recordInstallAttribution } from "./attribution.js";
+import { consumeMatchPushQueue } from "./match_push.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -149,6 +150,9 @@ async function handle(request, env) {
 }
 
 export default {
+  async queue(batch, env) {
+    await consumeMatchPushQueue(batch, env);
+  },
   async fetch(request, env) {
     try {
       return await handle(request, env);
