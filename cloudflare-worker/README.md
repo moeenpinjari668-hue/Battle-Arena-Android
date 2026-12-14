@@ -53,3 +53,37 @@ Admin endpoints require the Firebase Custom Claim `admin: true`. Player endpoint
 - The current Flutter analyzer and full signed APK build must pass on the latest commit before this branch can be considered release-ready.
 
 Do not switch production traffic until the compatibility tests cover registration/referrals, Admin review, wallet balance buckets, match slot legacy records, room-secret timing, cancellation refunds, settlement retries, and the trusted leaderboard backfill.
+
+
+## Event-driven match room notifications (Cloudflare Queues)
+
+- The authenticated `/v1/adminSaveMatchSecrets` request first persists credentials only in `match_secrets/{matchId}`, then publishes a Queue message containing only `matchId`.
+- The Queue consumer derives recipients from Firestore `match_entries` for that exact match. Client-supplied recipient lists are never accepted.
+- The consumer reads each joined player's `users/{uid}.fcmToken` and sends a generic FCM HTTP v1 notification. Room ID and password are never included in the Queue message, FCM notification, or FCM data payload.
+- `match_push_deliveries/{sha256(matchId|uid)}` create-only markers suppress duplicate queue deliveries per player and match. FCM is an external at-least-once service; a process crash after FCM accepts a send but before Firestore records SENT remains an unavoidable narrow duplicate-delivery edge case.
+- The existing `/v1/getMatchSecret` endpoint remains the only player credential release path and independently checks joined membership and the five-minute-before/after schedule window.
+
+### One-time Cloudflare setup
+
+From `cloudflare-worker/` after authenticating Wrangler to the existing Cloudflare account:
+
+```bash
+npx wrangler queues create battle-arena-match-push
+npx wrangler deploy
+```
+
+The dead-letter queue is declared in `wrangler.toml` and is created by Cloudflare when the consumer is deployed. The Queue is configured with a one-second batch timeout and a batch size of one to minimize dispatch delay.
+
+### Firebase sender authorization
+
+The existing `FIREBASE_SERVICE_ACCOUNT` Worker secret must have Firestore access plus the Firebase Cloud Messaging API Admin role (`roles/firebasecloudmessaging.admin`) on project `moeen-3fe9f`. Enable the Firebase Cloud Messaging API (HTTP v1) in Google Cloud. Do not put the service-account JSON or private key in the repository. The Worker mints short-lived OAuth tokens with both Datastore and Firebase Messaging scopes.
+
+### Validation
+
+Run from the repository root:
+
+```bash
+node --test tests/cloudflare_match_push.test.js
+```
+
+A passing unit test does not prove live FCM delivery. Verify joined/non-joined/cross-match devices and duplicate delivery with test accounts after Queue creation and Worker deployment.
