@@ -205,10 +205,14 @@ async function submitDeposit(db, uid, claims, input) {
     const userSnap = await db.get("users", uid, tx);
     const opSnap = await db.get("wallet_operations", operation, tx);
     const utrSnap = await db.get("utr_claims", utrHash, tx);
+    const legacyRequests = await db.query("deposit_requests", queryEq("utr", utr, 500), tx);
+    const legacyDeposits = await db.query("deposits", queryEq("utr", utr, 500), tx);
+    const legacyRequestsLower = await db.query("deposit_requests", queryEq("utr", utr.toLowerCase(), 500), tx);
+    const legacyDepositsLower = await db.query("deposits", queryEq("utr", utr.toLowerCase(), 500), tx);
     const limitSnap = await db.get("deposit_rate_limits", uid, tx);
     if (opSnap.exists) return { writes: [] };
     const user = docData(userSnap); if (!user) fail(412, "Player profile is missing."); active(user);
-    if (utrSnap.exists) fail(409, "This UTR has already been used.");
+    if (utrSnap.exists || legacyRequests.length || legacyDeposits.length || legacyRequestsLower.length || legacyDepositsLower.length) fail(409, "This UTR has already been used.");
     const limit = windowState(docData(limitSnap), 8, "deposit");
     const payload = { userId: uid, userName: user.name || "Warrior", userPhone: user.phone || "", userEmail: user.email || "", amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: "PENDING", timestamp: stamp(), createdAt: stamp(), operationId: operation };
     return { writes: [
@@ -261,6 +265,8 @@ async function adminReviewDeposit(db, claims, input) {
     if (!reqSnap.exists) fail(404, "Deposit request not found.");
     if (opSnap.exists) return { writes: [] };
     const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Deposit is no longer pending.");
+    const legacyPassbook = await db.get("passbook", "DEP-" + id, tx);
+    if (decision === "APPROVE" && legacyPassbook.exists) fail(412, "Legacy deposit passbook exists without a review marker; reconcile this record before approval.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
     const writes = [];
     if (decision === "APPROVE") {
@@ -289,6 +295,8 @@ async function adminReviewWithdrawal(db, claims, input) {
     if (!reqSnap.exists) fail(404, "Withdrawal request not found.");
     if (opSnap.exists) return { writes: [] };
     const req = reqSnap.data; if (req.status !== "PENDING") fail(412, "Withdrawal is no longer pending.");
+    const legacyRefund = await db.get("passbook", "WDR-REFUND-" + id, tx);
+    if (decision === "REJECT" && legacyRefund.exists) fail(412, "Legacy withdrawal refund passbook exists without a review marker; reconcile this record before rejection.");
     const userSnap = await db.get("users", req.userId, tx); if (!userSnap.exists) fail(404, "Player profile not found.");
     const value = amount(req.amount), writes = [];
     if (decision === "REJECT") {

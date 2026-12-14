@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { FirestoreRest } from "../src/firestore_rest.js";
 import { dispatchProtectedOperation } from "../src/operations.js";
 import { createPlayerProfile } from "../src/profile.js";
+import { recordInstallAttribution } from "../src/attribution.js";
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.FIREBASE_PROJECT_ID || "demo-battle-arena-worker";
@@ -35,9 +36,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   });
   console.log("Worker emulator checkpoint: seeded player-2");
   await seed("referral_codes", "PLAYER2-REF", { uid: "player-2" });
+  const installId = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  await recordInstallAttribution(env, { installId, referralCode: "PLAYER2-REF", source: "play_install_referrer", installBeginTimestampSeconds: Math.floor(now / 1000) });
+  const installHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installId));
+  const installIdHash = [...new Uint8Array(installHashBytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
+  assert.equal((await read("attribution_events", "install_" + installIdHash)).data.eventType, "INSTALL");
+  assert.equal((await read("attribution_events", "first_open_" + installIdHash)).data.eventType, "FIRST_OPEN");
   console.log("Worker emulator checkpoint: seeded referral code");
   const registration = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, {
-    name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF",
+    name: "New Player", phone: "9999999997", referralCode: "", installId,
   });
   assert.equal(registration.created, true);
   assert.equal(registration.referralApplied, true);
@@ -45,6 +52,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("users", "player-2")).data.winningBalance, 5);
   assert.equal((await read("referral_claims", "player-3")).data.referrerUid, "player-2");
   assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
+  assert.equal((await read("attribution_events", "registration_player-3")).data.eventType, "SUCCESSFUL_REGISTRATION");
+  assert.equal((await read("attribution_events", "registration_player-3")).data.referrerUid, "player-2");
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
   assert.equal(registrationRetry.created, false);
   assert.equal((await read("users", "player-2")).data.winningBalance, 5);
@@ -74,6 +83,13 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     amount: 100, utr: "UTRTEST12345", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_TEST_1",
   });
   assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.status, "PENDING");
+  assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.paymentMethodId, "legacy_default");
+  assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.paymentMethodSnapshot.upiId, "9763151620@ybl");
+  await dispatchProtectedOperation(env, "/v1/adminSavePaymentMethod", adminClaims, { id: "pm-new", name: "New UPI", upiId: "9763151620-2@axl", active: true, isPrimary: true });
+  await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 111, utr: "UTRNEW123456", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", paymentMethodId: "pm-new", operationId: "DEP_TEST_NEW" });
+  assert.equal((await read("deposit_requests", "DEP_TEST_NEW")).data.paymentMethodSnapshot.upiId, "9763151620-2@axl");
+  await seed("deposit_requests", "LEGACY_DEP_1", { userId: "player-1", amount: 50, utr: "LEGACYUTR1234", status: "REJECTED" });
+  await assert.rejects(dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 50, utr: "LEGACYUTR1234", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_LEGACY_DUP" }), (error) => error.status === 409);
   await assert.rejects(
     dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, {
       amount: 100, utr: "UTRTEST12345", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", operationId: "DEP_TEST_DUP",
@@ -89,12 +105,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     requestId: "WDR_TEST_1", decision: "REJECT", reason: "Test refund",
   });
   assert.equal((await read("users", "player-1")).data.winningBalance, 50);
+  await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, { requestId: "WDR_TEST_1", decision: "REJECT" }), (error) => error.status === 412 || error.status === 409);
 
   await dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, {
     requestId: "DEP_TEST_1", decision: "APPROVE", reason: "Test approval",
   });
   assert.equal((await read("users", "player-1")).data.depositBalance, 190);
   assert.equal((await read("deposits", "DEP_TEST_1")).data.status, "APPROVED");
+  await assert.rejects(dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "DEP_TEST_1", decision: "APPROVE" }), (error) => error.status === 412 || error.status === 409);
 
   await seed("matches", "m-secret", {
     title: "Secret Test", status: "UPCOMING", scheduledAt: new Date(now + 60000), isDeleted: false,

@@ -1,5 +1,6 @@
 import { createPlayerProfile } from "./profile.js";
 import { dispatchProtectedOperation } from "./operations.js";
+import { recordInstallAttribution } from "./attribution.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -75,6 +76,12 @@ async function verifyFirebaseIdToken(token, projectId) {
 
 async function handle(request, env) {
   const url = new URL(request.url);
+  if (request.method === "POST" && url.pathname === "/v1/recordInstallAttribution") {
+    if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
+    try { const input = await request.json(); return json(await recordInstallAttribution(env, input || {})); }
+    catch (error) { const status = Number.isInteger(error.status) ? error.status : 500; return json({ error: status === 500 ? "Attribution could not be recorded." : error.message }, status); }
+  }
+
   if (request.method === "GET" && url.pathname === "/health") {
     return json({ ok: true, service: "battle-arena-backend", stage: "protected-operations-integration" });
   }
