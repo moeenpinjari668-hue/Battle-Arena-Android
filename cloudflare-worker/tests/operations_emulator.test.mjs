@@ -39,7 +39,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const installId = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
   await recordInstallAttribution(env, { installId, referralCode: "PLAYER2-REF", source: "play_install_referrer", installBeginTimestampSeconds: Math.floor(now / 1000) });
   await recordInstallAttribution(env, { installId, referralCode: "PLAYER2-REF", source: "play_install_referrer", installBeginTimestampSeconds: Math.floor(now / 1000) });
-  for (let i = 0; i < 29; i++) {
+  for (let i = 0; i < 28; i++) {
     const extraId = (i + 1).toString(16).padStart(32, "0");
     await recordInstallAttribution(env, { installId: extraId, referralCode: "", source: "unknown", installBeginTimestampSeconds: 0 });
   }
