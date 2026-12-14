@@ -4,7 +4,8 @@ const crypto = require('node:crypto');
 const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { uniqueJoinedUserIds, buildJoinedMatchPush } = require('./match_push');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -622,4 +623,115 @@ exports.onUserProjectionWrite = onDocumentWritten({ document: 'users/{uid}', reg
   const user = after.data();
   if (user.isAdmin === true || user.role === 'admin' || user.isBlocked === true) { await ref.delete().catch(() => {}); return; }
   await ref.set({ displayName: String(user.username || user.name || 'Player').slice(0, 80), totalKills: Number(user.totalKills || 0), totalWonCoins: Number(user.totalWonCoins || 0), updatedAt: serverTime() });
+});
+
+ 
+// Sends a credential-free push only to users present in this match's actual
+// match_entries collection. A transaction claim makes duplicate event delivery
+// harmless: only one invocation can move a job from PENDING to PROCESSING.
+exports.sendJoinedMatchPush = onDocumentCreated({
+  document: 'push_notifications/{jobId}',
+  region: REGION,
+}, async (event) => {
+  const jobSnapshot = event.data;
+  if (!jobSnapshot) return;
+  const jobRef = jobSnapshot.ref;
+  let claimed = false;
+
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(jobRef);
+    if (!fresh.exists || String(fresh.data().status || '').toUpperCase() !== 'PENDING') return;
+    tx.update(jobRef, {
+      status: 'PROCESSING',
+      processingAt: serverTime(),
+      processingSource: 'firestore-event-trigger',
+    });
+    claimed = true;
+  });
+  if (!claimed) return;
+
+  try {
+    const job = jobSnapshot.data();
+    const matchId = typeof job.matchId === 'string' ? job.matchId.trim() : '';
+    if (!matchId || job.target !== 'USERS') {
+      throw new Error('Only valid specific-match USER notification jobs are supported.');
+    }
+
+    // Do not trust client-supplied userIds: the match roster is authoritative.
+    const entriesSnapshot = await db.collection('match_entries')
+      .where('matchId', '==', matchId)
+      .get();
+    const joinedIds = uniqueJoinedUserIds(entriesSnapshot.docs.map((doc) => doc.data()));
+    if (joinedIds.length === 0) {
+      await jobRef.update({
+        status: 'FAILED',
+        failureReason: 'No joined players found for this match.',
+        failedAt: serverTime(),
+      });
+      return;
+    }
+
+    const userRefs = joinedIds.map((uid) => db.collection('users').doc(uid));
+    const userSnapshots = await db.getAll(...userRefs);
+    const recipients = [];
+    for (const userSnapshot of userSnapshots) {
+      if (!userSnapshot.exists) continue;
+      const token = String(userSnapshot.data().fcmToken || '').trim();
+      if (token) recipients.push({ uid: userSnapshot.id, token });
+    }
+
+    if (recipients.length === 0) {
+      await jobRef.update({
+        status: 'FAILED',
+        failureReason: 'No FCM tokens found for joined players.',
+        failedAt: serverTime(),
+      });
+      return;
+    }
+
+    const message = buildJoinedMatchPush(matchId);
+    let successCount = 0;
+    let failureCount = joinedIds.length - recipients.length;
+    for (let offset = 0; offset < recipients.length; offset += 500) {
+      const chunk = recipients.slice(offset, offset + 500);
+      const response = await admin.messaging().sendEachForMulticast({
+        tokens: chunk.map((recipient) => recipient.token),
+        ...message,
+      });
+      successCount += response.successCount;
+      failureCount += response.failureCount;
+
+      const invalidTokenUpdates = [];
+      response.responses.forEach((result, index) => {
+        if (!result.success && result.error &&
+            ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']
+              .includes(result.error.code)) {
+          invalidTokenUpdates.push(
+            db.collection('users').doc(chunk[index].uid)
+              .update({ fcmToken: FV.delete() }).catch(() => {})
+          );
+        }
+      });
+      await Promise.all(invalidTokenUpdates);
+    }
+
+    await jobRef.update({
+      status: failureCount === 0 ? 'SENT' : 'PARTIAL',
+      successCount,
+      failureCount,
+      recipientCount: joinedIds.length,
+      sentAt: serverTime(),
+    });
+  } catch (error) {
+    console.error('[sendJoinedMatchPush] failed', {
+      jobId: event.params.jobId,
+      message: String(error?.message || error).slice(0, 300),
+    });
+    await jobRef.update({
+      status: 'FAILED',
+      failureReason: 'Push delivery failed. Check Cloud Functions logs.',
+      failedAt: serverTime(),
+    }).catch(() => {});
+    throw error;
+  }
 });
