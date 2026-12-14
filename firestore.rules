@@ -98,7 +98,7 @@ service cloud.firestore {
       allow list: if admin();
       allow create, update, delete: if admin();
     }
-    match /referral_claims/{id} { allow read, write: if admin(); }
+    match /referral_claims/{id} { allow get, list: if admin() || (signedIn() && (resource.data.referrerUid == request.auth.uid || resource.data.referredUid == request.auth.uid)); allow create, update, delete: if admin(); }
     match /deposit_rate_limits/{id} { allow read, write: if admin(); }
     match /withdrawal_rate_limits/{id} { allow read, write: if admin(); }
     match /result_settlements/{id} { allow read, write: if admin(); }
