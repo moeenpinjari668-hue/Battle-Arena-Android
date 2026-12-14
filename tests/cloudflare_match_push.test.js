@@ -15,7 +15,7 @@ test("joined recipients are derived only from this match entry rows and deduplic
     { data: {} },
     null,
   ];
-  assert.deepEqual(deriveJoinedRecipients(entries), ["player-1", "player-2"]);
+  assert.deepEqual(deriveJoinedRecipients(entries, "MATCH-A"), ["player-1", "player-2"]);
 });
 
 test("FCM payload is generic and contains no room credentials", () => {
