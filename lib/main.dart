@@ -6018,6 +6018,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = "";
+  String _depositSearch = "";
+  String _withdrawSearch = "";
   String _selectedMatchStatus = 'ALL';
   String? _selectedCreateMode;
   final _createTimeCtrl = TextEditingController();
@@ -7310,31 +7312,76 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   Widget _buildAnalyticsDashboard() {
-    final db = FirebaseFirestore.instance;
-    Widget metric(String title, String collection, {String? statusField, String? status}) {
-      Query<Map<String,dynamic>> q = db.collection(collection);
-      if (statusField != null && status != null) q = q.where(statusField, isEqualTo: status);
-      return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
-        stream: q.snapshots(),
-        builder: (context, snap) => Card(color: AppColors.surface, child: ListTile(
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-          trailing: Text(snap.hasData ? '${snap.data!.size}' : '—', style: const TextStyle(fontSize: 20, color: AppColors.gold, fontWeight: FontWeight.w900)),
-        )),
-      );
-    }
-    return ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('LIVE PLATFORM OVERVIEW', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
-      metric('Total registrations', 'users'),
-      metric('Deposit requests', 'deposit_requests'),
-      metric('Approved deposits', 'deposit_requests', statusField: 'status', status: 'APPROVED'),
-      metric('Pending deposits', 'deposit_requests', statusField: 'status', status: 'PENDING'),
-      metric('Rejected deposits', 'deposit_requests', statusField: 'status', status: 'REJECTED'),
-      metric('Withdrawal requests', 'withdrawals'),
-      metric('Pending withdrawals', 'withdrawals', statusField: 'status', status: 'PENDING'),
-      metric('Completed withdrawals', 'withdrawals', statusField: 'status', status: 'COMPLETED'),
-      metric('Referral attributions', 'referral_claims'),
-      metric('New registrations today', 'users'),
-      const Padding(padding: EdgeInsets.only(top: 8), child: Text('Counts are live document counts. Financial totals and day-bucket analytics require trusted aggregation records; this screen does not estimate them from partial client queries.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary))),
+    final db=FirebaseFirestore.instance;
+    return ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('LIVE PLATFORM FINANCIAL ANALYTICS',style:TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900)),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('deposit_requests').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Deposit analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now(); final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['timestamp']??d['createdAt'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final approved=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Deposits approved • lifetime','₹${sum(approved).toStringAsFixed(0)}'),
+            line('Approved deposit requests','${approved.length}'),
+            line('Pending deposit amount','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected deposit amount','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Deposits submitted today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('withdrawals').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Withdrawal analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['createdAt']??d['timestamp'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final paid=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='COMPLETED'||(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Withdrawals paid • lifetime','₹${sum(paid).toStringAsFixed(0)}'),
+            line('Pending withdrawals','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected withdrawals','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Withdrawal requests today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('users').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final users=snap.data!.docs.map((d)=>d.data()).toList();
+          final fresh=users.where((u){final v=u['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Registered users • total / today'),trailing:Text('${users.length} / $fresh',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('referral_claims').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final claims=snap.data!.docs.map((d)=>d.data()).toList();
+          final countToday=claims.where((d){final v=d['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          final bonus=claims.fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus • total / today count'),trailing:Text('${bonus.toStringAsFixed(0)} / $countToday',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      const Text('Totals are calculated from the currently readable Firestore request documents. Historical data missing timestamps is excluded from today totals.',style:TextStyle(fontSize:11,color:AppColors.textSecondary)),
     ]);
   }
 
@@ -7445,104 +7492,104 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
     Widget _buildDepositList(String status) {
     return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya taaki purane documents bhi dikhein
       stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
       builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snapshot.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['timestamp'] ?? (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['timestamp'] ?? (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
+        if (snapshot.hasError) return Center(child: Text('Deposit search failed: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final needle = _depositSearch.trim().toLowerCase();
+        final docs = snapshot.data!.docs.where((doc) {
+          if (needle.isEmpty) return true;
+          final d = doc.data() as Map<String,dynamic>;
+          return ['utr','userName','userPhone','userEmail','userId','paymentMethodId'].any((key) => (d[key] ?? '').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b) {
+          final da=a.data() as Map, db=b.data() as Map;
+          final ta=da['timestamp'] ?? da['createdAt']; final tb=db['timestamp'] ?? db['createdAt'];
+          final ma=ta is Timestamp ? ta.millisecondsSinceEpoch : 0;
+          final mb=tb is Timestamp ? tb.millisecondsSinceEpoch : 0;
+          return mb.compareTo(ma);
         });
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          itemBuilder: (ctx, i) {
-            final doc = docs[i];
-            final data = doc.data() as Map<String, dynamic>;
-            final amount = data['amount'] ?? 0;
-            final utr = data['utr'] ?? '---';
-            final userName = data['userName'] ?? 'Warrior';
-            final userPhone = data['userPhone'] ?? '---';
-            final base64Img = data['screenshotBase64'] as String?;
-            
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search UTR, UID, name, phone or email'), onChanged: (v) => setState(() => _depositSearch=v)),
+          const SizedBox(height: 8),
+          Text('${docs.length} matching $status deposit requests'),
+          const SizedBox(height: 8),
+          if(docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No matching deposit requests.')),
+          ...docs.map((doc) {
+            final data=doc.data() as Map<String,dynamic>;
+            final amount=data['amount'] ?? 0;
+            final utr=data['utr'] ?? '---';
+            final userName=data['userName'] ?? 'Warrior';
+            final userPhone=data['userPhone'] ?? '---';
+            final base64Img=data['screenshotBase64'] as String?;
             return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
-                  const SizedBox(height: 4),
-                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-                  Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: AppColors.cyan, side: const BorderSide(color: AppColors.cyan)), icon: const Icon(Icons.image, size: 16), label: const Text('View Screenshot', style: TextStyle(fontSize: 12)), onPressed: () => _viewScreenshotDialog(context, base64Img, utr, amount.toString(), userName)),
-                    const Spacer(),
-                    if (status == 'PENDING') ...[
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Deposit', () => _approveDeposit(context, doc)), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Deposit', doc), child: const Text('REJECT', style: TextStyle(fontWeight: FontWeight.w900))),
-                    ],
-                  ]),
-                ],
-              ),
+              margin: const EdgeInsets.only(bottom:12), padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='APPROVED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(userName,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:14)),Text(status,style:const TextStyle(fontWeight:FontWeight.w900))]),
+                Text('Phone: $userPhone • Amount: $amount Coins',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.bold)),
+                Text('UTR Ref: $utr',style:const TextStyle(fontSize:12,color:AppColors.cyan)),
+                if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
+                const SizedBox(height:10),
+                Row(children:[
+                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName)),
+                  const Spacer(),
+                  if(status=='PENDING') ...[
+                    ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
+                    const SizedBox(width:8),
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                  ],
+                ]),
+              ]),
             );
-          },
-        );
+          }),
+        ]);
       },
     );
   }
 
   Widget _buildWithdrawList(String status) {
     return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya
       stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: status).snapshots(),
-      builder: (ctx, snap) {
-        if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snap.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
+      builder: (ctx,snap) {
+        if(snap.hasError) return Center(child:Text('Withdrawal search failed: ${snap.error}'));
+        if(!snap.hasData) return const Center(child:PremiumLoadingView(compact:true));
+        final needle=_withdrawSearch.trim().toLowerCase();
+        final docs=snap.data!.docs.where((doc){
+          if(needle.isEmpty) return true;
+          final d=doc.data() as Map<String,dynamic>;
+          return ['upiId','userEmail','userId','userName','userPhone'].any((key)=>(d[key]??'').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b){
+          final da=a.data() as Map,db=b.data() as Map;
+          final ta=da['createdAt']; final tb=db['createdAt'];
+          final ma=ta is Timestamp?ta.millisecondsSinceEpoch:0;
+          final mb=tb is Timestamp?tb.millisecondsSinceEpoch:0;
+          return mb.compareTo(ma);
         });
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: docs.map((doc) {
-            final d = doc.data() as Map<String, dynamic>;
-            final upiId = d['upiId'] ?? '---';
-            final amount = d['amount'] ?? 0;
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search UPI ID, UID, name, phone or email'),onChanged:(v)=>setState(()=>_withdrawSearch=v)),
+          const SizedBox(height:8),
+          Text('${docs.length} matching $status withdrawal requests'),
+          const SizedBox(height:8),
+          if(docs.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('No matching withdrawal requests.')),
+          ...docs.map((doc){
+            final d=doc.data() as Map<String,dynamic>;
+            final upiId=d['upiId']??'---'; final amount=d['amount']??0;
             return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
-                  const SizedBox(height: 4),
-                  Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                  const SizedBox(height: 6),
-                  Row(children: [Text('Send to UPI: $upiId', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)), IconButton(icon: const Icon(Icons.copy, size: 16, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: upiId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!'))); })]),
-                  const SizedBox(height: 8),
-                  if (status == 'PENDING')
-                    Row(children: [
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Withdrawal', () => _approveWithdrawal(context, doc)), child: const Text('MARK AS PAID')),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Withdrawal', doc), child: const Text('REJECT & REFUND')),
-                    ]),
-                ],
-              ),
+              margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),
+              decoration:BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='COMPLETED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('Payout: $amount Coins',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:AppColors.gold)),Text(status)]),
+                Text('User Email: ${d['userEmail']??'—'}',style:const TextStyle(fontSize:12,color:AppColors.textSecondary)),
+                Row(children:[Expanded(child:Text('Send to UPI: $upiId',style:const TextStyle(fontWeight:FontWeight.bold,color:AppColors.cyan))),IconButton(icon:const Icon(Icons.copy,size:16,color:AppColors.cyan),onPressed:(){Clipboard.setData(ClipboardData(text:upiId.toString()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('UPI ID Copied!')));})]),
+                if(status=='PENDING') Row(children:[
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
+                  const SizedBox(width:8),
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
+                ]),
+              ]),
             );
-          }).toList(),
-        );
+          }),
+        ]);
       },
     );
   }
