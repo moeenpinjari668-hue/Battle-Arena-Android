@@ -191,7 +191,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(migrationRetry.alreadyCompleted, true);
   assert.equal(migrationRetry.updated, 0);
 
-  await seed("matches", "m-settle", { title: "Settlement Test", status: "UPCOMING" });
+  await seed("matches", "m-settle", {
+    title: "Settlement Test", status: "UPCOMING", matchTime: "Today, 05:30 PM",
+    scheduledAt: new Date("2026-12-15T12:00:00.000Z"),
+  });
   await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
   await seed("match_entries", "m-settle__user_player-1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
   await seed("match_entries", "m-settle__slot_2", { matchId: "m-settle", userId: "player-2", ign: "P2", gameUid: "222222", slot: 2, position: "SLOT 2", kills: 0, prizeWon: 0, result: "PENDING" });
@@ -200,6 +203,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
   assert.equal((await read("result_settlements", "m-settle")).data.status, "SETTLED");
   assert.equal((await read("matches", "m-settle")).data.status, "RESULTED");
+  assert.equal((await read("matches", "m-settle")).data.matchTime, "15 DEC 2026 • 05:30 PM");
   assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
   assert.deepEqual((await read("users", "player-1")).data.joinedMatches, ["m-join", "m-settle"]);
   assert.equal((await read("users", "player-1")).data.winningBalance, 60);
