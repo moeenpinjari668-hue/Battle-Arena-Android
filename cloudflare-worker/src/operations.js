@@ -11,6 +11,20 @@ export const PROTECTED_OPERATION_PATHS = [
 
 const now = () => new Date();
 const stamp = () => now();
+
+export function formatResultTimeIndia(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (!Number.isFinite(date.getTime())) throw new TypeError("Invalid result timestamp.");
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date).replace(/,/, " •").toUpperCase();
+}
 const hash = async (value) => {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(value)));
   return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
@@ -511,15 +525,7 @@ async function adminSettleMatch(db, claims, input) {
       }
     }
     const resultAt = stamp();
-    const resultTimeDisplay = new Intl.DateTimeFormat("en-IN", {
-      timeZone: "Asia/Kolkata",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: true,
-    }).format(resultAt).replace(/,/, " •").toUpperCase();
+    const resultTimeDisplay = formatResultTimeIndia(resultAt);
     writes.push(update(db, "matches", matchId, { status: "RESULTED", resultTime: resultTimeDisplay, resultNote: note, updatedAt: resultAt }));
     writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
     return { writes };
