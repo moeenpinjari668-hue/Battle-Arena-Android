@@ -510,7 +510,17 @@ async function adminSettleMatch(db, claims, input) {
         writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, { userId: uid, title: "Match Result Published!", desc: "You won " + r.prize + " Coins in " + (match.data.title || matchId) + ".", cat: "RESULT", color: "green", createdAt: stamp() }));
       }
     }
-    writes.push(update(db, "matches", matchId, { status: "RESULTED", resultTime: stamp().toISOString(), resultNote: note, updatedAt: stamp() }));
+    const resultAt = stamp();
+    const resultTimeDisplay = new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: true,
+    }).format(resultAt).replace(/,/, " •").toUpperCase();
+    writes.push(update(db, "matches", matchId, { status: "RESULTED", resultTime: resultTimeDisplay, resultNote: note, updatedAt: resultAt }));
     writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
     return { writes };
   });
