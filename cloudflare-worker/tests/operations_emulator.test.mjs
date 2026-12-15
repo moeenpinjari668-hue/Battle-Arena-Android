@@ -183,7 +183,9 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   });
   const migrationResult = await backfillRelativeResultTimes(db);
   assert.equal(migrationResult.updated, 2);
+  assert.equal((await read("matches", "m-legacy-free")).data.matchTime, "13 DEC 2026 • 06:00 PM");
   assert.equal((await read("matches", "m-legacy-free")).data.resultTime, "13 DEC 2026 • 06:30 PM");
+  assert.equal((await read("matches", "m-legacy-no-marker")).data.matchTime, "15 DEC 2026 • 08:00 PM");
   assert.equal((await read("matches", "m-legacy-no-marker")).data.resultTime, "15 DEC 2026 • 08:00 PM");
   const migrationRetry = await backfillRelativeResultTimes(db);
   assert.equal(migrationRetry.alreadyCompleted, true);
