@@ -561,6 +561,57 @@ async function adminSettleMatch(db, claims, input) {
   return { ok: true };
 }
 
+
+const RESULT_TIME_MIGRATION_ID = "result_time_backfill_v1";
+function isRelativeResultTime(value) {
+  return typeof value === "string" && /\\b(?:today|yesterday)\\b/i.test(value);
+}
+function validDate(value) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value;
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = new Date(value);
+    if (Number.isFinite(parsed.getTime())) return parsed;
+  }
+  return null;
+}
+
+// One-time, idempotent repair for legacy Resulted cards that stored relative labels
+// such as "Today". Prefer the actual settlement timestamp; scheduledAt is the
+// conservative legacy fallback for matches whose result was published the same day.
+export async function backfillRelativeResultTimes(db) {
+  const migration = await db.get("system_migrations", RESULT_TIME_MIGRATION_ID);
+  if (migration.exists) return { alreadyCompleted: true, updated: 0, skipped: 0 };
+  const matches = await db.query("matches", queryEq("status", "RESULTED", 1000));
+  if (matches.length >= 1000) {
+    fail(412, "Result-time backfill found 1,000 or more Resulted matches; pagination is required before migration.");
+  }
+  let updated = 0, skipped = 0;
+  for (const candidate of matches) {
+    await transaction(db, async (tx) => {
+      const currentSnap = await db.get("matches", candidate.id, tx);
+      if (!currentSnap.exists) return { writes: [] };
+      const current = currentSnap.data;
+      const label = current.resultTime || current.matchTime || "";
+      if (String(current.status || "").toUpperCase() !== "RESULTED" || !isRelativeResultTime(label)) {
+        return { writes: [] };
+      }
+      const settlement = await db.get("result_settlements", candidate.id, tx);
+      const timestamp = validDate(settlement.data?.settledAt) || validDate(current.scheduledAt);
+      if (!timestamp) { skipped++; return { writes: [] }; }
+      const display = formatResultTimeIndia(timestamp);
+      return { writes: [update(db, "matches", candidate.id, {
+        resultTime: display,
+        resultTimeBackfilledAt: stamp(),
+        resultTimeSource: settlement.data?.settledAt ? "settledAt" : "scheduledAt",
+      })] };
+    }).then((result) => { if (result.commit) updated++; });
+  }
+  await db.commit([setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
+    status: "COMPLETED", scanned: matches.length, updated, skippedNoTimestamp: skipped, completedAt: stamp(),
+  })]);
+  return { alreadyCompleted: false, scanned: matches.length, updated, skipped };
+}
+
 export async function dispatchProtectedOperation(env, path, claims, input) {
   const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
