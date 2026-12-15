@@ -181,13 +181,13 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.deepEqual((await read("users", "player-1")).data.joinedMatches, ["m-join", "m-settle"]);
   assert.equal((await read("users", "player-1")).data.winningBalance, 60);
   assert.equal((await read("users", "player-2")).data.winningBalance, 10);
+  const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
   const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
   const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
   assert.equal(firstPlace.data.result, "WIN");
   assert.equal(secondPlace.data.result, "LOSS");
   assert.equal(secondPlace.data.prizeWon, 5);
   assert.equal((await read("passbook", "WIN-m-settle-player-2")).data.amount, 5);
-  const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
   assert.equal(rosterRows.length, 2);
   assert.ok(rosterRows.some((row) => row.data.userId === "player-1" && row.data.gameUid === "111111"));
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
