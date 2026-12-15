@@ -27,7 +27,7 @@ export function buildFcmMessage(token, matchId, matchTitle, roomId, roomPassword
       token,
       notification: {
         title: NOTIFICATION_TITLE,
-        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)} - MATCH #${matchId}\n\nRoom ID : ${safeRoomId}\nPass : ${safePassword}`,
+        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)}\n\nRoom ID : ${safeRoomId}\nPass : ${safePassword}`,
       },
       // Credentials are intentionally only in the visible notification text,
       // never in FCM data fields or queue messages.
