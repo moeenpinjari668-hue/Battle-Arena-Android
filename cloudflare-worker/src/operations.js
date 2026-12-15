@@ -612,6 +612,13 @@ export async function backfillRelativeResultTimes(db) {
   return { alreadyCompleted: false, scanned: matches.length, updated, skipped };
 }
 
+export async function runScheduledResultTimeBackfill(env) {
+  if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) {
+    throw new Error("Backfill skipped: Worker Firebase configuration is missing.");
+  }
+  return backfillRelativeResultTimes(makeDb(env));
+}
+
 export async function dispatchProtectedOperation(env, path, claims, input) {
   const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
