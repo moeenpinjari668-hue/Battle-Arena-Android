@@ -178,7 +178,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     matchId: "m-legacy-free", status: "SETTLED", settledAt: new Date("2026-12-13T13:00:00.000Z"),
   });
   await seed("matches", "m-legacy-no-marker", {
-    title: "CS 1v1 OneTap", status: "RESULTED", resultTime: "Today, 08:00 PM",
+    title: "CS 1v1 OneTap", status: "RESULTED", resultTime: "Today, 08:00 PM", matchTime: "Today, 04:00 PM",
     scheduledAt: new Date("2026-12-15T14:30:00.000Z"),
   });
   const migrationResult = await backfillRelativeResultTimes(db);
