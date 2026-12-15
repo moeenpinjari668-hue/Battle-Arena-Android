@@ -9,6 +9,12 @@ on:
       - cloudflare-backend
       - cloudflare-match-push
       - fix/coordinated-backend-repair
+    paths:
+      - "lib/**"
+      - "assets/**"
+      - "android/**"
+      - "pubspec.yaml"
+      - "pubspec.lock"
 
 permissions:
   contents: read
