@@ -564,7 +564,7 @@ async function adminSettleMatch(db, claims, input) {
 
 const RESULT_TIME_MIGRATION_ID = "result_time_backfill_v1";
 function isRelativeResultTime(value) {
-  return typeof value === "string" && /\\b(?:today|yesterday)\\b/i.test(value);
+  return typeof value === "string" && (value.toLowerCase().includes("today") || value.toLowerCase().includes("yesterday"));
 }
 function validDate(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
