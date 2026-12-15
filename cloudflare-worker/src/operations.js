@@ -526,7 +526,13 @@ async function adminSettleMatch(db, claims, input) {
     }
     const resultAt = stamp();
     const resultTimeDisplay = formatResultTimeIndia(resultAt);
-    writes.push(update(db, "matches", matchId, { status: "RESULTED", resultTime: resultTimeDisplay, resultNote: note, updatedAt: resultAt }));
+    const scheduledAt = validDate(match.data.scheduledAt);
+    const matchTimeDisplay = scheduledAt ? formatResultTimeIndia(scheduledAt) : match.data.matchTime;
+    writes.push(update(db, "matches", matchId, {
+      status: "RESULTED",
+      ...(typeof matchTimeDisplay === "string" && matchTimeDisplay ? { matchTime: matchTimeDisplay } : {}),
+      resultTime: resultTimeDisplay, resultNote: note, updatedAt: resultAt,
+    }));
     writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
     return { writes };
   });
