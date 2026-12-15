@@ -1,5 +1,5 @@
 import { createPlayerProfile } from "./profile.js";
-import { dispatchProtectedOperation } from "./operations.js";
+import { dispatchProtectedOperation, runScheduledResultTimeBackfill } from "./operations.js";
 import { recordInstallAttribution } from "./attribution.js";
 import { consumeMatchPushQueue } from "./match_push.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
@@ -159,6 +159,11 @@ async function handle(request, env) {
 }
 
 export default {
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(runScheduledResultTimeBackfill(env).catch((error) => {
+      console.error("[result-time-backfill] failed", String(error?.message || error).slice(0, 500));
+    }));
+  },
   async queue(batch, env) {
     await consumeMatchPushQueue(batch, env);
   },
