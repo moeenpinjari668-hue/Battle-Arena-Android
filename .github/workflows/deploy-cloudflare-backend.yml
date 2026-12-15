@@ -33,7 +33,6 @@ jobs:
           node --check cloudflare-worker/src/operations.js
           node --check cloudflare-worker/src/match_push.js
           node --test tests/cloudflare_match_push.test.js
-          node --test cloudflare-worker/tests/*.test.mjs
           node --check cloudflare-worker/src/firestore_rest.js
           node --check cloudflare-worker/src/firestore_codec.js
           node --test cloudflare-worker/tests/*.test.mjs
