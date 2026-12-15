@@ -562,7 +562,7 @@ async function adminSettleMatch(db, claims, input) {
 }
 
 
-const RESULT_TIME_MIGRATION_ID = "result_time_backfill_v1";
+const RESULT_TIME_MIGRATION_ID = "result_time_backfill_v2";
 function isRelativeResultTime(value) {
   return typeof value === "string" && (value.toLowerCase().includes("today") || value.toLowerCase().includes("yesterday"));
 }
@@ -575,9 +575,8 @@ function validDate(value) {
   return null;
 }
 
-// One-time, idempotent repair for legacy Resulted cards that stored relative labels
-// such as "Today". Prefer the actual settlement timestamp; scheduledAt is the
-// conservative legacy fallback for matches whose result was published the same day.
+// Repair both date fields used by the existing APK:
+// Resulted match cards display matchTime, while My Matches history displays resultTime.
 export async function backfillRelativeResultTimes(db) {
   const migration = await db.get("system_migrations", RESULT_TIME_MIGRATION_ID);
   if (migration.exists) return { alreadyCompleted: true, updated: 0, skipped: 0 };
@@ -587,27 +586,44 @@ export async function backfillRelativeResultTimes(db) {
   }
   let updated = 0, skipped = 0;
   for (const candidate of matches) {
-    await transaction(db, async (tx) => {
+    const outcome = await transaction(db, async (tx) => {
       const currentSnap = await db.get("matches", candidate.id, tx);
-      if (!currentSnap.exists) return { writes: [] };
+      if (!currentSnap.exists) return { writes: [], changed: false, skipped: 0 };
       const current = currentSnap.data;
-      const label = current.resultTime || current.matchTime || "";
-      if (String(current.status || "").toUpperCase() !== "RESULTED" || !isRelativeResultTime(label)) {
-        return { writes: [] };
+      if (String(current.status || "").toUpperCase() !== "RESULTED") {
+        return { writes: [], changed: false, skipped: 0 };
+      }
+      const matchTimeRelative = isRelativeResultTime(current.matchTime);
+      const resultTimeRelative = isRelativeResultTime(current.resultTime);
+      if (!matchTimeRelative && !resultTimeRelative) {
+        return { writes: [], changed: false, skipped: 0 };
       }
       const settlement = await db.get("result_settlements", candidate.id, tx);
-      const timestamp = validDate(settlement.data?.settledAt) || validDate(current.scheduledAt);
-      if (!timestamp) { skipped++; return { writes: [] }; }
-      const display = formatResultTimeIndia(timestamp);
-      return { writes: [update(db, "matches", candidate.id, {
-        resultTime: display,
-        resultTimeBackfilledAt: stamp(),
-        resultTimeSource: settlement.data?.settledAt ? "settledAt" : "scheduledAt",
-      })] };
-    }).then((result) => { if (result.commit) updated++; });
+      const scheduledAt = validDate(current.scheduledAt);
+      const settledAt = validDate(settlement.data?.settledAt);
+      const fields = {};
+      let skippedFields = 0;
+      if (matchTimeRelative) {
+        if (scheduledAt) fields.matchTime = formatResultTimeIndia(scheduledAt);
+        else skippedFields++;
+      }
+      if (resultTimeRelative) {
+        const resultDate = settledAt || scheduledAt;
+        if (resultDate) fields.resultTime = formatResultTimeIndia(resultDate);
+        else skippedFields++;
+      }
+      if (!Object.keys(fields).length) return { writes: [], changed: false, skipped: skippedFields };
+      fields.resultTimeBackfilledAt = stamp();
+      if (matchTimeRelative && scheduledAt) fields.matchTimeBackfillSource = "scheduledAt";
+      if (resultTimeRelative) fields.resultTimeBackfillSource = settledAt ? "settledAt" : "scheduledAt";
+      return { writes: [update(db, "matches", candidate.id, fields)], changed: true, skipped: skippedFields };
+    });
+    if (outcome.commit) updated++;
+    skipped += outcome.result.skipped;
   }
   await db.commit([setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
-    status: "COMPLETED", scanned: matches.length, updated, skippedNoTimestamp: skipped, completedAt: stamp(),
+    status: skipped ? "COMPLETED_WITH_SKIPS" : "COMPLETED",
+    scanned: matches.length, updated, skippedNoTimestamp: skipped, completedAt: stamp(),
   })]);
   return { alreadyCompleted: false, scanned: matches.length, updated, skipped };
 }
