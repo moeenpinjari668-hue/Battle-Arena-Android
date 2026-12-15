@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FirestoreRest } from "../src/firestore_rest.js";
-import { dispatchProtectedOperation } from "../src/operations.js";
+import { dispatchProtectedOperation, backfillRelativeResultTimes } from "../src/operations.js";
 import { createPlayerProfile } from "../src/profile.js";
 import { recordInstallAttribution } from "../src/attribution.js";
 
@@ -167,6 +167,27 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const repeatCancel = await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Retry" });
   assert.equal(repeatCancel.alreadyCancelled, true);
   assert.equal((await read("users", "player-2")).data.depositBalance, 25);
+
+
+  // One-time migration repairs legacy relative Resulted labels using real timestamps.
+  await seed("matches", "m-legacy-free", {
+    title: "Free Match", status: "RESULTED", resultTime: "Today, 06:30 PM",
+    matchTime: "Today, 04:00 PM", scheduledAt: new Date("2026-12-13T12:30:00.000Z"),
+  });
+  await seed("result_settlements", "m-legacy-free", {
+    matchId: "m-legacy-free", status: "SETTLED", settledAt: new Date("2026-12-13T13:00:00.000Z"),
+  });
+  await seed("matches", "m-legacy-no-marker", {
+    title: "CS 1v1 OneTap", status: "RESULTED", resultTime: "Today, 08:00 PM",
+    scheduledAt: new Date("2026-12-15T14:30:00.000Z"),
+  });
+  const migrationResult = await backfillRelativeResultTimes(db);
+  assert.equal(migrationResult.updated, 2);
+  assert.equal((await read("matches", "m-legacy-free")).data.resultTime, "13 DEC 2026 • 06:30 PM");
+  assert.equal((await read("matches", "m-legacy-no-marker")).data.resultTime, "15 DEC 2026 • 08:00 PM");
+  const migrationRetry = await backfillRelativeResultTimes(db);
+  assert.equal(migrationRetry.alreadyCompleted, true);
+  assert.equal(migrationRetry.updated, 0);
 
   await seed("matches", "m-settle", { title: "Settlement Test", status: "UPCOMING" });
   await seed("match_entries", "m-settle__slot_1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
