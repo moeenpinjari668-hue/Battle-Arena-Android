@@ -59,6 +59,9 @@ jobs:
 
       - name: Smoke test deployed Worker
         run: |
-          curl --fail --silent --show-error https://battle-arena-backend.moeenpinjari668.workers.dev/health | grep -q '"ok":true'
+          health=$(curl --fail --silent --show-error https://battle-arena-backend.moeenpinjari668.workers.dev/health)
+          echo "$health"
+          echo "$health" | grep -q '"ok":true'
+          echo "$health" | grep -q '"resultTimeBackfill"'
           status=$(curl --silent --output /tmp/worker-auth-check.json --write-out '%{http_code}' -X POST https://battle-arena-backend.moeenpinjari668.workers.dev/v1/ensureProfile -H 'content-type: application/json' -d '{}')
           test "$status" = "401"
