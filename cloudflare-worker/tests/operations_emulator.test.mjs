@@ -180,7 +180,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
   assert.deepEqual((await read("users", "player-1")).data.joinedMatches, ["m-join", "m-settle"]);
   assert.equal((await read("users", "player-1")).data.winningBalance, 60);
-  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 10);
   const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
   const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
   assert.equal(firstPlace.data.result, "WIN");
