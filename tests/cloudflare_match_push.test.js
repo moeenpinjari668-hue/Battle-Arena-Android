@@ -22,7 +22,7 @@ test("FCM notification includes the published room credentials in its visible te
   const payload = buildFcmMessage("fcm-device-token", "MATCH-A", "Full Map Solo || Skin Off || Horse Ban ❌", "1020202", "000");
   const serialized = JSON.stringify(payload);
   assert.equal(payload.message.notification.title, "🚀 Your Match Room Details Available 🔥");
-  assert.match(payload.message.notification.body, /^Full Map Solo \\|\\| Skin Off \\|\\| Horse Ban ❌\\n/);
+  assert.equal(payload.message.notification.body.split("\n\n")[0], "Full Map Solo || Skin Off || Horse Ban ❌");
   assert.match(payload.message.notification.body, /Room ID : 1020202/);
   assert.match(payload.message.notification.body, /Pass : 000/);
   assert.doesNotMatch(payload.message.notification.body, /MATCH #/);
