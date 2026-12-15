@@ -47,17 +47,9 @@ jobs:
         run: npx firebase emulators:exec --only firestore --project demo-battle-arena-worker "FIREBASE_PROJECT_ID=demo-battle-arena-worker FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node --test cloudflare-worker/tests/operations_emulator.test.mjs"
       - name: Install Wrangler
         run: npm install --global wrangler@4
-      - name: Upload Firebase service account as Worker secret
-        working-directory: cloudflare-worker
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          test -n "$CLOUDFLARE_API_TOKEN"
-          test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$FIREBASE_SERVICE_ACCOUNT"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | wrangler secret put FIREBASE_SERVICE_ACCOUNT
+      # FIREBASE_SERVICE_ACCOUNT is already provisioned on the Worker.
+      # Do not rewrite it on every deployment: versioned Workers reject secret edits
+      # until the latest version is deployed.
       - name: Deploy Worker
         working-directory: cloudflare-worker
         env:
