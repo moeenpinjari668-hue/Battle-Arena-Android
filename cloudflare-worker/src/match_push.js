@@ -1,8 +1,7 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
 
-const GENERIC_TITLE = "Room Details Available";
-const GENERIC_BODY = "Your match room details are available. Open Battle Arena to view them.";
+const NOTIFICATION_TITLE = "🚀 Your Match Room Details Available 🔥";
 
 export function deriveJoinedRecipients(entries, matchId) {
   return [...new Set((Array.isArray(entries) ? entries : [])
@@ -20,15 +19,15 @@ function cleanCredential(value, field) {
   return cleaned;
 }
 
-export function buildFcmMessage(token, matchId, roomId, roomPassword) {
+export function buildFcmMessage(token, matchId, matchTitle, roomId, roomPassword) {
   const safeRoomId = cleanCredential(roomId, "roomId");
   const safePassword = cleanCredential(roomPassword, "roomPassword");
   return {
     message: {
       token,
       notification: {
-        title: GENERIC_TITLE,
-        body: `${GENERIC_BODY}\n\n🚀Room ID :${safeRoomId}\n\nPASS : ${safePassword}🔥`,
+        title: NOTIFICATION_TITLE,
+        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)} - MATCH #${matchId}\n\nRoom ID : ${safeRoomId}\nPass : ${safePassword}`,
       },
       // Credentials are intentionally only in the visible notification text,
       // never in FCM data fields or queue messages.
@@ -58,7 +57,7 @@ function equalQuery(field, value, limit = 300) {
   };
 }
 
-async function sendFcm(env, token, matchId, roomId, roomPassword) {
+async function sendFcm(env, token, matchId, matchTitle, roomId, roomPassword) {
   const accessToken = await serviceToken(env);
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
@@ -68,7 +67,7 @@ async function sendFcm(env, token, matchId, roomId, roomPassword) {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(buildFcmMessage(token, matchId, roomId, roomPassword)),
+      body: JSON.stringify(buildFcmMessage(token, matchId, matchTitle, roomId, roomPassword)),
     },
   );
   const result = await response.json().catch(() => ({}));
@@ -89,7 +88,7 @@ async function deliveryId(matchId, uid) {
   return [...new Uint8Array(bytes)].map((v) => v.toString(16).padStart(2, "0")).join("");
 }
 
-async function deliverToPlayer(db, env, matchId, uid, roomId, roomPassword) {
+async function deliverToPlayer(db, env, matchId, matchTitle, uid, roomId, roomPassword) {
   const user = await db.get("users", uid);
   if (!user.exists || user.data.isBlocked === true ||
       user.data.role === "admin" || user.data.isAdmin === true) return "SKIPPED";
@@ -115,7 +114,7 @@ async function deliverToPlayer(db, env, matchId, uid, roomId, roomPassword) {
   }
 
   try {
-    const fcmMessageName = await sendFcm(env, token, matchId, roomId, roomPassword);
+    const fcmMessageName = await sendFcm(env, token, matchId, matchTitle, roomId, roomPassword);
     await db.commit([
       db.updateWrite("match_push_deliveries", id, {
         status: "SENT",
@@ -141,6 +140,10 @@ export async function processMatchPush(env, payload) {
   if (!secret.exists) throw new Error("Published match secrets were not found.");
   const roomId = cleanCredential(secret.data.roomId, "roomId");
   const roomPassword = cleanCredential(secret.data.roomPassword, "roomPassword");
+  const match = await db.get("matches", matchId);
+  const matchTitle = match?.exists && typeof match.data.title === "string" && match.data.title.trim()
+    ? match.data.title.trim().slice(0, 120)
+    : "Battle Arena Match";
 
   const entries = await db.query("match_entries", equalQuery("matchId", matchId, 300));
   if (entries.length >= 300) {
@@ -150,7 +153,7 @@ export async function processMatchPush(env, payload) {
   const joinedUids = deriveJoinedRecipients(entries, matchId);
   const results = { matchId, joined: joinedUids.length, sent: 0, duplicate: 0, skipped: 0 };
   for (const uid of joinedUids) {
-    const status = await deliverToPlayer(db, env, matchId, uid, roomId, roomPassword);
+    const status = await deliverToPlayer(db, env, matchId, matchTitle, uid, roomId, roomPassword);
     if (status === "SENT") results.sent += 1;
     else if (status === "DUPLICATE") results.duplicate += 1;
     else results.skipped += 1;
