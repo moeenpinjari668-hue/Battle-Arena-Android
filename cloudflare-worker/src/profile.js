@@ -124,12 +124,15 @@ export async function createPlayerProfile(env, uid, claims, input) {
       const referrerUid = referralSnap.data.uid;
       const referrerSnap = await db.get("users", referrerUid, tx);
       if (referrerSnap.exists && referrerSnap.data.isBlocked !== true && referrerSnap.data.role !== "admin" && referrerSnap.data.isAdmin !== true) {
-        const referrer = referrerSnap.data;
-        const walletTotal = Number(referrer.depositBalance || 0) + Number(referrer.winningBalance || 0) + Number(referrer.systemBalance || 0);
-        writes.push(db.updateWrite("users", referrerUid, { winningBalance: Number(referrer.winningBalance || 0) + 5, totalBalance: walletTotal + 5 }, { merge: true }));
-        writes.push(db.createWrite("referral_claims", uid, { referredUid: uid, referrerUid, code: referralCode, bonus: 5, createdAt: new Date() }));
-        writes.push(db.createWrite("passbook", "REF-" + uid, { userId: referrerUid, type: "REFERRAL_BONUS", amount: 5, title: "Referral Bonus from " + name, operationId: "REF-" + uid, createdAt: new Date() }));
-        writes.push(db.createWrite("notifications", "REF-" + uid, { userId: referrerUid, title: "Referral Bonus!", desc: "You earned 5 Coins because " + name + " joined using your code.", cat: "WALLET", createdAt: new Date() }));
+        writes.push(db.createWrite("referral_claims", uid, {
+          referredUid: uid, referrerUid, code: referralCode, bonus: 0,
+          status: "PENDING", referredName: name, createdAt: new Date(),
+        }));
+        writes.push(db.createWrite("notifications", "REF-JOIN-" + uid, {
+          userId: referrerUid, title: "New Referral Joined!",
+          desc: name + " joined Battle Arena using your referral code. Earn 5 Coins after their first match is completed.",
+          cat: "REFERRAL", createdAt: new Date(),
+        }));
         referralApplied = true;
         appliedReferrerUid = referrerUid;
       }
