@@ -509,13 +509,29 @@ async function adminSettleMatch(db, claims, input) {
     if (grouped.size > 80 || grouped.size !== results.size) fail(400, "Provide exactly one result for every joined player (maximum 80).");
     for (const uid of grouped.keys()) if (!results.has(uid)) fail(400, "Missing result for " + uid + ".");
     const writes = [];
-    for (const [uid, docs] of grouped) {
+    const referralCredits = new Map();
+    const pendingReferralRewards = [];
+    for (const uid of grouped.keys()) {
+      const claim = await db.get("referral_claims", uid, tx);
+      if (!claim.exists || claim.data.status !== "PENDING" || !claim.data.referrerUid || claim.data.referrerUid === uid) continue;
+      const referrerUid = String(claim.data.referrerUid);
+      const referrer = await db.get("users", referrerUid, tx);
+      if (!referrer.exists || referrer.data.isBlocked === true || referrer.data.role === "admin" || referrer.data.isAdmin === true) continue;
+      referralCredits.set(referrerUid, (referralCredits.get(referrerUid) || 0) + 5);
+      pendingReferralRewards.push({ referredUid: uid, referrerUid, claim });
+    }
+    const participantUsers = new Map();
+    for (const uid of grouped.keys()) {
       const user = await db.get("users", uid, tx);
       if (!user.exists) fail(404, "Player not found: " + uid);
-      const u = user.data, r = results.get(uid), playerKey = await hash(matchId + "|" + uid);
+      participantUsers.set(uid, user.data);
+    }
+    for (const [uid, docs] of grouped) {
+      const u = participantUsers.get(uid), r = results.get(uid), playerKey = await hash(matchId + "|" + uid);
       const rosterId = matchId + "__" + playerKey, won = r.rank === 1, hasPrize = r.prize > 0;
       const joinedMatches = [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])];
-      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize, totalBalance: totals(u) + r.prize, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
+      const referralBonus = referralCredits.get(uid) || 0;
+      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize + referralBonus, totalBalance: totals(u) + r.prize + referralBonus, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
       writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), gameUid: String(docs[0].data.gameUid || ""), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
@@ -523,6 +539,32 @@ async function adminSettleMatch(db, claims, input) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
         writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, { userId: uid, title: "Match Result Published!", desc: "You won " + r.prize + " Coins in " + (match.data.title || matchId) + ".", cat: "RESULT", color: "green", createdAt: stamp() }));
       }
+    }
+    for (const reward of pendingReferralRewards) {
+      const claim = reward.claim.data;
+      writes.push(update(db, "referral_claims", reward.referredUid, {
+        status: "REWARDED", bonus: 5, rewardMatchId: matchId, rewardedAt: stamp(),
+      }));
+      writes.push(create(db, "passbook", "REF-" + reward.referredUid, {
+        userId: reward.referrerUid, type: "REFERRAL_BONUS", amount: 5,
+        title: "Referral Bonus from " + String(claim.referredName || reward.referredUid),
+        operationId: "REF-" + reward.referredUid, matchId, createdAt: stamp(),
+      }));
+      writes.push(create(db, "notifications", "REF-REWARD-" + reward.referredUid, {
+        userId: reward.referrerUid, title: "Referral Reward!",
+        desc: "You earned 5 Coins because " + String(claim.referredName || reward.referredUid) + " completed their first match.",
+        cat: "WALLET", createdAt: stamp(),
+      }));
+    }
+    for (const [referrerUid, credit] of referralCredits) {
+      if (grouped.has(referrerUid)) continue;
+      const referrer = await db.get("users", referrerUid, tx);
+      if (!referrer.exists) continue;
+      const u = referrer.data;
+      writes.push(update(db, "users", referrerUid, {
+        winningBalance: amount(u.winningBalance || 0) + credit,
+        totalBalance: totals(u) + credit,
+      }));
     }
     const resultAt = stamp();
     const resultTimeDisplay = formatResultTimeIndia(resultAt);
