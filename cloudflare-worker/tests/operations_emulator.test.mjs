@@ -58,20 +58,23 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(registration.created, true);
   assert.equal(registration.referralApplied, true);
   assert.equal((await read("users", "player-3")).data.totalBalance, 0);
-  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 0);
   assert.equal((await read("referral_claims", "player-3")).data.referrerUid, "player-2");
-  assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
+  assert.equal((await read("referral_claims", "player-3")).data.status, "PENDING");
+  assert.equal((await read("referral_claims", "player-3")).data.bonus, 0);
+  assert.equal((await read("passbook", "REF-player-3")).exists, false);
+  assert.equal((await read("notifications", "REF-JOIN-player-3")).data.cat, "REFERRAL");
   assert.equal((await read("attribution_events", "registration_player-3")).data.eventType, "SUCCESSFUL_REGISTRATION");
   assert.equal((await read("attribution_events", "registration_player-3")).data.referrerUid, "player-2");
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
   assert.equal(registrationRetry.created, false);
-  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 0);
   await seed("referral_claims", "player-4", { referredUid: "player-4", referrerUid: "player-2", code: "PLAYER2-REF", bonus: 5 });
   await seed("passbook", "REF-player-4", { userId: "player-2", type: "REFERRAL_BONUS", amount: 5 });
   const legacyReferral = await createPlayerProfile(env, "player-4", { sub: "player-4", email: "p4@example.test" }, { name: "Legacy Player", phone: "9999999996", referralCode: "PLAYER2-REF" });
   assert.equal(legacyReferral.created, true);
   assert.equal(legacyReferral.referralApplied, false);
-  assert.equal((await read("users", "player-2")).data.winningBalance, 5);
+  assert.equal((await read("users", "player-2")).data.winningBalance, 0);
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
@@ -199,7 +202,9 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("match_entries", "m-settle__user_player-1", { matchId: "m-settle", userId: "player-1", ign: "P1", gameUid: "111111", slot: 1, position: "SLOT 1", kills: 0, prizeWon: 0, result: "PENDING" });
   await seed("match_entries", "m-settle__slot_2", { matchId: "m-settle", userId: "player-2", ign: "P2", gameUid: "222222", slot: 2, position: "SLOT 2", kills: 0, prizeWon: 0, result: "PENDING" });
   await seed("match_entries", "m-settle__user_player-2", { matchId: "m-settle", userId: "player-2", ign: "P2", gameUid: "222222", slot: 2, position: "SLOT 2", kills: 0, prizeWon: 0, result: "PENDING" });
-  const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }, { userId: "player-2", kills: 2, rank: 2, prize: 5 }] };
+  await seed("match_entries", "m-settle__slot_3", { matchId: "m-settle", userId: "player-3", ign: "P3", gameUid: "333333", slot: 3, position: "SLOT 3", kills: 0, prizeWon: 0, result: "PENDING" });
+  await seed("match_entries", "m-settle__user_player-3", { matchId: "m-settle", userId: "player-3", ign: "P3", gameUid: "333333", slot: 3, position: "SLOT 3", kills: 0, prizeWon: 0, result: "PENDING" });
+  const settlementInput = { matchId: "m-settle", resultNote: "Test result", results: [{ userId: "player-1", kills: 5, rank: 1, prize: 10 }, { userId: "player-2", kills: 2, rank: 2, prize: 5 }, { userId: "player-3", kills: 1, rank: 3, prize: 0 }] };
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, settlementInput);
   assert.equal((await read("result_settlements", "m-settle")).data.status, "SETTLED");
   assert.equal((await read("matches", "m-settle")).data.status, "RESULTED");
@@ -208,6 +213,12 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.deepEqual((await read("users", "player-1")).data.joinedMatches, ["m-join", "m-settle"]);
   assert.equal((await read("users", "player-1")).data.winningBalance, 60);
   assert.equal((await read("users", "player-2")).data.winningBalance, 10);
+  assert.equal((await read("referral_claims", "player-3")).data.status, "REWARDED");
+  assert.equal((await read("referral_claims", "player-3")).data.bonus, 5);
+  assert.equal((await read("referral_claims", "player-3")).data.rewardMatchId, "m-settle");
+  assert.equal((await read("passbook", "REF-player-3")).data.amount, 5);
+  assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
+  assert.equal((await read("notifications", "REF-REWARD-player-3")).data.cat, "WALLET");
   const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
   const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
   const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
@@ -215,10 +226,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(secondPlace.data.result, "LOSS");
   assert.equal(secondPlace.data.prizeWon, 5);
   assert.equal((await read("passbook", "WIN-m-settle-player-2")).data.amount, 5);
-  assert.equal(rosterRows.length, 2);
+  assert.equal(rosterRows.length, 3);
   assert.ok(rosterRows.some((row) => row.data.userId === "player-1" && row.data.gameUid === "111111"));
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
-  assert.equal(boardRows.length, 2);
+  assert.equal(boardRows.length, 3);
   const playerOneBoard = boardRows.find((row) => row.data.userId === "player-1");
   assert.equal(playerOneBoard.data.totalKills, 5);
   assert.equal(playerOneBoard.data.totalWonCoins, 10);
