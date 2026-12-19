@@ -2696,7 +2696,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final user = FirebaseAuth.instance.currentUser;
 
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+      stream: FirebaseFirestore.instance.collection('matches')
+          .where('status', whereIn: ['ONGOING', 'UPCOMING']).snapshots(),
       builder: (context, matchSnapshots) {
         final List<TournamentMatch> dynamicMatches = [];
 
@@ -3177,6 +3178,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     String filter = 'UPCOMING';
                     if (_tabController.index == 0) filter = 'ONGOING';
                     if (_tabController.index == 2) filter = 'RESULTED';
+                    if (filter == 'RESULTED') {
+                      return PagedResultedMatchesList(
+                        freeOnly: _showOnlyFree,
+                        shrinkWrap: true,
+                      );
+                    }
 
                     var matches = dynamicMatches.where((m) => m.status == filter).toList();
                     if (filter == 'RESULTED') {
@@ -3221,6 +3228,145 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 }
 
+class PagedResultedMatchesList extends StatefulWidget {
+  final GameModeItem? mode;
+  final bool freeOnly;
+  final bool shrinkWrap;
+
+  const PagedResultedMatchesList({
+    super.key,
+    this.mode,
+    this.freeOnly = false,
+    this.shrinkWrap = false,
+  });
+
+  @override
+  State<PagedResultedMatchesList> createState() => _PagedResultedMatchesListState();
+}
+
+class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
+  static const int _pageSize = 10;
+  final List<TournamentMatch> _matches = [];
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  bool _loading = false;
+  bool _hasMore = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNextPage();
+  }
+
+  @override
+  void didUpdateWidget(covariant PagedResultedMatchesList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode?.title != widget.mode?.title || oldWidget.freeOnly != widget.freeOnly) {
+      _matches.clear();
+      _lastDocument = null;
+      _hasMore = true;
+      _error = null;
+      _loadNextPage();
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      while (_matches.length < _pageSize && _hasMore) {
+        Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+            .collection('matches')
+            .where('status', isEqualTo: 'RESULTED')
+            .orderBy('scheduledAt', descending: true)
+            .limit(_pageSize);
+        if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+        final page = await query.get();
+        if (page.docs.isEmpty) {
+          _hasMore = false;
+          break;
+        }
+        _lastDocument = page.docs.last;
+        if (page.docs.length < _pageSize) _hasMore = false;
+
+        for (final doc in page.docs) {
+          final data = doc.data();
+          final modeData = kGameModes.firstWhere(
+            (item) => item.title.toUpperCase() == String(data['mode'] ?? '').toUpperCase(),
+            orElse: () => kGameModes.first,
+          );
+          final match = TournamentMatch(
+            id: doc.id,
+            title: data['title'] ?? '',
+            mode: data['mode'] ?? '',
+            map: data['map'] ?? '',
+            version: data['version'] ?? 'FF MAX',
+            banner: data['banner'] ?? modeData.banner,
+            prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+            perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+            entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+            totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
+            filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+            matchTime: data['matchTime'] ?? '',
+            scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
+            status: data['status'] ?? 'RESULTED',
+            roomId: 'TBD',
+            roomPassword: 'TBD',
+            resultTime: data['resultTime'],
+            resultNote: data['resultNote'],
+          );
+          if (widget.freeOnly && match.entryFee != 0) continue;
+          if (widget.mode != null && !_matchBelongsToGameMode(match, widget.mode!)) continue;
+          _matches.add(match);
+          if (_matches.length >= _pageSize) break;
+        }
+      }
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_matches.isEmpty && _loading) {
+      return const Center(child: PremiumLoadingView(compact: true));
+    }
+    if (_matches.isEmpty && _error != null) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text('Results could not be loaded: $_error', style: const TextStyle(color: AppColors.textSecondary)),
+      ));
+    }
+    if (_matches.isEmpty) {
+      return const Center(child: Text('No resulted matches yet.', style: TextStyle(color: AppColors.textSecondary)));
+    }
+
+    return ListView.builder(
+      shrinkWrap: widget.shrinkWrap,
+      physics: widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      itemCount: _matches.length + (_hasMore || _loading || _error != null ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == _matches.length) {
+          if (_error != null) {
+            return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING RESULTS'));
+          }
+          if (_loading) {
+            return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+          }
+          return Center(child: TextButton.icon(
+            onPressed: _loadNextPage,
+            icon: const Icon(Icons.expand_more),
+            label: const Text('LOAD NEXT 10 RESULTS'),
+          ));
+        }
+        return TournamentMatchCard(match: _matches[index]);
+      },
+    );
+  }
+}
+
 class ModeContestsScreen extends StatelessWidget {
   final GameModeItem mode;
   const ModeContestsScreen({super.key, required this.mode});
@@ -3249,7 +3395,8 @@ class ModeContestsScreen extends StatelessWidget {
           ),
         ),
         body: StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+          stream: FirebaseFirestore.instance.collection('matches')
+            .where('status', whereIn: ['ONGOING', 'UPCOMING']).snapshots(),
           builder: (context, matchSnapshots) {
             final List<TournamentMatch> allDynamicMatches = [];
 
@@ -3314,7 +3461,7 @@ class ModeContestsScreen extends StatelessWidget {
               children: [
                 _buildMatchList(ongoing, 'No ongoing matches for this mode.'),
                 _buildMatchList(upcoming, 'No upcoming matches for this mode.'),
-                _buildMatchList(resulted, 'No resulted matches for this mode.'),
+                PagedResultedMatchesList(mode: mode),
               ],
             );
           },
