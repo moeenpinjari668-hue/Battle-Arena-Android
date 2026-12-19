@@ -1909,9 +1909,9 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _buildTutorialStep('1', 'Add 🪙 Coins', 'Go to Wallet and add coins using UPI.'),
+                  _buildTutorialStep('1', 'Add 🪙 Coins', 'Go to Wallet and add 🪙 Coins using UPI.'),
                   _buildTutorialStep('2', 'Join Match', 'Select a match, pick your slot, and enter your IGN.'),
-                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win coins!'),
+                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win 🪙 Coins!'),
                   const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
@@ -5573,7 +5573,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
               context,
               MaterialPageRoute(builder: (_) => const PassbookScreen()),
             ),
-            tooltip: 'Coin History',
+            tooltip: '🪙 Coin History',
           ),
         ],
       ),
@@ -6210,7 +6210,7 @@ class PassbookScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('COIN HISTORY'),
+        title: const Text('🪙 COIN HISTORY'),
         backgroundColor: AppColors.surface,
       ),
       body: StreamBuilder<QuerySnapshot>(
