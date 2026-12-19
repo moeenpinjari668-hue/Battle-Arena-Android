@@ -3250,6 +3250,8 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
   QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
   bool _loading = false;
   bool _hasMore = true;
+  bool _profileReady = false;
+  DateTime _accountCreatedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Object? _error;
 
   @override
@@ -5051,7 +5053,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -9623,7 +9625,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       }, onError: (error) {
         debugPrint('Notification read markers failed: $error');
       });
-      _loadNextPage();
+      _loadAccountCreatedAt(user.uid);
     }
   }
 
@@ -9633,13 +9635,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.dispose();
   }
 
+  Future<void> _loadAccountCreatedAt(String uid) async {
+    try {
+      final profile = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final value = profile.data()?['createdAt'];
+      if (value is Timestamp) {
+        _accountCreatedAt = value.toDate();
+      } else if (value is DateTime) {
+        _accountCreatedAt = value;
+      }
+      if (!mounted) return;
+      setState(() => _profileReady = true);
+      await _loadNextPage();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _profileReady = true;
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
   Future<void> _loadNextPage() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _loading || !_hasMore) return;
+    if (user == null || !_profileReady || _loading || !_hasMore) return;
     setState(() { _loading = true; _error = null; });
     try {
       Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('notifications')
           .where('userId', whereIn: [user.uid, 'ALL'])
+          .where('createdAt', isGreaterThanOrEqualTo: _accountCreatedAt)
           .orderBy('createdAt', descending: true)
           .limit(_pageSize);
       if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
