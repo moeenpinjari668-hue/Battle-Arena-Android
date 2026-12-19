@@ -1179,7 +1179,7 @@ async function adminUpdateMatch(db, claims, input) {
   if (!current.exists) fail(404, "Match not found.");
   const oldSchedule = validDate(current.data.scheduledAt)?.getTime()
     || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
-  const payload = matchPayload({ ...input, mode: current.data.mode || "SOLO" }, claims, { requireFuture: String(current.data.status || "").toUpperCase() === "UPCOMING" });
+  const payload = matchPayload({ ...input, mode: current.data.mode || "SOLO", totalSlots: current.data.totalSlots ?? 48 }, claims, { requireFuture: String(current.data.status || "").toUpperCase() === "UPCOMING" });
   delete payload.mode; // Existing edit form does not change game mode.
   delete payload.version;
   delete payload.banner;
