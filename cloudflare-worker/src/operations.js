@@ -1332,19 +1332,28 @@ async function queueGlobalMatchNotice(db, id, title, body, matchId) {
   }));
   if (writes.length) await db.commit(writes);
 }
-async function queuePrivateMatchPush(db, id, userIds, title, body, matchId) {
+async function queuePrivateMatchPush(db, prefix, userIds, title, body, matchId) {
   const ids = [...new Set((Array.isArray(userIds) ? userIds : [])
     .filter((uid) => typeof uid === "string" && uid.length > 0))];
-  if (!ids.length) return;
-  const job = await db.get("push_notifications", id);
-  if (!job.exists) await db.commit([create(db, "push_notifications", id, {
-    title, body, target: "USERS", userIds: ids, matchId,
-    status: "PENDING", createdAt: stamp(), sourceEventId: id,
-  })]);
-  else if (job.data.status === "CANCELLED") await db.commit([update(db, "push_notifications", id, {
-    title, body, target: "USERS", userIds: ids, matchId,
-    status: "PENDING", createdAt: stamp(), sourceEventId: id, cancelledAt: null,
-  })]);
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const chunk = ids.slice(offset, offset + 100);
+    const jobIds = chunk.map((uid) => prefix + "-" + uid);
+    const existing = await db.batchGet("push_notifications", jobIds);
+    const byId = new Map(existing.filter((row) => row.exists).map((row) => [row.id, row]));
+    const writes = [];
+    for (let i = 0; i < chunk.length; i++) {
+      const uid = chunk[i], id = jobIds[i], current = byId.get(id);
+      const jobData = {
+        title, body, target: "USERS", userIds: [uid], matchId,
+        status: "PENDING", createdAt: stamp(), sourceEventId: id,
+      };
+      if (!current) writes.push(create(db, "push_notifications", id, jobData));
+      else if (current.data.status === "CANCELLED") writes.push(update(db, "push_notifications", id, {
+        ...jobData, cancelledAt: null,
+      }));
+    }
+    if (writes.length) await db.commit(writes);
+  }
 }
 async function adminUpdateMatch(db, claims, input) {
   admin(claims);
