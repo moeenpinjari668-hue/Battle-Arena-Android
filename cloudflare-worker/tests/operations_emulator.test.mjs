@@ -338,4 +338,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     position: "SLOT 1", operationId: "JOIN_LOW_SLOTS_1",
   });
   assert.equal((await read("push_notifications", "MATCH-SLOTS-m-low-slots-1")).data.status, "PENDING");
+
+  const soonSchedule = new Date(Date.now() + 4 * 60000);
+  await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    matchId: "m-admin-soon", title: "Soon Match", mode: "SOLO", map: "Bermuda",
+    matchTime: "Today, 07:00 PM", scheduledAt: soonSchedule,
+    entryFee: 20, prizePool: 100, perKill: 10, totalSlots: 10,
+    banner: "assets/banner_01.png",
+  });
+  const soonId = "MATCH-START-m-admin-soon-" + soonSchedule.getTime();
+  assert.equal((await read("push_notifications", soonId)).data.status, "PENDING");
 });
