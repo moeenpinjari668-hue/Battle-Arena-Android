@@ -1373,7 +1373,15 @@ async function adminUpdateMatch(db, claims, input) {
   // Legacy room credentials must not remain in the publicly readable match document.
   payload.roomId = null;
   payload.roomPassword = null;
+  const clearRoomSecrets = input.clearRoomSecrets === true;
+  const [secret, roomJob] = await Promise.all([
+    db.get("match_secrets", id), db.get("room_ready_jobs", id),
+  ]);
   const writes = [update(db, "matches", id, payload)];
+  if (clearRoomSecrets && secret.exists) writes.push(db.deleteWrite("match_secrets", id));
+  if (clearRoomSecrets && roomJob.exists && roomJob.data.status !== "CANCELLED") {
+    writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
+  }
   const newSchedule = payload.scheduledAt.getTime();
   const upcoming = String(current.data.status || "").toUpperCase() === "UPCOMING";
   const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
@@ -1386,6 +1394,17 @@ async function adminUpdateMatch(db, claims, input) {
       notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000), updatedAt: stamp() };
     writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
       create(db, "match_start_jobs", id, { ...startData, createdAt: stamp() }));
+    if (!clearRoomSecrets && secret.exists) {
+      const roomData = {
+        matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+        notifiedUserIds: [], attempts: 0, updatedAt: stamp(),
+      };
+      writes.push(roomJob.exists
+        ? update(db, "room_ready_jobs", id, roomData)
+        : create(db, "room_ready_jobs", id, { ...roomData, createdAt: stamp() }));
+    } else if (!secret.exists && roomJob.exists && roomJob.data.status !== "CANCELLED") {
+      writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
+    }
   }
   if (rescheduled) {
     if (oldSchedule !== newSchedule) {
