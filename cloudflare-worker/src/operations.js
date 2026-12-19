@@ -1333,8 +1333,10 @@ async function queueGlobalMatchNotice(db, id, title, body, matchId) {
   if (writes.length) await db.commit(writes);
 }
 async function queuePrivateMatchPush(db, prefix, userIds, title, body, matchId) {
-  const ids = [...new Set((Array.isArray(userIds) ? userIds : [])
-    .filter((uid) => typeof uid === "string" && uid.length > 0))];
+  const sourceIds = Array.isArray(userIds)
+    ? userIds
+    : userIds && typeof userIds[Symbol.iterator] === "function" ? [...userIds] : [];
+  const ids = [...new Set(sourceIds.filter((uid) => typeof uid === "string" && uid.length > 0))];
   for (let offset = 0; offset < ids.length; offset += 100) {
     const chunk = ids.slice(offset, offset + 100);
     const jobIds = chunk.map((uid) => prefix + "-" + uid);
