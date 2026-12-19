@@ -127,8 +127,9 @@ async function processRoomReady(db, now) {
   });
   const ids = [...new Set(entries.map((row) => row.data.userId)
     .filter((uid) => typeof uid === "string" && uid))].sort();
-  const offset = Math.max(0, Number(job.data.notificationOffset || 0));
-  const batchIds = ids.slice(offset, offset + 100);
+  const notified = new Set(Array.isArray(job.data.notifiedUserIds) ? job.data.notifiedUserIds : []);
+  const remaining = ids.filter((uid) => !notified.has(uid));
+  const batchIds = remaining.slice(0, 100);
   const noticeIds = batchIds.map((uid) => "ROOM-READY-" + job.id + "-" + uid);
   const existing = await db.batchGet("notifications", noticeIds);
   const existingIds = new Set(existing.filter((doc) => doc.exists).map((doc) => doc.id));
@@ -142,8 +143,8 @@ async function processRoomReady(db, now) {
       matchId: job.id, read: false, createdAt: new Date(),
     }));
   }
-  const nextOffset = offset + batchIds.length;
-  const done = nextOffset >= ids.length;
+  const notifiedUserIds = [...new Set([...notified, ...batchIds])];
+  const done = remaining.length <= batchIds.length;
   let queued = 0;
   if (done && ids.length) {
     const pushId = "ROOM-READY-PUSH-" + job.id;
@@ -164,7 +165,7 @@ async function processRoomReady(db, now) {
     queued = hasNewRecipients ? 1 : 0;
   }
   writes.push(db.updateWrite("room_ready_jobs", job.id, {
-    notificationOffset: nextOffset,
+    notifiedUserIds,
     status: done ? "COMPLETED" : "PENDING",
     ...(done ? { completedAt: new Date(), recipientCount: ids.length } : {}),
     updatedAt: new Date(),
