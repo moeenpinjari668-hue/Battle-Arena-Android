@@ -19,18 +19,15 @@ function cleanCredential(value, field) {
   return cleaned;
 }
 
-export function buildFcmMessage(token, matchId, matchTitle, roomId, roomPassword) {
-  const safeRoomId = cleanCredential(roomId, "roomId");
-  const safePassword = cleanCredential(roomPassword, "roomPassword");
+export function buildFcmMessage(token, matchId, matchTitle) {
   return {
     message: {
       token,
       notification: {
         title: NOTIFICATION_TITLE,
-        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)}\n\nRoom ID : ${safeRoomId}\nPass : ${safePassword}`,
+        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)}\n\nRoom details are available. Open Battle Arena to view them securely.`,
       },
-      // Credentials are intentionally only in the visible notification text,
-      // never in FCM data fields or queue messages.
+      // Room credentials are never included in notification previews or FCM data.
       data: { type: "MATCH_ROOM_READY", matchId },
       android: { priority: "high", ttl: "300s" },
     },
@@ -57,7 +54,7 @@ function equalQuery(field, value, limit = 300) {
   };
 }
 
-async function sendFcm(env, token, matchId, matchTitle, roomId, roomPassword) {
+async function sendFcm(env, token, matchId, matchTitle) {
   const accessToken = await serviceToken(env);
   const response = await fetch(
     `https://fcm.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/messages:send`,
@@ -67,7 +64,7 @@ async function sendFcm(env, token, matchId, matchTitle, roomId, roomPassword) {
         authorization: `Bearer ${accessToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(buildFcmMessage(token, matchId, matchTitle, roomId, roomPassword)),
+      body: JSON.stringify(buildFcmMessage(token, matchId, matchTitle)),
     },
   );
   const result = await response.json().catch(() => ({}));
@@ -114,7 +111,7 @@ async function deliverToPlayer(db, env, matchId, matchTitle, uid, roomId, roomPa
   }
 
   try {
-    const fcmMessageName = await sendFcm(env, token, matchId, matchTitle, roomId, roomPassword);
+    const fcmMessageName = await sendFcm(env, token, matchId, matchTitle);
     await db.commit([
       db.updateWrite("match_push_deliveries", id, {
         status: "SENT",
@@ -138,8 +135,10 @@ export async function processMatchPush(env, payload) {
   const db = dbFor(env);
   const secret = await db.get("match_secrets", matchId);
   if (!secret.exists) throw new Error("Published match secrets were not found.");
-  const roomId = cleanCredential(secret.data.roomId, "roomId");
-  const roomPassword = cleanCredential(secret.data.roomPassword, "roomPassword");
+  if (typeof secret.data.roomId !== "string" || !secret.data.roomId.trim() ||
+      typeof secret.data.roomPassword !== "string" || !secret.data.roomPassword.trim()) {
+    throw new Error("Published match secrets are incomplete.");
+  }
   const match = await db.get("matches", matchId);
   const matchTitle = match?.exists && typeof match.data.title === "string" && match.data.title.trim()
     ? match.data.title.trim().slice(0, 120)
