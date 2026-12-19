@@ -1,0 +1,97 @@
+name: Cloudflare Migration Validation
+
+on:
+  push:
+    branches:
+      - bugfix/**
+  pull_request:
+    branches:
+      - main
+
+concurrency:
+  group: cloudflare-migration-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  worker-unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Analyze migrated SecureBackend
+        run: flutter analyze lib/secure_backend.dart
+      - name: Verify Flutter does not write backend-owned collections directly
+        run: |
+          if grep -nE "collection\\('(matches|match_secrets|match_entries|match_roster|leaderboard|notifications|push_notifications)'\\).*\\.(set|update|delete)\\(" lib/main.dart || \
+             grep -nE 'collection\\("(matches|match_secrets|match_entries|match_roster|leaderboard|notifications|push_notifications)"\\).*\\.(set|update|delete)\\(' lib/main.dart; then
+            echo "Direct client write to a Worker-owned collection found."
+            exit 1
+          fi
+      - name: Set up Java 17 for Android build
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile Android app in debug mode
+        run: flutter build apk --debug --target-platform android-arm64
+      - name: Check Worker JavaScript syntax
+        run: |
+          for file in cloudflare-worker/src/*.js; do
+            node --check "$file"
+          done
+      - name: Validate required Firestore query indexes
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const indexes = JSON.parse(fs.readFileSync("firestore.indexes.json", "utf8")).indexes;
+            const required = [
+              ["match_start_jobs", "status", "notifyAt"],
+              ["room_ready_jobs", "status", "scheduledAt"],
+              ["push_notifications", "status", "createdAt"],
+              ["push_notifications", "status", "processingAt"],
+              ["push_notifications", "processor", "pageState"],
+
+            ];
+            for (const [group, first, second] of required) {
+              const found = indexes.some((index) => index.collectionGroup === group &&
+                index.fields.some((field) => field.fieldPath === first) &&
+                index.fields.some((field) => field.fieldPath === second));
+              if (!found) throw new Error("Missing Firestore index: " + group + " " + first + "/" + second);
+            }
+          '
+      - name: Verify queue-free Cron architecture
+        run: |
+          if grep -R "MATCH_PUSH_QUEUE\\|consumeMatchPushQueue" cloudflare-worker/src/index.js cloudflare-worker/wrangler.toml; then
+            echo "Unexpected Cloudflare Queue dependency found."
+            exit 1
+          fi
+      - name: Set up Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Run Worker unit and contract tests
+        run: |
+          node --test \
+            cloudflare-worker/tests/firestore_codec.test.mjs \
+            cloudflare-worker/tests/firestore_rest.test.mjs \
+            cloudflare-worker/tests/operations_contract.test.mjs \
+            cloudflare-worker/tests/result_time.test.mjs \
+            cloudflare-worker/tests/match_push.test.mjs
+      - name: Install Firestore Rules test dependencies
+        run: npm install --no-save @firebase/rules-unit-testing firebase
+      - name: Run Firestore Emulator parity and security tests
+        run: npx --yes firebase-tools emulators:exec --only firestore --project demo-battle-arena-worker "node --test cloudflare-worker/tests/operations_emulator.test.mjs tests/firestore.rules.test.js"

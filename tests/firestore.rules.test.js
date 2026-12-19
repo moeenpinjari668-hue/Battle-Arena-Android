@@ -35,7 +35,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/bob'), { uid: 'bob', name: 'Bob', username: 'BOB', phone: '1234567891', role: 'player', isAdmin: false, isBlocked: false, createdAt, depositBalance: 10, winningBalance: 0, systemBalance: 0, totalBalance: 10 });
     await setDoc(doc(db, 'matches/m1'), { title: 'Match 1', status: 'UPCOMING', scheduledAt: Timestamp.fromMillis(now) });
     await setDoc(doc(db, 'match_entries/m1__user_alice'), { matchId: 'm1', userId: 'alice', slot: 1 });
-    await setDoc(doc(db, 'match_entries/m1__slot_1'), { matchId: 'm1', userId: 'alice', slot: 1 });
+    await setDoc(doc(db, 'match_entries/m1__slot_1'), { matchId: 'm1', userId: 'bob', slot: 1 });
     await setDoc(doc(db, 'match_roster/m1__key-alice'), { matchId: 'm1', playerKey: 'key-alice', displayName: 'Alice', ign: 'AliceFF', slot: 1, result: 'PENDING', kills: 0, rank: 0, prizeWon: 0 });
     await setDoc(doc(db, 'leaderboard/hashed-alice'), { displayName: 'Alice', totalKills: 10, totalWonCoins: 50 });
     await setDoc(doc(db, 'match_secrets/m1'), { matchId: 'm1', roomId: '123456', roomPassword: 'secret' });
@@ -67,14 +67,21 @@ test('players cannot create profiles or change wallet, role, stats, or block fie
   await assertFails(updateDoc(doc(alice, 'users/alice'), { phone: '9999999999' }));
   await assertFails(setDoc(doc(alice, 'match_entries/forged'), { matchId: 'm1', userId: 'alice', slot: 2 }));
   await assertFails(updateDoc(doc(alice, 'matches/m1'), { status: 'RESULTED' }));
-  await assertSucceeds(updateDoc(doc(alice, 'users/alice'), { name: 'Alice Updated' }));
+  await assertFails(updateDoc(doc(alice, 'users/alice'), { name: 'Alice Updated' }));
 });
 
-test('Admin claim can read private users but client writes to isBlocked remain denied', async () => {
+test('Admin claim cannot bypass trusted Worker operations for backend-owned documents', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   const admin = env.authenticatedContext('root', { admin: true }).firestore();
   await assertFails(updateDoc(doc(alice, 'users/bob'), { isBlocked: true }));
   await assertFails(updateDoc(doc(admin, 'users/bob'), { isBlocked: true }));
+  await assertFails(updateDoc(doc(admin, 'matches/m1'), { status: 'ONGOING' }));
+  await assertFails(setDoc(doc(admin, 'match_secrets/m2'), { roomId: 'private', roomPassword: 'private' }));
+  await assertFails(setDoc(doc(admin, 'match_entries/forged'), { matchId: 'm1', userId: 'alice', slot: 2 }));
+  await assertFails(setDoc(doc(admin, 'match_roster/forged'), { matchId: 'm1', userId: 'alice' }));
+  await assertFails(setDoc(doc(admin, 'leaderboard/forged'), { displayName: 'Forged', totalKills: 999 }));
+  await assertFails(setDoc(doc(admin, 'notifications/forged'), { userId: 'ALL', title: 'Forged' }));
+  await assertFails(setDoc(doc(admin, 'push_notifications/forged'), { target: 'ALL', status: 'PENDING' }));
 });
 
 test('players can only read their own match entry and passbook rows', async () => {

@@ -4,9 +4,14 @@ on:
   push:
     branches:
       - feature/automated-notifications
+      - bugfix/**
   pull_request:
     branches:
       - main
+
+concurrency:
+  group: validate-feature-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

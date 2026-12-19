@@ -1,9 +1,8 @@
-name: Send Battle Arena Push Notifications
+name: Manual Fallback Push Dispatcher
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '*/5 * * * *'
+  # Manual emergency fallback only. Cloudflare Cron is the production dispatcher.
 
 permissions:
   contents: read
@@ -109,30 +108,6 @@ jobs:
                 }
               }
             }
-
-            // A worker can crash after claiming a job. Never blindly retry it:
-            // FCM may already have delivered to some devices before the crash.
-            // Flag stale claims for admin review instead of leaving them PROCESSING forever.
-            const staleCutoff = admin.firestore.Timestamp.fromMillis(now - 15 * 60000);
-            const staleJobs = await db.collection('push_notifications')
-              .where('status', '==', 'PROCESSING')
-              .where('processingAt', '<=', staleCutoff)
-              .limit(100).get();
-            for (const staleDoc of staleJobs.docs) {
-              await db.runTransaction(async tx => {
-                const fresh = await tx.get(staleDoc.ref);
-                if (!fresh.exists || fresh.data().status !== 'PROCESSING') return;
-                const claimedAt = fresh.data().processingAt;
-                if (!claimedAt || typeof claimedAt.toMillis !== 'function' ||
-                    claimedAt.toMillis() > staleCutoff.toMillis()) return;
-                tx.update(staleDoc.ref, {
-                  status: 'FAILED_REVIEW',
-                  reviewReason: 'Processing lease expired; delivery outcome may be partial. Check provider logs before retrying.',
-                  reviewAt: FV.serverTimestamp()
-                });
-              });
-            }
-            if (staleJobs.size) console.log(`Flagged ${staleJobs.size} stale push jobs for admin review.`);
 
             const jobs = await db.collection('push_notifications')
               .where('status', '==', 'PENDING').limit(30).get();

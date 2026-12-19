@@ -553,7 +553,7 @@ class LeaderboardEntry {
 
 final List<GameModeItem> kGameModes = [
   const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.png', coverBanner: 'assets/cover_banner_01.png', subtitle: '48 Players • Bermuda Full Map'),
-  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banner_02.png', coverBanner: 'assets/cover_banner_02.png', subtitle: '48 Players • Bermuda Full Map'),
+  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banmer_02.png', coverBanner: 'assets/cover_banner_02.png', subtitle: '48 Players • Bermuda Full Map'),
   const GameModeItem(title: 'Lone Wolf 10₹ Tournament', banner: 'assets/banner_03.png', coverBanner: 'assets/cover_banner_03.png', subtitle: '2 Players • Lone Wolf'),
   const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.png', coverBanner: 'assets/cover_banner_04.png', subtitle: '2 Players • One Tap'),
   const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.png', coverBanner: 'assets/cover_banner_05.png', subtitle: '2 Players • Clash Squad'),
@@ -564,7 +564,7 @@ final List<GameModeItem> kGameModes = [
 
 final List<TournamentMatch> kMatches = [
   TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda', mode: 'Solo Survival Bermuda', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banmer_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-103', title: 'Lone Wolf 10₹ Tournament', mode: 'Lone Wolf 10₹ Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_03.png', prizePool: 20, perKill: 0, entryFee: 10, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-104', title: 'CS 1v1 OneTap Tournament', mode: 'CS 1v1 OneTap Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_04.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-105', title: 'Clash Squad 1v1 Tournament', mode: 'Clash Squad 1v1 Tournament', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_05.png', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
@@ -2709,8 +2709,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             String currentStatus = data['status'] ?? 'UPCOMING';
             final matchTime = _parseMatchTime(data['matchTime'] ?? '');
             if (matchTime != null && DateTime.now().isAfter(matchTime) && currentStatus == 'UPCOMING') {
+              // Cloudflare Cron performs the authoritative status transition.
+              // The client only renders the locally derived state here.
               currentStatus = 'ONGOING';
-              doc.reference.update({'status': 'ONGOING'});
             }
 
             final modeData = kGameModes.firstWhere(
@@ -4421,7 +4422,19 @@ class MatchDetailScreen extends StatelessWidget {
 
                             return Column(
                               children: [
-                                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Match Start: ${currentMatch.matchTime}', style: const TextStyle(fontWeight: FontWeight.bold)), if (currentMatch.status == 'UPCOMING') MatchCountdownTimer(match: currentMatch)]),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Match Start: ${currentMatch.matchTime}',
+                                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    if (currentMatch.status == 'UPCOMING') ...[
+                                      const SizedBox(height: 5),
+                                      Align(alignment: Alignment.centerLeft,
+                                        child: MatchCountdownTimer(match: currentMatch)),
+                                    ],
+                                  ],
+                                ),
                                 const Divider(color: AppColors.cardBorder),
                                 Row(children: [Icon(showCredentials ? Icons.vpn_key : Icons.lock, color: showCredentials ? AppColors.cyan : AppColors.orange, size: 20), const SizedBox(width: 8), Text(showCredentials ? 'CUSTOM ROOM CREDENTIALS' : 'ROOM DETAILS LOCKED', style: TextStyle(color: showCredentials ? AppColors.cyan : AppColors.orange, fontWeight: FontWeight.w900, fontSize: 13))]),
                                 const SizedBox(height: 10),
@@ -5050,7 +5063,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance.collection('match_entries').where('matchId', isEqualTo: widget.match.id).snapshots(),
+        stream: FirebaseFirestore.instance.collection('match_roster').where('matchId', isEqualTo: widget.match.id).snapshots(),
         builder: (context, entriesSnapshot) {
           if (entriesSnapshot.hasError) {
             return const Center(child: Text('Unable to load match slots. Please retry.', style: TextStyle(color: AppColors.red)));
@@ -5080,31 +5093,28 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.cyan.withOpacity(0.5)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AVAILABLE POSITIONS',
-                        style: GoogleFonts.orbitron(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.cyan,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
+                  Text(
+                    'AVAILABLE POSITIONS',
+                    style: GoogleFonts.orbitron(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.cyan,
+                    ),
                   ),
-                  Row(
+                  const SizedBox(height: 4),
+                  Text(
+                    'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
                       _buildLegendDot(AppColors.green, 'CONFIRMED'),
-                      const SizedBox(width: 10),
                       _buildLegendDot(AppColors.cyan, 'EMPTY'),
                     ],
                   ),
@@ -5113,7 +5123,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (widget.match.banner == 'assets/banner_02.png' ||
+            if (widget.match.banner == 'assets/banmer_02.png' ||
                 widget.match.banner == 'assets/banner_07.png')
               Column(
                 children: List.generate(widget.match.totalSlots, (i) {
@@ -5177,40 +5187,49 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Icon(
-                isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: isBooked ? AppColors.green : AppColors.cyan,
-                size: 18,
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  if (isBooked && ign != null)
-                    Text(
-                      'IGN: $ign',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.green,
-                        fontWeight: FontWeight.w600,
+          Expanded(
+            child: Row(
+              children: [
+                Icon(
+                  isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: isBooked ? AppColors.green : AppColors.cyan,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ],
+                      if (isBooked && ign != null)
+                        Text(
+                          'IGN: $ign',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.green,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           if (isBooked)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -5239,14 +5258,14 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.cyan,
                 foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                minimumSize: const Size(58, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
               ),
               onPressed: () => _joinPositionDialog(slotNum, label),
               child: const Text(
-                'EMPTY • JOIN',
+                'JOIN',
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
               ),
             ),
@@ -5652,16 +5671,6 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _buildWalletMetric('TOTAL DEPOSITED', totalDeposited, AppColors.gold)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildWalletMetric('TOTAL WON', totalWon, AppColors.green)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildWalletMetric('TOTAL WITHDRAWN', totalWithdrawn, AppColors.orange)),
-                  ],
                 ),
                 const SizedBox(height: 20),
                 Container(
@@ -6777,6 +6786,54 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     messageController.dispose();
   }
 
+  Future<void> _showNotifySpecificUsersDialog() async {
+    final idsController = TextEditingController();
+    final titleController = TextEditingController();
+    final messageController = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('NOTIFY SPECIFIC USERS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: idsController, minLines: 2, maxLines: 4,
+            decoration: const InputDecoration(labelText: 'User UIDs (comma or new line separated)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: titleController, maxLength: 70,
+            decoration: const InputDecoration(labelText: 'Notification Title', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: messageController, maxLines: 4, maxLength: 500,
+            decoration: const InputDecoration(labelText: 'Notification Message', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('CANCEL')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+            onPressed: () {
+              final ids = idsController.text.split(RegExp(r'[\s,]+')).where((id) => id.trim().isNotEmpty).toSet();
+              if (ids.isEmpty || ids.length > 200 || titleController.text.trim().isEmpty || messageController.text.trim().isEmpty) return;
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('SEND TO SELECTED'),
+          ),
+        ],
+      ),
+    );
+    if (result == true) {
+      try {
+        final ids = idsController.text.split(RegExp(r'[\s,]+')).map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
+        final queued = await SecureBackend.instance.adminNotifyUsers(
+          userIds: ids, title: titleController.text.trim(), body: messageController.text.trim());
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: AppColors.green,
+          content: Text('Notification queued for ${queued['recipientCount'] ?? 0} selected users.')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Notification error: $e')));
+      }
+    }
+    idsController.dispose(); titleController.dispose(); messageController.dispose();
+  }
+
   Future<void> _sendSpecificMatchNotification({
     required String matchId,
     required String title,
@@ -7076,18 +7133,12 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           );
                         }
 
-                        await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
-                          'title': newTitle,
-                          'map': newMap,
-                          'entryFee': newEntry,
-                          'prizePool': newPrize,
-                          'perKill': newKill,
-                          'matchTime': newTime,
-                          'scheduledAt': Timestamp.fromDate(parsedSchedule),
-                          'roomId': FieldValue.delete(),
-                          'roomPassword': FieldValue.delete(),
-                          'updatedAt': FieldValue.serverTimestamp(),
-                        }, SetOptions(merge: true));
+                        await SecureBackend.instance.adminUpdateMatch(
+                          matchId: match.id, title: newTitle, map: newMap,
+                          entryFee: newEntry, prizePool: newPrize, perKill: newKill,
+                          matchTime: newTime, scheduledAt: parsedSchedule,
+                          clearRoomSecrets: newRoom.isEmpty,
+                        );
 
                         if (context.mounted) {
                           Navigator.pop(ctx);
@@ -7112,7 +7163,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
   }
 
-    void _viewScreenshotDialog(BuildContext context, String? base64String, String utr, String amount, String userName) {
+    void _viewScreenshotDialog(BuildContext context, String? base64String, String utr, String amount, String userName, [String screenshotName = 'Payment_Proof.jpg']) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -7163,17 +7214,30 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     ),
                     icon: const Icon(Icons.download),
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      // Browser/Phone mein image download karne ka tareeka
-                                            // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
-                      // par hum yahan simple prompt de rahe hain.
-                      showCustomDialog(
-                        context: context, 
-                        title: 'DOWNLOAD INFO', 
-                        message: 'Screenshot ko save karne ke liye image par long-press (2 second) karein aur "Save Image" par click karein. (Mobile App mein yeh direct gallery mein save hoga).', 
-                        icon: Icons.info, 
-                        color: AppColors.cyan
-                      );
+                    onPressed: () async {
+                      try {
+                        final extension = screenshotName.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+                        final mimeType = extension == 'png' ? 'image/png' : 'image/jpeg';
+                        final safeUtr = utr.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+                        final savedUri = await const MethodChannel('battle_arena/gallery').invokeMethod<String>(
+                          'saveImageToGallery',
+                          {
+                            'bytes': base64Decode(base64String),
+                            'fileName': 'BattleArena_Deposit_${safeUtr}_${DateTime.now().millisecondsSinceEpoch}.${extension}',
+                            'mimeType': mimeType,
+                          },
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            backgroundColor: AppColors.green,
+                            content: Text(savedUri == null ? 'Screenshot saved to Gallery.' : 'Screenshot saved to Gallery.'),
+                          ));
+                        }
+                      } catch (error) {
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(backgroundColor: AppColors.red, content: Text('Could not save screenshot: $error')),
+                        );
+                      }
                     },
                   ),
                 ),
@@ -7561,10 +7625,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero), 
           icon: const Icon(Icons.copy, size: 14), 
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
-          onPressed: () {
+          onPressed: () async {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+            try {
+              await SecureBackend.instance.adminCloneMatch(sourceMatchId: doc.id, newMatchId: newId);
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+            } catch (e) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+            }
           }
         ),
       ],
@@ -7593,7 +7661,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () async {
   try {
-    await doc.reference.update({'isDeleted': true});
+    await SecureBackend.instance.adminSoftDeleteMatch(doc.id);
     _logAdminAction('Deleted Match ${doc.id}');
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Deleted from Admin Panel!')));
   } catch (e) {
@@ -7627,7 +7695,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ),
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
-                              onPressed: d['status'] == 'UPCOMING' ? () => doc.reference.update({'status': 'ONGOING'}) : () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match already live or completed!'))), 
+                              onPressed: d['status'] == 'UPCOMING' ? () async { try { await SecureBackend.instance.adminSetMatchLive(doc.id); } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'))); } } : () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match already live or completed!'))), 
                               child: const Text('SET LIVE', style: TextStyle(fontSize: 11))
                             ),
                             ElevatedButton(
@@ -7678,6 +7746,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       onPressed: _showNotifyAllUsersDialog,
                       icon: const Icon(Icons.campaign),
                       label: const Text('NOTIFY ALL USERS'),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                      onPressed: _showNotifySpecificUsersDialog,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: const Text('NOTIFY SPECIFIC USERS'),
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
@@ -7940,18 +8015,18 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     }
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
-                    await FirebaseFirestore.instance.collection('matches').doc(newId).set({
-                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
-                      'mode': _selectedCreateMode!.toUpperCase(), 
-                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
-                      'version': 'FF MAX', 'banner': modeData.banner,
-                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
-                      'matchTime': _createTimeCtrl.text.trim(),
-                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
-                      'status': 'UPCOMING',
-                      'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
-                    });
+                    await SecureBackend.instance.adminCreateMatch(
+                      matchId: newId,
+                      title: _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
+                      mode: _selectedCreateMode!.toUpperCase(),
+                      map: _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
+                      matchTime: _createTimeCtrl.text.trim(), scheduledAt: parsedSchedule,
+                      entryFee: int.tryParse(_createEntryCtrl.text) ?? 20,
+                      prizePool: int.tryParse(_createPrizeCtrl.text) ?? 100,
+                      perKill: int.tryParse(_createPerKillCtrl.text) ?? 10,
+                      totalSlots: int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      banner: modeData.banner,
+                    );
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Match Created Successfully!')));
@@ -8033,7 +8108,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 final result = await SecureBackend.instance.adminBackfillLeaderboard();
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Leaderboard refreshed: ${result['written'] ?? 0} players.')),
+                    SnackBar(content: Text(result['alreadyRunning'] == true ? 'Leaderboard rebuild is already running.' : result['alreadyCompleted'] == true ? 'Leaderboard is already up to date.' : 'Leaderboard refreshed: ${result['written'] ?? 0} players.')),
                   );
                 }
               } catch (error) {
@@ -8261,15 +8336,17 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 Text('UTR Ref: $utr',style:const TextStyle(fontSize:12,color:AppColors.cyan)),
                 if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
                 const SizedBox(height:10),
-                Row(children:[
-                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName)),
-                  const Spacer(),
-                  if(status=='PENDING') ...[
-                    ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
-                    const SizedBox(width:8),
-                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName,(data['screenshotName'] ?? 'Payment_Proof.jpg').toString())),
+                    if(status=='PENDING') ...[
+                      ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
+                      ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                    ],
                   ],
-                ]),
+                ),
               ]),
             );
           }),
@@ -8312,11 +8389,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('Payout: $amount Coins',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:AppColors.gold)),Text(status)]),
                 Text('User Email: ${d['userEmail']??'—'}',style:const TextStyle(fontSize:12,color:AppColors.textSecondary)),
                 Row(children:[Expanded(child:Text('Send to UPI: $upiId',style:const TextStyle(fontWeight:FontWeight.bold,color:AppColors.cyan))),IconButton(icon:const Icon(Icons.copy,size:16,color:AppColors.cyan),onPressed:(){Clipboard.setData(ClipboardData(text:upiId.toString()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('UPI ID Copied!')));})]),
-                if(status=='PENDING') Row(children:[
-                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
-                  const SizedBox(width:8),
-                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
-                ]),
+                if(status=='PENDING') Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
+                  ],
+                ),
               ]),
             );
           }),
@@ -8350,12 +8430,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         title: Text('USER DETAILS', style: TextStyle(color: AppColors.gold)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Name: ${d['name']}'), Text('Email: ${d['email']}'),
+          SelectableText('UID: ${doc.id}', style: const TextStyle(color: AppColors.cyan, fontSize: 11)),
           Text('Deposit: ${d['depositBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.gold)),
           Text('Winning: ${d['winningBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.green)),
           Text('System: ${d['systemBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.orange)),
           Text('Matches: ${d['totalMatches'] ?? 0}'), Text('Kills: ${d['totalKills'] ?? 0}'),
         ]),
         actions: [
+          TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: doc.id)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('User UID copied.'))); }, child: const Text('COPY UID')),
           TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST COINS')),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
         ]
@@ -8687,6 +8769,27 @@ class EarnScreen extends StatelessWidget {
                   ]),
                 ),
                 const SizedBox(height: 16),
+                FutureBuilder<Map<String, dynamic>>(
+                  future: user == null ? null : SecureBackend.instance.getReferralStats(),
+                  builder: (context, stats) {
+                    final data = stats.data ?? const <String, dynamic>{};
+                    final total = (data['totalReferrals'] as num?)?.toInt() ?? 0;
+                    final today = (data['todayReferrals'] as num?)?.toInt() ?? 0;
+                    final coins = (data['coinsEarned'] as num?)?.toInt() ?? 0;
+                    if (stats.hasError) {
+                      return const Text('Referral statistics are temporarily unavailable.',
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 11));
+                    }
+                    return Row(children: [
+                      Expanded(child: _buildReferralMetric('TOTAL REFERRALS', total.toString(), AppColors.cyan)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _buildReferralMetric("TODAY'S REFERRALS", today.toString(), AppColors.gold)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _buildReferralMetric('COINS EARNED', coins.toString(), AppColors.green)),
+                    ]);
+                  },
+                ),
+                const SizedBox(height: 16),
                 Row(children: [
                   Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.share, size: 18), label: const Text('WhatsApp Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () => openExternalUrl(context, 'https://wa.me/?text=${Uri.encodeComponent('Join Battle Arena Esports with code: $referralCode and compete for cash prizes!\nDownload: ${AppConfig.referralShareUrl}')}'))),
                   const SizedBox(width: 10),
@@ -8704,6 +8807,23 @@ class EarnScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildReferralMetric(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(children: [
+        Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: color)),
+        const SizedBox(height: 4),
+        Text(label, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+      ]),
     );
   }
 
@@ -9602,6 +9722,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _readSubscription;
   bool _loading = false;
   bool _hasMore = true;
+  bool _profileReady = false;
+  DateTime _accountCreatedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Object? _error;
 
   @override
@@ -9624,7 +9746,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       }, onError: (error) {
         debugPrint('Notification read markers failed: $error');
       });
-      _loadNextPage();
+      _loadAccountCreatedAt(user.uid);
     }
   }
 
@@ -9634,13 +9756,36 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     super.dispose();
   }
 
+  Future<void> _loadAccountCreatedAt(String uid) async {
+    try {
+      final profile = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final value = profile.data()?['createdAt'];
+      if (value is Timestamp) {
+        _accountCreatedAt = value.toDate();
+      } else if (value is DateTime) {
+        _accountCreatedAt = value;
+      }
+      if (!mounted) return;
+      setState(() => _profileReady = true);
+      await _loadNextPage();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _profileReady = true;
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
   Future<void> _loadNextPage() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null || _loading || !_hasMore) return;
+    if (user == null || !_profileReady || _loading || !_hasMore) return;
     setState(() { _loading = true; _error = null; });
     try {
       Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('notifications')
           .where('userId', whereIn: [user.uid, 'ALL'])
+          .where('createdAt', isGreaterThanOrEqualTo: _accountCreatedAt)
           .orderBy('createdAt', descending: true)
           .limit(_pageSize);
       if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
