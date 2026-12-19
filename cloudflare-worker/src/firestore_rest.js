@@ -84,6 +84,26 @@ export class FirestoreRest {
     } : { id, exists: false, data: null, updateTime: null };
   }
 
+  async batchGet(collection, ids, transaction) {
+    if (!Array.isArray(ids) || ids.length === 0) return [];
+    const result = await this.request(`${this.documentsRoot}:batchGet`, {
+      method: "POST",
+      body: {
+        documents: ids.map((id) => this.path(collection, id)),
+        ...(transaction ? { transaction } : {}),
+      },
+    });
+    const rows = Array.isArray(result) ? result : [result];
+    return rows.map((row) => {
+      const document = row?.found;
+      const name = document?.name || row?.missing || "";
+      const id = String(name).split("/").pop();
+      return document?.name ? {
+        id, exists: true, data: decodeFields(document.fields || {}), updateTime: document.updateTime || null,
+      } : { id, exists: false, data: null, updateTime: null };
+    });
+  }
+
   async query(collection, structuredQuery, transaction) {
     const result = await this.request(`${this.documentsRoot}:runQuery`, {
       method: "POST",
