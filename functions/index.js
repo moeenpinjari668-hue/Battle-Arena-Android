@@ -980,6 +980,42 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
   return { ok: true, refundedParticipants: participants.size };
 });
 
+exports.adminBackfillLeaderboard = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  let cursor = null;
+  let scanned = 0;
+  let written = 0;
+  let removed = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber += 1) {
+    let query = db.collection('users').orderBy('__name__').limit(400);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    const batch = db.batch();
+    for (const doc of page.docs) {
+      scanned += 1;
+      const user = doc.data();
+      const projectionRef = db.collection('leaderboard').doc(hash(doc.id));
+      if (user.isAdmin === true || user.role === 'admin' || user.isBlocked === true) {
+        batch.delete(projectionRef);
+        removed += 1;
+      } else {
+        batch.set(projectionRef, {
+          displayName: String(user.username || user.name || 'Player').slice(0, 80),
+          totalKills: Number(user.totalKills || 0),
+          totalWonCoins: Number(user.totalWonCoins || 0),
+          updatedAt: serverTime(),
+        });
+        written += 1;
+      }
+    }
+    await batch.commit();
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 400) break;
+  }
+  return { ok: true, scanned, written, removed };
+});
+
 exports.adminBackfillPrizeAnalytics = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
   requireAdmin(request);
   const markerRef = db.collection('settings').doc('prize_analytics_backfill_v1');
