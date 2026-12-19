@@ -67,9 +67,9 @@ async function processMatchStartJobs(db, now) {
   const page = await db.query("match_start_jobs", {
     where: { compositeFilter: { op: "AND", filters: [
       { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
-      { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
+      { fieldFilter: { field: { fieldPath: "notifyAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
     ] } },
-    orderBy: [{ field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" }],
+    orderBy: [{ field: { fieldPath: "notifyAt" }, direction: "ASCENDING" }],
     limit: 1,
   });
   if (!page.length) return { scanned: 0, started: 0, notices: 0 };
@@ -117,11 +117,6 @@ async function processMatchStartJobs(db, now) {
       }
       await db.commit(writes, tx);
       return { scanned: 1, started: 1, notices: 0 };
-    }
-    const lead = leadMinutes(match.data);
-    if (scheduled.getTime() - now > lead * 60000) {
-      await db.rollback(tx);
-      return { scanned: 1, started: 0, notices: 0, waiting: true };
     }
     const title = "⏳ MATCH STARTING SOON!";
     const body = String(match.data.title || row.id) + " starts soon. Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
