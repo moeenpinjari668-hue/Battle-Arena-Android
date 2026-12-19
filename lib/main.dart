@@ -8337,18 +8337,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     );
   }
 
-  Widget _buildFilterPill(String title, int idx) { 
-    final sel = _selectedFilter == idx; 
-    return Expanded(child: GestureDetector(onTap: () => setState(() => _selectedFilter = idx), child: Container(padding: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: sel ? AppColors.cyan : AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)), child: Center(child: Text(title, style: TextStyle(color: sel ? Colors.black : AppColors.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)))))); 
-  }
-
   Widget _buildPodiumItem(LeaderboardEntry p, String rankLabel, Color color, double height, {bool isFirst = false}) {
     return Column(children: [
       if (isFirst) const Icon(Icons.military_tech, color: AppColors.gold, size: 28), 
       Text(p.avatar, style: TextStyle(fontSize: isFirst ? 36 : 28)), 
       const SizedBox(height: 4), 
       Text(p.name, style: TextStyle(fontWeight: FontWeight.w900, fontSize: isFirst ? 14 : 12, color: isFirst ? AppColors.gold : AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis), 
-      Text('${p.won} C Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
+      Text('${p.won} 🪙 Coins Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
       const SizedBox(height: 8), 
       Container(width: isFirst ? 90 : 75, height: height, decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), border: Border.all(color: color)), child: Center(child: Text(rankLabel, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 11))))
     ]);
