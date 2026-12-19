@@ -675,6 +675,16 @@ async function adminSettleMatch(db, claims, input) {
     const resultTimeDisplay = formatResultTimeIndia(resultAt);
     const scheduledAt = validDate(match.data.scheduledAt);
     const matchTimeDisplay = scheduledAt ? formatResultTimeIndia(scheduledAt) : match.data.matchTime;
+    if (matchScheduleMs) {
+      const startId = "MATCH-START-" + matchId + "-" + matchScheduleMs;
+      const [startJob, startNotice] = await Promise.all([
+        db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+      ]);
+      if (startJob.exists && startJob.data.status === "PENDING") {
+        writes.push(update(db, "push_notifications", startId, { status: "CANCELLED", cancelledAt: stamp() }));
+        if (startNotice.exists) writes.push(db.deleteWrite("notifications", startId));
+      }
+    }
     writes.push(update(db, "matches", matchId, {
       status: "RESULTED",
       ...(typeof matchTimeDisplay === "string" && matchTimeDisplay ? { matchTime: matchTimeDisplay } : {}),
