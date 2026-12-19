@@ -526,6 +526,10 @@ exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (requ
   const screenshotBase64 = text(request.data?.screenshotBase64, 'screenshot', 800000);
   const screenshotName = text(request.data?.screenshotName || 'Payment_Proof.jpg', 'screenshotName', 100);
   if (value < 11 || value > 1000 || utr.length < 10 || !/^[A-Z0-9-]+$/.test(utr)) throw new HttpsError('invalid-argument', 'Deposit amount or UTR is invalid.');
+  const requestedMethodId = request.data?.paymentMethodId == null || request.data.paymentMethodId === ''
+    ? 'legacy_default' : text(request.data.paymentMethodId, 'paymentMethodId', 80);
+  const paymentMethodRef = requestedMethodId === 'legacy_default'
+    ? null : db.collection('deposit_payment_methods').doc(requestedMethodId);
   const userRef = db.collection('users').doc(uid);
   const requestRef = db.collection('deposit_requests').doc(operation);
   const mirrorRef = db.collection('deposits').doc(operation);
@@ -533,16 +537,35 @@ exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (requ
   const utrRef = db.collection('utr_claims').doc(hashUtr(utr));
   const limitRef = db.collection('deposit_rate_limits').doc(uid);
   await db.runTransaction(async (tx) => {
-    const [userSnap, opSnap, utrSnap, limitSnap] = await Promise.all([tx.get(userRef), tx.get(opRef), tx.get(utrRef), tx.get(limitRef)]);
+    const [userSnap, opSnap, utrSnap, limitSnap, methodSnap] = await Promise.all([
+      tx.get(userRef), tx.get(opRef), tx.get(utrRef), tx.get(limitRef),
+      paymentMethodRef ? tx.get(paymentMethodRef) : Promise.resolve(null),
+    ]);
     if (opSnap.exists) return;
     if (!userSnap.exists) throw new HttpsError('failed-precondition', 'Player profile is missing.');
     activePlayer(userSnap.data());
     if (utrSnap.exists) throw new HttpsError('already-exists', 'This UTR has already been used.');
     const limit = rateWindow(limitSnap, 8, 'deposit');
     const user = userSnap.data();
-    const payload = { userId: uid, userName: user.name || 'Warrior', userPhone: user.phone || '', userEmail: user.email || '', amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, status: 'PENDING', timestamp: serverTime(), createdAt: serverTime(), operationId: operation };
+    let paymentMethod;
+    if (requestedMethodId === 'legacy_default') {
+      // Keep old APK compatibility; never trust a client-supplied payee for legacy requests.
+      paymentMethod = { id: 'legacy_default', name: 'Legacy UPI', type: 'UPI', upiId: '9763151620@ybl' };
+    } else {
+      if (!methodSnap?.exists || methodSnap.data().active !== true) {
+        throw new HttpsError('failed-precondition', 'Selected payment method is no longer available. Refresh and try again.');
+      }
+      const method = methodSnap.data();
+      paymentMethod = {
+        id: requestedMethodId, name: String(method.name || 'UPI').slice(0, 60), type: 'UPI',
+        upiId: text(method.upiId, 'configured UPI ID', 120).toLowerCase(),
+        bankName: String(method.bankName || ''), accountName: String(method.accountName || ''),
+        accountNumber: String(method.accountNumber || ''), ifsc: String(method.ifsc || ''),
+      };
+    }
+    const payload = { userId: uid, userName: user.name || 'Warrior', userPhone: user.phone || '', userEmail: user.email || '', amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: 'PENDING', timestamp: serverTime(), createdAt: serverTime(), operationId: operation };
     tx.create(requestRef, payload);
-    tx.create(mirrorRef, { userId: uid, userEmail: user.email || '', amount: value, utr, status: 'PENDING', createdAt: serverTime(), operationId: operation });
+    tx.create(mirrorRef, { userId: uid, userEmail: user.email || '', amount: value, utr, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: 'PENDING', createdAt: serverTime(), operationId: operation });
     tx.create(utrRef, { userId: uid, requestId: operation, createdAt: serverTime() });
     tx.set(limitRef, limit);
     tx.create(opRef, { userId: uid, type: 'DEPOSIT_REQUEST', status: 'PENDING', amount: value, createdAt: serverTime() });
@@ -582,6 +605,59 @@ exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
     tx.create(dedupRef, { userId: uid, requestId: operation, createdAt: serverTime(), expireAt: TS.fromMillis(Date.now() + 86400000) });
   });
   return { ok: true, requestId: resolvedRequestId };
+});
+
+exports.adminSavePaymentMethod = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const requestedId = String(request.data?.id || '').trim();
+  const id = requestedId || `pm_${crypto.randomBytes(10).toString('hex')}`;
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new HttpsError('invalid-argument', 'Invalid payment method ID.');
+  const name = text(request.data?.name, 'payment method name', 60);
+  const upiId = text(request.data?.upiId, 'UPI ID', 120).toLowerCase();
+  if (!/^[a-z0-9._-]{2,80}@[a-z0-9.-]{2,40}$/.test(upiId)) throw new HttpsError('invalid-argument', 'Invalid UPI ID.');
+  const active = request.data?.active;
+  const isPrimary = request.data?.isPrimary;
+  if (typeof active !== 'boolean' || typeof isPrimary !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Payment method active and primary flags are required.');
+  }
+  const optionalText = (value, field, max) => value == null || value === '' ? '' : text(value, field, max);
+  const payload = {
+    id, name, type: 'UPI', upiId,
+    bankName: optionalText(request.data?.bankName, 'bank name', 80),
+    accountName: optionalText(request.data?.accountName, 'account name', 80),
+    accountNumber: optionalText(request.data?.accountNumber, 'account number', 40),
+    ifsc: optionalText(request.data?.ifsc, 'IFSC', 20).toUpperCase(),
+    active, isPrimary: active && isPrimary, updatedAt: serverTime(), updatedBy: adminUid,
+  };
+  const collection = db.collection('deposit_payment_methods');
+  const ref = collection.doc(id);
+  await db.runTransaction(async (tx) => {
+    const [current, all] = await Promise.all([tx.get(ref), tx.get(collection)]);
+    if (payload.isPrimary) {
+      for (const doc of all.docs) {
+        if (doc.id !== id && doc.data().isPrimary === true) {
+          tx.update(doc.ref, { isPrimary: false, updatedAt: serverTime(), updatedBy: adminUid });
+        }
+      }
+    }
+    tx.set(ref, {
+      ...payload,
+      createdAt: current.exists ? (current.data().createdAt || serverTime()) : serverTime(),
+    }, { merge: true });
+  });
+  return { ok: true, id };
+});
+
+exports.adminDeactivatePaymentMethod = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = text(request.data?.id, 'payment method ID', 80);
+  const ref = db.collection('deposit_payment_methods').doc(id);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Payment method not found.');
+    tx.update(ref, { active: false, isPrimary: false, updatedAt: serverTime(), updatedBy: adminUid });
+  });
+  return { ok: true };
 });
 
 exports.adminPublishAnnouncement = onCall({ region: REGION }, async (request) => {
