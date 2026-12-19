@@ -300,6 +300,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
+  const preEditMatch = (await read("matches", "m-admin-create")).data;
+  await seed("matches", "m-admin-create", { ...preEditMatch, roomId: "legacy-secret", roomPassword: "legacy-password" });
   await seed("match_entries", "m-admin-create__slot_1", {
     matchId: "m-admin-create", userId: "player-1", slot: 1,
   });
@@ -309,6 +311,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     entryFee: 25, prizePool: 120, perKill: 12,
   });
   assert.equal((await read("matches", "m-admin-create")).data.title, "Admin Create Updated");
+  assert.equal((await read("matches", "m-admin-create")).data.roomId, null);
+  assert.equal((await read("matches", "m-admin-create")).data.roomPassword, null);
   const rescheduledJobs = await db.query("push_notifications", {
     where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-admin-create" } } },
     limit: 20,
