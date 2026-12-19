@@ -492,6 +492,11 @@ async function adminCancelMatch(db, claims, input) {
     const cancelledSchedule = validDate(matchBefore?.scheduledAt)?.getTime()
       || parseLegacyMatchSchedule(matchBefore?.matchTime, matchBefore?.createdAt)?.getTime() || 0;
     await cancelPendingStartNotice(db, matchId, cancelledSchedule);
+    const priorEntries = await db.query("match_entries", queryEq("matchId", matchId, 300));
+    const priorIds = [...new Set(priorEntries.map((row) => row.data.userId).filter(Boolean))];
+    await queuePrivateMatchPush(db, "MATCH-CANCELLED-PUSH-" + matchId, priorIds,
+      "❌ MATCH CANCELLED — REFUND UPDATE",
+      "Match " + String(matchBefore?.title || matchId) + " was cancelled. Check your wallet history for the entry fee refund.", matchId);
     await queueGlobalMatchNotice(db, "MATCH-CANCELLED-" + matchId, "❌ MATCH CANCELLED",
       "Match " + String(matchBefore?.title || matchId) + " has been cancelled. Joined players will receive their refund details privately.", matchId);
     return { ok: true, refundedParticipants: 0, alreadyCancelled: true };
@@ -519,12 +524,6 @@ async function adminCancelMatch(db, claims, input) {
         create(db, "refund_operations", matchId + "-" + uid, { matchId, userId: uid, amount: total, createdAt: stamp() }),
         create(db, "passbook", "CANCEL-" + matchId + "-" + uid, { userId: uid, type: "MATCH_CANCELLED", amount: total, title: "Match Cancelled - Entry Fee Refunded", reason, operationId: "CANCEL-" + matchId + "-" + uid, createdAt: stamp() }),
         create(db, "notifications", "CANCEL-" + matchId + "-" + uid, { userId: uid, title: "Match Cancelled", desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.", createdAt: stamp() }),
-        create(db, "push_notifications", "MATCH-CANCELLED-PUSH-" + matchId + "-" + uid, {
-          title: "❌ MATCH CANCELLED — REFUND UPDATE",
-          body: "Match " + String(matchBefore?.title || matchId) + " was cancelled. Check your wallet history for the entry fee refund.",
-          target: "USERS", userIds: [uid], matchId, status: "PENDING",
-          createdAt: stamp(), sourceEventId: "MATCH-CANCELLED-PUSH-" + matchId + "-" + uid,
-        }),
       ] };
     });
   }
@@ -537,6 +536,9 @@ async function adminCancelMatch(db, claims, input) {
   const cancelledSchedule = validDate(matchBefore?.scheduledAt)?.getTime()
     || parseLegacyMatchSchedule(matchBefore?.matchTime, matchBefore?.createdAt)?.getTime() || 0;
   await cancelPendingStartNotice(db, matchId, cancelledSchedule);
+  await queuePrivateMatchPush(db, "MATCH-CANCELLED-PUSH-" + matchId, [...byUid.keys()],
+    "❌ MATCH CANCELLED — REFUND UPDATE",
+    "Match " + String(matchBefore?.title || matchId) + " was cancelled. Check your wallet history for the entry fee refund.", matchId);
   const globalId = "MATCH-CANCELLED-" + matchId;
   await queueGlobalMatchNotice(db, globalId, "❌ MATCH CANCELLED",
     "Match " + String(matchBefore?.title || matchId) + " has been cancelled. Joined players will receive their refund details privately.", matchId);
@@ -1181,14 +1183,17 @@ async function queueGlobalMatchNotice(db, id, title, body, matchId) {
   }));
   if (writes.length) await db.commit(writes);
 }
-async function queuePrivateMatchPush(db, id, uid, title, body, matchId) {
+async function queuePrivateMatchPush(db, id, userIds, title, body, matchId) {
+  const ids = [...new Set((Array.isArray(userIds) ? userIds : [])
+    .filter((uid) => typeof uid === "string" && uid.length > 0))];
+  if (!ids.length) return;
   const job = await db.get("push_notifications", id);
   if (!job.exists) await db.commit([create(db, "push_notifications", id, {
-    title, body, target: "USERS", userIds: [uid], matchId,
+    title, body, target: "USERS", userIds: ids, matchId,
     status: "PENDING", createdAt: stamp(), sourceEventId: id,
   })]);
   else if (job.data.status === "CANCELLED") await db.commit([update(db, "push_notifications", id, {
-    title, body, target: "USERS", userIds: [uid], matchId,
+    title, body, target: "USERS", userIds: ids, matchId,
     status: "PENDING", createdAt: stamp(), sourceEventId: id, cancelledAt: null,
   })]);
 }
@@ -1243,10 +1248,8 @@ async function adminUpdateMatch(db, claims, input) {
     const joined = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
     const when = new Date(newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
     const body = String(current.data.title || id) + " has a new match time: " + when + ". Please check Battle Arena for the updated schedule.";
-    for (const uid of joined) {
-      await queuePrivateMatchPush(db, "MATCH-RESCHEDULED-PUSH-" + id + "-" + newSchedule + "-" + uid,
-        uid, "📢 YOUR MATCH HAS BEEN RESCHEDULED", body, id);
-    }
+    await queuePrivateMatchPush(db, "MATCH-RESCHEDULED-PUSH-" + id + "-" + newSchedule,
+      joined, "📢 YOUR MATCH HAS BEEN RESCHEDULED", body, id);
     const lead = String(current.data.mode || "").toLowerCase().includes("bermuda") ||
       String(current.data.title || "").toLowerCase().includes("bermuda") ||
       Number(current.data.totalSlots || 0) === 20 || Number(current.data.totalSlots || 0) === 48 ? 10 : 5;
