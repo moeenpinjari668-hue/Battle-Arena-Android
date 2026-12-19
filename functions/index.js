@@ -899,9 +899,12 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
   }
   const matchRef = db.collection('matches').doc(matchId);
   const settlementRef = db.collection('result_settlements').doc(matchId);
+  const analyticsRef = db.collection('settings').doc('battle_arena_analytics');
   const query = db.collection('match_entries').where('matchId', '==', matchId).limit(300);
   await db.runTransaction(async (tx) => {
-    const [matchSnap, settledSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(settlementRef), tx.get(query)]);
+    const [matchSnap, settledSnap, entriesSnap, analyticsSnap] = await Promise.all([
+      tx.get(matchRef), tx.get(settlementRef), tx.get(query), tx.get(analyticsRef),
+    ]);
     if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
     if (settledSnap.exists) return;
     if (String(matchSnap.data().status || '').toUpperCase() === 'RESULTED') throw new HttpsError('failed-precondition', 'This is a legacy RESULTED match without a settlement marker; reconcile before retrying.');
@@ -957,6 +960,12 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       resultNote: note,
       updatedAt: serverTime(),
     });
+    const prizeDistributed = [...results.values()].reduce((sum, row) => sum + row.prize, 0);
+    tx.set(analyticsRef, {
+      totalPrizeDistributed: amount(analyticsSnap.data()?.totalPrizeDistributed || 0) + prizeDistributed,
+      totalSettledMatches: Number(analyticsSnap.data()?.totalSettledMatches || 0) + 1,
+      updatedAt: serverTime(),
+    }, { merge: true });
     tx.create(settlementRef, { matchId, status: 'SETTLED', resultCount: results.size, settledAt: serverTime(), settledBy: request.auth.uid });
   });
   return { ok: true };
