@@ -41,7 +41,7 @@ These Rules have **not** been deployed. The Worker service account accesses Fire
 - Add `FIREBASE_SERVICE_ACCOUNT` as a Cloudflare Worker secret. It must be a service-account JSON document for project `moeen-3fe9f` with Firestore access and the Firebase Cloud Messaging API Admin role (`roles/firebasecloudmessaging.admin`).
 - Enable Firebase Cloud Messaging API (HTTP v1) in the associated Google Cloud project.
 - Never commit or print the service-account JSON or private key.
-- No Cloudflare Queue binding is required. Scheduled Cron is used instead.
+- No Cloudflare Queue binding is required. Scheduled Cron is used instead. The Cron interval is one minute and each push job stores a recipient cursor so delivery continues across invocations.
 
 ## Deployment and cutover status
 
@@ -65,7 +65,7 @@ Before switching production traffic:
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Large global pushes may need to be split into more durable batches. The five-minute Cron interval is a deliberate trade-off for a no-Blaze, no-Queue approach.
+This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Large global pushes may need to be split into more durable batches. The one-minute Cron interval and bounded recipient batches are deliberate trade-offs for a no-Blaze, no-Queue approach. A large notification fan-out is not instantaneous; for example, 300 recipients are processed over approximately 15 Cron cycles.
 
 ## Validation
 
