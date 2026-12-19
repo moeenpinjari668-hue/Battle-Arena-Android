@@ -1069,9 +1069,11 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  let cursor = null, scanned = 0, written = 0, removed = 0;
-  for (let pageNumber = 0; pageNumber < 1; pageNumber++) {
-    const query = cursorQuery("users", undefined, cursor ? docReference(db, "users", cursor) : null, 400);
+  let cursor = null, scanned = 0, written = 0, removed = 0, pages = 0;
+  const pageSize = 400;
+  const maxPages = 50;
+  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
+    const query = cursorQuery("users", undefined, cursor ? docReference(db, "users", cursor) : null, pageSize);
     const page = await db.query("users", query);
     if (!page.length) break;
     const writes = [];
@@ -1091,10 +1093,11 @@ async function adminBackfillLeaderboard(db, claims) {
       }
     }
     for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
+    pages++;
     cursor = page[page.length - 1].id;
-    if (page.length < 400) break;
+    if (page.length < pageSize) break;
   }
-  return { ok: true, scanned, written, removed };
+  return { ok: true, scanned, written, removed, pages, hasMore: pages === maxPages };
 }
 async function adminBackfillPrizeAnalytics(db, claims) {
   admin(claims);
