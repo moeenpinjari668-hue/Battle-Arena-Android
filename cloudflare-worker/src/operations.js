@@ -877,22 +877,28 @@ async function adminNotifyMatchPlayers(db, claims, input) {
   if (userIds.length > 200) fail(429, "This match has too many recipients for one announcement.");
   const completeBody = body + "\n\nMatch: " + String(match.data.title || matchId) +
     "\nOpen the match details in Battle Arena to view room details when unlocked.";
+  const noticeIds = userIds.map((uid) => "ADMIN-MATCH-" + operation + "-" + uid);
+  const existingNotices = await db.batchGet("notifications", noticeIds);
+  const existingIds = new Set(existingNotices.filter((row) => row.exists).map((row) => row.id));
   const writes = [];
-  for (const uid of userIds) {
-    const id = "ADMIN-MATCH-" + operation + "-" + uid;
-    const [notice, job] = await Promise.all([
-      db.get("notifications", id), db.get("push_notifications", id),
-    ]);
-    if (!notice.exists) writes.push(create(db, "notifications", id, {
+  for (let i = 0; i < userIds.length; i++) {
+    const uid = userIds[i], id = noticeIds[i];
+    if (!existingIds.has(id)) writes.push(create(db, "notifications", id, {
       userId: uid, title, desc: completeBody, cat: "MATCH", color: "gold",
       matchId, read: false, createdAt: stamp(), createdBy: claims.sub,
     }));
-    if (!job.exists) writes.push(create(db, "push_notifications", id, {
-      title, body: completeBody, target: "USERS", userIds: [uid], matchId,
-      status: "PENDING", createdAt: stamp(), createdBy: claims.sub, sourceEventId: id,
-    }));
   }
-  for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
+  const pushId = "ADMIN-MATCH-PUSH-" + operation;
+  const existingPush = await db.get("push_notifications", pushId);
+  const pushData = {
+    title, body: completeBody, target: "USERS", userIds, matchId,
+    status: "PENDING", createdAt: stamp(), createdBy: claims.sub, sourceEventId: pushId,
+  };
+  if (!existingPush.exists) writes.push(create(db, "push_notifications", pushId, pushData));
+  else if (existingPush.data.status === "CANCELLED") writes.push(update(db, "push_notifications", pushId, {
+    ...pushData, cancelledAt: null,
+  }));
+  if (writes.length) await db.commit(writes);
   return { ok: true, recipientCount: userIds.length };
 }
 
