@@ -227,6 +227,28 @@
           "order": "ASCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "push_notifications",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "processor",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "pageState",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "processingAt",
+          "order": "ASCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": []
