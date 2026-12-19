@@ -210,16 +210,36 @@ async function deliverPage(db, env, id, job) {
 
 export async function dispatchPendingPushJobs(env) {
   const db = dbFor(env);
-  const staleCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
-  const processing = await db.query("push_notifications", {
+  const readyCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
+  const ready = await db.query("push_notifications", {
     where: { compositeFilter: { op: "AND", filters: [
       { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
-      { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: staleCutoff.toISOString() } } },
+      { fieldFilter: { field: { fieldPath: "processor" }, op: "EQUAL", value: { stringValue: "cloudflare" } } },
+      { fieldFilter: { field: { fieldPath: "pageState" }, op: "EQUAL", value: { stringValue: "READY" } } },
+      { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: readyCutoff.toISOString() } } },
     ] } },
     orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
     limit: 1,
   });
-  let row = processing[0] || null;
+  let row = ready[0] || null;
+  if (!row) {
+    const reviewCutoff = new Date(Date.now() - REVIEW_AFTER_MS);
+    const ambiguous = await db.query("push_notifications", {
+      where: { compositeFilter: { op: "AND", filters: [
+        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
+        { fieldFilter: { field: { fieldPath: "processor" }, op: "EQUAL", value: { stringValue: "cloudflare" } } },
+        { fieldFilter: { field: { fieldPath: "pageState" }, op: "EQUAL", value: { stringValue: "SENDING" } } },
+        { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: reviewCutoff.toISOString() } } },
+      ] } },
+      orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
+      limit: 1,
+    });
+    row = ambiguous[0] || null;
+    if (row) {
+      await claimJob(db, row.id);
+      return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
+    }
+  }
   if (!row) {
     const pending = await db.query("push_notifications", {
       where: { fieldFilter: {
