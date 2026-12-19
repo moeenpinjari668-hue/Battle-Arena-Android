@@ -317,6 +317,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
   assert.equal((await read("match_start_jobs", "m-admin-create")).data.status, "PENDING");
   assert.equal((await read("match_start_jobs", "m-admin-create")).data.scheduledAt.getTime(), newSchedule.getTime());
+  assert.equal((await read("match_start_jobs", "m-admin-create")).data.notifyAt.getTime(), newSchedule.getTime() - 10 * 60000);
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
   const preEditMatch = (await read("matches", "m-admin-create")).data;
@@ -377,5 +378,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     banner: "assets/banner_01.png",
   });
   assert.equal((await read("match_start_jobs", "m-admin-soon")).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-admin-soon")).data.notifyAt.getTime(), soonSchedule.getTime() - 5 * 60000);
   assert.equal((await read("push_notifications", "MATCH-START-m-admin-soon-" + soonSchedule.getTime())).exists, false);
 });
