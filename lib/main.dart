@@ -6792,7 +6792,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
             onPressed: () {
-              final ids = idsController.text.split(RegExp(r'[\\s,]+')).where((id) => id.trim().isNotEmpty).toSet();
+              final ids = idsController.text.split(RegExp(r'[\s,]+')).where((id) => id.trim().isNotEmpty).toSet();
               if (ids.isEmpty || ids.length > 200 || titleController.text.trim().isEmpty || messageController.text.trim().isEmpty) return;
               Navigator.pop(dialogContext, true);
             },
@@ -6803,7 +6803,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
     if (result == true) {
       try {
-        final ids = idsController.text.split(RegExp(r'[\\s,]+')).map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
+        final ids = idsController.text.split(RegExp(r'[\s,]+')).map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
         final queued = await SecureBackend.instance.adminNotifyUsers(
           userIds: ids, title: titleController.text.trim(), body: messageController.text.trim());
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
