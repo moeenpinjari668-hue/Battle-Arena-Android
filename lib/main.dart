@@ -6312,6 +6312,7 @@ class AdminAnalyticsCard extends StatelessWidget {
   const AdminAnalyticsCard({super.key});
 
   Future<List<int>> _loadCounts() async {
+    await SecureBackend.instance.adminBackfillPrizeAnalytics();
     final matches = FirebaseFirestore.instance.collection('matches');
     final results = await Future.wait([
       matches.count().get(),
