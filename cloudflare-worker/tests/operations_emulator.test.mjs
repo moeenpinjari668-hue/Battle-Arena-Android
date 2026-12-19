@@ -310,7 +310,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
     matchId: "m-admin-create", title: "Admin Create", mode: "SOLO", map: "Bermuda",
     matchTime: "Today, 08:00 PM", scheduledAt: newSchedule, entryFee: 20,
-    prizePool: 100, perKill: 10, totalSlots: 48, banner: "assets/banner_01.png",
+    prizePool: 100, perKill: 10, totalSlots: 20, banner: "assets/banner_01.png",
   });
   assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
@@ -326,6 +326,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     entryFee: 25, prizePool: 120, perKill: 12,
   });
   assert.equal((await read("matches", "m-admin-create")).data.title, "Admin Create Updated");
+  assert.equal((await read("matches", "m-admin-create")).data.totalSlots, 20);
   assert.equal((await read("matches", "m-admin-create")).data.roomId, null);
   assert.equal((await read("matches", "m-admin-create")).data.roomPassword, null);
   const rescheduledJobs = await db.query("push_notifications", {
