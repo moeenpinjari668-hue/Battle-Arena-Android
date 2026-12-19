@@ -186,6 +186,9 @@ export async function runScheduledBackendMaintenance(env) {
   const result = scheduleReady
     ? await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }))
     : { deferred: true, reason: "legacy schedule backfill is still running" };
+  const leaderboard = await dispatchProtectedOperation(
+    env, "/v1/adminBackfillLeaderboard", { sub: "cloudflare-cron", admin: true }, {},
+  ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const matches = await processMatchStartJobs(db, now)
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const roomReady = await processRoomReady(db, now)

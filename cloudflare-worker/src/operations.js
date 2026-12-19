@@ -1154,13 +1154,36 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  let cursor = null, scanned = 0, written = 0, removed = 0, pages = 0;
+  const markerId = "leaderboard_backfill_v1";
+  const lock = await transaction(db, async (tx) => {
+    const snapshot = await db.get("settings", markerId, tx);
+    const marker = snapshot.data || {};
+    if (marker.status === "COMPLETED") return { writes: [], skip: "completed" };
+    const leaseUntil = validDate(marker.leaseUntil);
+    if (marker.status === "RUNNING" && leaseUntil && leaseUntil.getTime() > Date.now()) {
+      return { writes: [], skip: "running" };
+    }
+    return {
+      writes: [setMerge(db, "settings", markerId, {
+        status: "RUNNING", startedAt: marker.startedAt || stamp(),
+        leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+      })],
+      cursor: marker.lastId || null,
+      scannedTotal: Number(marker.scannedTotal || 0),
+      writtenTotal: Number(marker.writtenTotal || 0),
+      removedTotal: Number(marker.removedTotal || 0),
+    };
+  });
+  if (lock.result.skip === "completed") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyCompleted: true, hasMore: false };
+  if (lock.result.skip === "running") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyRunning: true, hasMore: true };
+
+  let cursor = lock.result.cursor || null;
+  let scanned = 0, written = 0, removed = 0, pages = 0, completed = false;
   const pageSize = 400;
-  const maxPages = 50;
-  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
-    const query = cursorQuery("users", undefined, cursor ? docReference(db, "users", cursor) : null, pageSize);
-    const page = await db.query("users", query);
-    if (!page.length) break;
+  for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
+    const page = await db.query("users", cursorQuery("users", undefined,
+      cursor ? docReference(db, "users", cursor) : null, pageSize));
+    if (!page.length) { completed = true; break; }
     const writes = [];
     for (const row of page) {
       scanned++;
@@ -1177,12 +1200,34 @@ async function adminBackfillLeaderboard(db, claims) {
         written++;
       }
     }
-    for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
-    pages++;
     cursor = page[page.length - 1].id;
-    if (page.length < pageSize) break;
+    pages++;
+    writes.push(setMerge(db, "settings", markerId, {
+      status: "RUNNING", lastId: cursor,
+      scannedTotal: lock.result.scannedTotal + scanned,
+      writtenTotal: lock.result.writtenTotal + written,
+      removedTotal: lock.result.removedTotal + removed,
+      leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+    }));
+    for (let offset = 0; offset < writes.length; offset += 400) await db.commit(writes.slice(offset, offset + 400));
+    if (page.length < pageSize) { completed = true; break; }
   }
-  return { ok: true, scanned, written, removed, pages, hasMore: pages === maxPages };
+  await db.commit([setMerge(db, "settings", markerId, {
+    status: completed ? "COMPLETED" : "RUNNING",
+    lastId: completed ? "" : cursor,
+    scannedTotal: lock.result.scannedTotal + scanned,
+    writtenTotal: lock.result.writtenTotal + written,
+    removedTotal: lock.result.removedTotal + removed,
+    completedAt: completed ? stamp() : null,
+    leaseUntil: null, updatedAt: stamp(),
+  })]);
+  return {
+    ok: true, scanned, written, removed, pages, completed,
+    hasMore: !completed,
+    scannedTotal: lock.result.scannedTotal + scanned,
+    writtenTotal: lock.result.writtenTotal + written,
+    removedTotal: lock.result.removedTotal + removed,
+  };
 }
 async function adminBackfillPrizeAnalytics(db, claims) {
   admin(claims);
