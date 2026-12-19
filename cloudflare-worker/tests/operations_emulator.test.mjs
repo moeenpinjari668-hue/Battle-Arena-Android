@@ -285,9 +285,13 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("matches", "m-schedule-backfill", {
     status: "RESULTED", matchTime: "Today, 10:00 AM", createdAt: new Date(now - 3600000),
   });
+  await seed("matches", "m-schedule-upcoming", {
+    status: "UPCOMING", matchTime: "Tomorrow, 09:00 PM", createdAt: new Date(now - 3600000),
+  });
   const scheduleBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
   assert.equal(scheduleBackfill.ok, true);
   assert.ok((await read("matches", "m-schedule-backfill")).data.scheduledAt instanceof Date);
+  assert.ok((await read("matches", "m-schedule-upcoming")).data.scheduledAt instanceof Date);
   const scheduleRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
   assert.equal(scheduleRetry.alreadyCompleted, true);
 
