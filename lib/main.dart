@@ -3250,8 +3250,6 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
   QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
   bool _loading = false;
   bool _hasMore = true;
-  bool _allResultsLoaded = false;
-  bool _loadingAllResults = false;
   Object? _error;
 
   @override
@@ -6349,6 +6347,8 @@ class _AdminResultsListState extends State<AdminResultsList> {
   String _dateFilter = 'ALL';
   bool _loading = false;
   bool _hasMore = true;
+  bool _allResultsLoaded = false;
+  bool _loadingAllResults = false;
   Object? _error;
 
   @override
