@@ -176,7 +176,7 @@ async function deliverPushJob(event) {
         tokens: chunk,
         notification: { title: String(job.title || 'Battle Arena'), body: String(job.body || '') },
         data: { matchId: String(job.matchId || ''), type: 'BATTLE_ARENA' },
-        android: { priority: 'high', notification: { channelId: 'battle_arena_notifications' } },
+        android: { priority: 'high', notification: { channelId: 'high_importance_channel' } },
       });
       result.responses.forEach((response, index) => {
         if (response.success) sentCount += 1;
