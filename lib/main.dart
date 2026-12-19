@@ -7618,9 +7618,72 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       label: const Text('NOTIFY SPECIFIC MATCH PLAYERS'),
                     ),
                     const SizedBox(height: 6),
-                    const Text('In-app alerts are saved now. Phone push delivery requires the trusted Cloud Function dispatcher for push_notifications.', style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                    const Text('Announcements are saved in the app and queued for secure server-side push delivery.', style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
                   ],
                 ),
+              ),
+              const SizedBox(height: 16),
+              const Text('ANNOUNCEMENT HISTORY', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold, fontSize: 16)),
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('notifications')
+                    .where('userId', isEqualTo: 'ALL')
+                    .where('cat', isEqualTo: 'SYSTEM')
+                    .orderBy('createdAt', descending: true)
+                    .limit(30)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Announcement history is unavailable. Check the notification index and permissions.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  if (!snapshot.hasData) return const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: PremiumLoadingView(compact: true)),
+                  );
+                  if (snapshot.data!.docs.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No announcements published yet.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  return Column(
+                    children: snapshot.data!.docs.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final createdAt = data['createdAt'];
+                      final dateText = createdAt is Timestamp
+                          ? createdAt.toDate().toLocal().toString().substring(0, 16)
+                          : 'Recently published';
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text((data['title'] ?? 'Announcement').toString(),
+                                style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.textPrimary)),
+                            const SizedBox(height: 4),
+                            Text((data['desc'] ?? '').toString(),
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                            const SizedBox(height: 6),
+                            Text(dateText, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
               ),
               const SizedBox(height: 16),
               const Text('PENDING OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold, fontSize: 16)),
