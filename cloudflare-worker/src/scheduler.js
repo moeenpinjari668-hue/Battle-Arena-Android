@@ -133,87 +133,73 @@ async function processUpcomingMatches(db, now) {
   return { scanned, started, notices, hasMore };
 }
 async function processRoomReady(db, now) {
-  const saved = await db.get("system_cursors", "room_ready_cron");
-  let cursor = saved.exists && saved.data.lastId && dateValue(saved.data.lastScheduledAt)
-    ? { id: saved.data.lastId, data: { scheduledAt: dateValue(saved.data.lastScheduledAt) } } : null;
-  let scanned = 0, queued = 0, hasMore = false;
-  for (let pageNo = 0; pageNo < 10; pageNo++) {
-    const query = {
-      where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
-        { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 5 * 60000).toISOString() } } },
-      ] } },
-      orderBy: [
-        { field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" },
-        { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
-      ],
-      limit: 200,
-    };
-    if (cursor) query.startAt = { values: [
-      { timestampValue: cursor.data.scheduledAt.toISOString() },
-      { referenceValue: ref(db, "room_ready_jobs", cursor.id) },
-    ], before: false };
-    const page = await db.query("room_ready_jobs", query);
-    if (!page.length) break;
-    for (const job of page) {
-      scanned++;
-      const match = await db.get("matches", job.id);
-      const jobSchedule = dateValue(job.data.scheduledAt);
-      const currentSchedule = match.exists ? dateValue(match.data.scheduledAt) : null;
-      if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED" ||
-          !jobSchedule || !currentSchedule || jobSchedule.getTime() !== currentSchedule.getTime()) {
-        await db.commit([db.updateWrite("room_ready_jobs", job.id, {
-          status: "COMPLETED", completedAt: new Date(), skipped: true,
-          skipReason: !match.exists ? "match-missing" : !currentSchedule ? "schedule-missing" :
-            jobSchedule && currentSchedule && jobSchedule.getTime() !== currentSchedule.getTime() ? "schedule-changed" : "match-cancelled",
-        }, { merge: true })]);
-        continue;
-      }
-      const entries = await db.query("match_entries", {
-        where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: job.id } } },
-        limit: 300,
-      });
-      const ids = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
-      for (const uid of ids) {
-        const noticeId = "ROOM-READY-" + job.id + "-" + uid;
-        const title = "🔐 ROOM DETAILS RELEASED";
-        const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
-        const tx = await db.beginTransaction();
-        try {
-          const [notice, push] = await Promise.all([
-            db.get("notifications", noticeId, tx),
-            db.get("push_notifications", noticeId, tx),
-          ]);
-          const writes = [];
-          if (!notice.exists) writes.push(db.createWrite("notifications", noticeId, {
-            userId: uid, title, desc: body, cat: "MATCH", color: "gold",
-            matchId: job.id, read: false, createdAt: new Date(),
-          }));
-          if (!push.exists) writes.push(db.createWrite("push_notifications", noticeId, {
-            title, body, target: "USERS", userIds: [uid], matchId: job.id,
-            status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
-          }));
-          if (writes.length) {
-            await db.commit(writes, tx);
-            queued++;
-          } else await db.rollback(tx);
-        } catch (error) {
-          await db.rollback(tx).catch(() => {});
-          if (error.status !== 409 && error.status !== 400) throw error;
-        }
-      }
-      await db.commit([db.updateWrite("room_ready_jobs", job.id, {
-        status: "COMPLETED", completedAt: new Date(), recipientCount: ids.length,
-      }, { merge: true })]);
-    }
-    cursor = page[page.length - 1];
-    if (page.length < 200) { cursor = null; break; }
-    if (pageNo === 9) hasMore = true;
+  const page = await db.query("room_ready_jobs", {
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
+      { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 5 * 60000).toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" }],
+    limit: 1,
+  });
+  if (!page.length) return { scanned: 0, queued: 0 };
+  const job = page[0];
+  const match = await db.get("matches", job.id);
+  const jobSchedule = dateValue(job.data.scheduledAt);
+  const currentSchedule = match.exists ? dateValue(match.data.scheduledAt) : null;
+  if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED" ||
+      !jobSchedule || !currentSchedule || jobSchedule.getTime() !== currentSchedule.getTime()) {
+    await db.commit([db.updateWrite("room_ready_jobs", job.id, {
+      status: "COMPLETED", completedAt: new Date(), skipped: true,
+      skipReason: !match.exists ? "match-missing" : !currentSchedule ? "schedule-missing" :
+        jobSchedule && currentSchedule && jobSchedule.getTime() !== currentSchedule.getTime() ? "schedule-changed" : "match-cancelled",
+    }, { merge: true })]);
+    return { scanned: 1, queued: 0, skipped: true };
   }
-  await db.commit([db.setWrite("system_cursors", "room_ready_cron", cursor && hasMore
-    ? { lastId: cursor.id, lastScheduledAt: cursor.data.scheduledAt, updatedAt: new Date() }
-    : { lastId: "", lastScheduledAt: null, updatedAt: new Date() })]);
-  return { scanned, queued, hasMore };
+  const entries = await db.query("match_entries", {
+    where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: job.id } } },
+    limit: 300,
+  });
+  const ids = [...new Set(entries.map((row) => row.data.userId)
+    .filter((uid) => typeof uid === "string" && uid))].sort();
+  const offset = Math.max(0, Number(job.data.notificationOffset || 0));
+  const batchIds = ids.slice(offset, offset + 100);
+  const noticeIds = batchIds.map((uid) => "ROOM-READY-" + job.id + "-" + uid);
+  const existing = await db.batchGet("notifications", noticeIds);
+  const existingIds = new Set(existing.filter((doc) => doc.exists).map((doc) => doc.id));
+  const title = "🔐 ROOM DETAILS RELEASED";
+  const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
+  const writes = [];
+  for (let i = 0; i < batchIds.length; i++) {
+    const uid = batchIds[i], noticeId = noticeIds[i];
+    if (!existingIds.has(noticeId)) writes.push(db.createWrite("notifications", noticeId, {
+      userId: uid, title, desc: body, cat: "MATCH", color: "gold",
+      matchId: job.id, read: false, createdAt: new Date(),
+    }));
+  }
+  const nextOffset = offset + batchIds.length;
+  const done = nextOffset >= ids.length;
+  let queued = 0;
+  if (done && ids.length) {
+    const pushId = "ROOM-READY-PUSH-" + job.id;
+    const push = await db.get("push_notifications", pushId);
+    const pushData = {
+      title, body, target: "USERS", userIds: ids, matchId: job.id,
+      status: "PENDING", createdAt: new Date(), sourceEventId: pushId,
+    };
+    if (!push.exists) writes.push(db.createWrite("push_notifications", pushId, pushData));
+    else if (push.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", pushId, {
+      ...pushData, cancelledAt: null,
+    }, { merge: true }));
+    queued = 1;
+  }
+  writes.push(db.updateWrite("room_ready_jobs", job.id, {
+    notificationOffset: nextOffset,
+    status: done ? "COMPLETED" : "PENDING",
+    ...(done ? { completedAt: new Date(), recipientCount: ids.length } : {}),
+    updatedAt: new Date(),
+  }, { merge: true }));
+  await db.commit(writes);
+  return { scanned: 1, queued, notificationsCreated: writes.length - 1, done, recipientCount: ids.length };
 }
 
 export async function runScheduledBackendMaintenance(env) {
