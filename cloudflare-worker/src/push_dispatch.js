@@ -33,12 +33,29 @@ async function claimJob(db, id) {
 }
 async function getRecipients(db, job) {
   if (job.target === "ALL") {
-    return db.query("users", {
-      where: { fieldFilter: {
-        field: { fieldPath: "fcmToken" }, op: "NOT_EQUAL", value: { stringValue: "" },
-      } },
-      limit: 1000,
-    });
+    const docs = [];
+    let cursor = null;
+    for (let pageNo = 0; pageNo < 20; pageNo++) {
+      const query = {
+        where: { fieldFilter: {
+          field: { fieldPath: "fcmToken" }, op: "NOT_EQUAL", value: { stringValue: "" },
+        } },
+        orderBy: [
+          { field: { fieldPath: "fcmToken" }, direction: "ASCENDING" },
+          { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
+        ],
+        limit: 500,
+      };
+      if (cursor) query.startAt = { values: [
+        { stringValue: String(cursor.data.fcmToken || "") },
+        { referenceValue: "projects/" + db.projectId + "/databases/(default)/documents/users/" + cursor.id },
+      ], before: false };
+      const page = await db.query("users", query);
+      docs.push(...page);
+      if (page.length < 500) break;
+      cursor = page[page.length - 1];
+    }
+    return docs;
   }
   if (job.target !== "USERS") throw new Error("Unsupported push target.");
   let ids = [...new Set((Array.isArray(job.userIds) ? job.userIds : [])
