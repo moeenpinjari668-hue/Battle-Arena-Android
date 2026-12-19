@@ -341,6 +341,9 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     limit: 20,
   });
   assert.ok(rescheduledJobs.some((row) => row.data.title === "📢 YOUR MATCH HAS BEEN RESCHEDULED"));
+  const editedSchedule = (await read("matches", "m-admin-create")).data.scheduledAt.getTime();
+  const privateRescheduleId = "MATCH-RESCHEDULED-PUSH-m-admin-create-" + editedSchedule + "-player-1";
+  assert.equal((await read("push_notifications", privateRescheduleId)).exists, true);
   await dispatchProtectedOperation(env, "/v1/adminCloneMatch", adminClaims, {
     sourceMatchId: "m-admin-create", newMatchId: "m-admin-clone",
   });
