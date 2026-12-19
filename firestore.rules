@@ -9,10 +9,7 @@ service cloud.firestore {
     function profile(uid) { return get(profilePath(uid)).data; }
     function notificationAllowed() {
       return signedIn() && hasProfile(request.auth.uid)
-        && (resource.data.userId == request.auth.uid
-          || (resource.data.userId == 'ALL'
-            && resource.data.createdAt is timestamp
-            && resource.data.createdAt >= profile(request.auth.uid).createdAt));
+        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
@@ -64,6 +61,11 @@ service cloud.firestore {
       allow get: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow list: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
       allow create, update, delete: if admin();
+    }
+    match /deposit_payment_methods/{methodId} {
+      // Players can read only active payment methods; all writes go through admin callables.
+      allow get, list: if admin() || (signedIn() && resource.data.active == true);
+      allow create, update, delete: if false;
     }
     match /deposit_requests/{requestId} {
       allow get, list: if admin() || (signedIn() && resource.data.userId == request.auth.uid);

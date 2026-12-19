@@ -442,7 +442,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
       });
       tx.create(db.collection('notifications').doc(`REF-${uid}`), {
         userId: referrerRef.id, title: 'Referral Bonus! 🎁',
-        desc: `You earned 5 🪙 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
+        desc: `You earned 5 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
       });
       result.referralApplied = true;
     }
@@ -526,6 +526,10 @@ exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (requ
   const screenshotBase64 = text(request.data?.screenshotBase64, 'screenshot', 800000);
   const screenshotName = text(request.data?.screenshotName || 'Payment_Proof.jpg', 'screenshotName', 100);
   if (value < 11 || value > 1000 || utr.length < 10 || !/^[A-Z0-9-]+$/.test(utr)) throw new HttpsError('invalid-argument', 'Deposit amount or UTR is invalid.');
+  const requestedMethodId = request.data?.paymentMethodId == null || request.data.paymentMethodId === ''
+    ? 'legacy_default' : text(request.data.paymentMethodId, 'paymentMethodId', 80);
+  const paymentMethodRef = requestedMethodId === 'legacy_default'
+    ? null : db.collection('deposit_payment_methods').doc(requestedMethodId);
   const userRef = db.collection('users').doc(uid);
   const requestRef = db.collection('deposit_requests').doc(operation);
   const mirrorRef = db.collection('deposits').doc(operation);
@@ -533,16 +537,35 @@ exports.submitDeposit = onCall({ region: REGION, maxInstances: 10 }, async (requ
   const utrRef = db.collection('utr_claims').doc(hashUtr(utr));
   const limitRef = db.collection('deposit_rate_limits').doc(uid);
   await db.runTransaction(async (tx) => {
-    const [userSnap, opSnap, utrSnap, limitSnap] = await Promise.all([tx.get(userRef), tx.get(opRef), tx.get(utrRef), tx.get(limitRef)]);
+    const [userSnap, opSnap, utrSnap, limitSnap, methodSnap] = await Promise.all([
+      tx.get(userRef), tx.get(opRef), tx.get(utrRef), tx.get(limitRef),
+      paymentMethodRef ? tx.get(paymentMethodRef) : Promise.resolve(null),
+    ]);
     if (opSnap.exists) return;
     if (!userSnap.exists) throw new HttpsError('failed-precondition', 'Player profile is missing.');
     activePlayer(userSnap.data());
     if (utrSnap.exists) throw new HttpsError('already-exists', 'This UTR has already been used.');
     const limit = rateWindow(limitSnap, 8, 'deposit');
     const user = userSnap.data();
-    const payload = { userId: uid, userName: user.name || 'Warrior', userPhone: user.phone || '', userEmail: user.email || '', amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, status: 'PENDING', timestamp: serverTime(), createdAt: serverTime(), operationId: operation };
+    let paymentMethod;
+    if (requestedMethodId === 'legacy_default') {
+      // Keep old APK compatibility; never trust a client-supplied payee for legacy requests.
+      paymentMethod = { id: 'legacy_default', name: 'Legacy UPI', type: 'UPI', upiId: '9763151620@ybl' };
+    } else {
+      if (!methodSnap?.exists || methodSnap.data().active !== true) {
+        throw new HttpsError('failed-precondition', 'Selected payment method is no longer available. Refresh and try again.');
+      }
+      const method = methodSnap.data();
+      paymentMethod = {
+        id: requestedMethodId, name: String(method.name || 'UPI').slice(0, 60), type: 'UPI',
+        upiId: text(method.upiId, 'configured UPI ID', 120).toLowerCase(),
+        bankName: String(method.bankName || ''), accountName: String(method.accountName || ''),
+        accountNumber: String(method.accountNumber || ''), ifsc: String(method.ifsc || ''),
+      };
+    }
+    const payload = { userId: uid, userName: user.name || 'Warrior', userPhone: user.phone || '', userEmail: user.email || '', amount: value, utr, screenshotBase64, hasScreenshot: true, screenshotName, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: 'PENDING', timestamp: serverTime(), createdAt: serverTime(), operationId: operation };
     tx.create(requestRef, payload);
-    tx.create(mirrorRef, { userId: uid, userEmail: user.email || '', amount: value, utr, status: 'PENDING', createdAt: serverTime(), operationId: operation });
+    tx.create(mirrorRef, { userId: uid, userEmail: user.email || '', amount: value, utr, paymentMethodId: paymentMethod.id, paymentMethodSnapshot: paymentMethod, status: 'PENDING', createdAt: serverTime(), operationId: operation });
     tx.create(utrRef, { userId: uid, requestId: operation, createdAt: serverTime() });
     tx.set(limitRef, limit);
     tx.create(opRef, { userId: uid, type: 'DEPOSIT_REQUEST', status: 'PENDING', amount: value, createdAt: serverTime() });
@@ -582,6 +605,59 @@ exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
     tx.create(dedupRef, { userId: uid, requestId: operation, createdAt: serverTime(), expireAt: TS.fromMillis(Date.now() + 86400000) });
   });
   return { ok: true, requestId: resolvedRequestId };
+});
+
+exports.adminSavePaymentMethod = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const requestedId = String(request.data?.id || '').trim();
+  const id = requestedId || `pm_${crypto.randomBytes(10).toString('hex')}`;
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new HttpsError('invalid-argument', 'Invalid payment method ID.');
+  const name = text(request.data?.name, 'payment method name', 60);
+  const upiId = text(request.data?.upiId, 'UPI ID', 120).toLowerCase();
+  if (!/^[a-z0-9._-]{2,80}@[a-z0-9.-]{2,40}$/.test(upiId)) throw new HttpsError('invalid-argument', 'Invalid UPI ID.');
+  const active = request.data?.active;
+  const isPrimary = request.data?.isPrimary;
+  if (typeof active !== 'boolean' || typeof isPrimary !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'Payment method active and primary flags are required.');
+  }
+  const optionalText = (value, field, max) => value == null || value === '' ? '' : text(value, field, max);
+  const payload = {
+    id, name, type: 'UPI', upiId,
+    bankName: optionalText(request.data?.bankName, 'bank name', 80),
+    accountName: optionalText(request.data?.accountName, 'account name', 80),
+    accountNumber: optionalText(request.data?.accountNumber, 'account number', 40),
+    ifsc: optionalText(request.data?.ifsc, 'IFSC', 20).toUpperCase(),
+    active, isPrimary: active && isPrimary, updatedAt: serverTime(), updatedBy: adminUid,
+  };
+  const collection = db.collection('deposit_payment_methods');
+  const ref = collection.doc(id);
+  await db.runTransaction(async (tx) => {
+    const [current, all] = await Promise.all([tx.get(ref), tx.get(collection)]);
+    if (payload.isPrimary) {
+      for (const doc of all.docs) {
+        if (doc.id !== id && doc.data().isPrimary === true) {
+          tx.update(doc.ref, { isPrimary: false, updatedAt: serverTime(), updatedBy: adminUid });
+        }
+      }
+    }
+    tx.set(ref, {
+      ...payload,
+      createdAt: current.exists ? (current.data().createdAt || serverTime()) : serverTime(),
+    }, { merge: true });
+  });
+  return { ok: true, id };
+});
+
+exports.adminDeactivatePaymentMethod = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const id = text(request.data?.id, 'payment method ID', 80);
+  const ref = db.collection('deposit_payment_methods').doc(id);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError('not-found', 'Payment method not found.');
+    tx.update(ref, { active: false, isPrimary: false, updatedAt: serverTime(), updatedBy: adminUid });
+  });
+  return { ok: true };
 });
 
 exports.adminPublishAnnouncement = onCall({ region: REGION }, async (request) => {
@@ -683,12 +759,12 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
       });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
       depositTitle = 'Deposit Approved';
-      depositBody = `${value} 🪙 Coins have been added to your Battle Arena wallet.`;
+      depositBody = `${value} Coins have been added to your Battle Arena wallet.`;
     } else {
       depositTitle = 'Deposit Rejected';
       depositBody = reason
-        ? `Your deposit of ${value} 🪙 Coins was rejected. Reason: ${reason}`
-        : `Your deposit of ${value} 🪙 Coins was rejected. Please contact support if you need help.`;
+        ? `Your deposit of ${value} Coins was rejected. Reason: ${reason}`
+        : `Your deposit of ${value} Coins was rejected. Please contact support if you need help.`;
     }
     tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: depositTitle, desc: depositBody, cat: 'WALLET', createdAt: serverTime() });
     tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: depositTitle, body: depositBody, status: 'PENDING', createdAt: serverTime() });
@@ -735,7 +811,7 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
       transactionReference: decision === 'APPROVE' ? transactionReference : '',
     });
     const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
-    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} 🪙 Coins has been processed.` : `Your withdrawal was rejected and ${value} 🪙 Coins refunded. ${reason}`;
+    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`;
     tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: withdrawalTitle, desc: withdrawalBody, cat: 'WALLET', createdAt: serverTime() });
     tx.create(pushJobRef(`WDR-${requestId}`), { userIds: [req.userId], target: 'USERS', title: withdrawalTitle, body: withdrawalBody, status: 'PENDING', createdAt: serverTime() });
     tx.create(opRef, { userId: req.userId, type: `WITHDRAWAL_${decision}`, amount: value, createdAt: serverTime() });
@@ -887,7 +963,7 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
       });
       tx.create(notificationRef, {
         userId: uid, title: 'Match Cancelled',
-        desc: `Match ${matchId} cancelled. ${value} 🪙 Coins refunded.`, createdAt: serverTime(),
+        desc: `Match ${matchId} cancelled. ${value} Coins refunded.`, createdAt: serverTime(),
       });
     });
   }
@@ -902,6 +978,42 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
     tx.update(matchRef, { status: 'CANCELLED', cancelReason: reason, cancelledAt: serverTime() });
   });
   return { ok: true, refundedParticipants: participants.size };
+});
+
+exports.adminBackfillLeaderboard = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  let cursor = null;
+  let scanned = 0;
+  let written = 0;
+  let removed = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber += 1) {
+    let query = db.collection('users').orderBy('__name__').limit(400);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    const batch = db.batch();
+    for (const doc of page.docs) {
+      scanned += 1;
+      const user = doc.data();
+      const projectionRef = db.collection('leaderboard').doc(hash(doc.id));
+      if (user.isAdmin === true || user.role === 'admin' || user.isBlocked === true) {
+        batch.delete(projectionRef);
+        removed += 1;
+      } else {
+        batch.set(projectionRef, {
+          displayName: String(user.username || user.name || 'Player').slice(0, 80),
+          totalKills: Number(user.totalKills || 0),
+          totalWonCoins: Number(user.totalWonCoins || 0),
+          updatedAt: serverTime(),
+        });
+        written += 1;
+      }
+    }
+    await batch.commit();
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 400) break;
+  }
+  return { ok: true, scanned, written, removed };
 });
 
 exports.adminBackfillPrizeAnalytics = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
@@ -1081,7 +1193,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       if (row.prize > 0) {
         tx.create(db.collection('passbook').doc(`WIN-${matchId}-${uid}`), { userId: uid, type: 'MATCH_WON', amount: row.prize, title: `Prize Won: ${title}`, operationId: `WIN-${matchId}-${uid}`, createdAt: serverTime() });
         const resultTitle = '🏆 CONGRATULATIONS, CHAMPION!';
-        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} 🪙 Coins. Your victory has been recorded in Battle Arena. 🦅`;
+        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} Coins. Your victory has been recorded in Battle Arena. 🦅`;
         tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: resultTitle, desc: resultBody, cat: 'RESULT', color: 'green', createdAt: serverTime() });
         tx.create(pushJobRef(`RESULT-${matchId}-${uid}`), { userIds: [uid], target: 'USERS', title: resultTitle, body: resultBody, matchId, status: 'PENDING', createdAt: serverTime() });
       }

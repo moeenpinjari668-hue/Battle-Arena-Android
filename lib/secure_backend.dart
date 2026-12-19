@@ -46,11 +46,38 @@ class SecureBackend {
     });
   }
 
-  Future<void> submitDeposit({required int amount, required String utr, required String screenshotBase64, required String screenshotName}) async {
+  Future<void> submitDeposit({
+    required int amount,
+    required String utr,
+    required String screenshotBase64,
+    required String screenshotName,
+    String paymentMethodId = 'legacy_default',
+  }) async {
     await _call('submitDeposit', {
       'amount': amount, 'utr': utr, 'screenshotBase64': screenshotBase64,
-      'screenshotName': screenshotName, 'operationId': newOperationId('DEP'),
+      'screenshotName': screenshotName, 'paymentMethodId': paymentMethodId,
+      'operationId': newOperationId('DEP'),
     });
+  }
+
+  Future<Map<String, dynamic>> adminSavePaymentMethod({
+    required String id,
+    required String name,
+    required String upiId,
+    bool active = true,
+    bool isPrimary = false,
+    String bankName = '',
+    String accountName = '',
+    String accountNumber = '',
+    String ifsc = '',
+  }) => _call('adminSavePaymentMethod', {
+    'id': id, 'name': name, 'upiId': upiId, 'active': active,
+    'isPrimary': isPrimary, 'bankName': bankName, 'accountName': accountName,
+    'accountNumber': accountNumber, 'ifsc': ifsc,
+  });
+
+  Future<void> adminDeactivatePaymentMethod(String id) async {
+    await _call('adminDeactivatePaymentMethod', {'id': id});
   }
 
   Future<void> submitWithdrawal({required int amount, required String upiId}) async {
@@ -117,6 +144,9 @@ class SecureBackend {
   Future<void> adminCancelMatch({required String matchId, required String reason}) async {
     await _call('adminCancelMatch', {'matchId': matchId, 'reason': reason});
   }
+
+  Future<Map<String, dynamic>> adminBackfillLeaderboard() =>
+      _call('adminBackfillLeaderboard', {});
 
   Future<void> adminBackfillPrizeAnalytics() async {
     await _call('adminBackfillPrizeAnalytics', {});

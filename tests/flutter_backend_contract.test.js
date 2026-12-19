@@ -73,8 +73,9 @@ test('stale push claims are flagged for review and are never blindly retried', (
   assert.match(dispatcher, /delivery outcome may be partial/);
 });
 
-test('admin result search scans the complete result set and leaderboard ranks by coins earned', () => {
+test('admin result search scans all results and leaderboard supports kills and coin earnings', () => {
   assert.match(main, /onSubmitted:\s*\(_\)\s*=>\s*_loadAllForFilters\(\)/);
-  assert.match(main, /orderBy\('totalWonCoins',\s*descending:\s*true\)/);
-  assert.doesNotMatch(main, /_buildFilterPill\('MOST KILLS'/);
+  assert.match(main, /_buildFilterPill\('MOST KILLS'/);
+  assert.match(main, /_buildFilterPill\('TOP EARNERS'/);
+  assert.doesNotMatch(main, /orderBy\('totalWonCoins',\s*descending:\s*true\)/);
 });
