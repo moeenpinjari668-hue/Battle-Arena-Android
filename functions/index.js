@@ -5,7 +5,6 @@ const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, norm
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
-const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -298,40 +297,6 @@ exports.onMatchSecretsWritten = onDocumentWritten({
   }
 });
 
-exports.sendMatchStartReminders = onSchedule({
-  schedule: 'every 1 minutes', timeZone: 'Asia/Kolkata', region: REGION,
-  retryCount: 1, maxInstances: 1,
-}, async () => {
-  const now = Date.now();
-  const matches = await db.collection('matches')
-    .where('status', '==', 'UPCOMING')
-    .orderBy('scheduledAt', 'asc')
-    .limit(300).get();
-  for (const doc of matches.docs) {
-    const match = doc.data();
-    const scheduled = match.scheduledAt?.toMillis?.();
-    if (!scheduled) continue;
-    const mode = String(match.mode || '').toLowerCase();
-    const title = String(match.title || '').toLowerCase();
-    const capacity = Number(match.totalSlots || 0);
-    const leadMinutes = mode.includes('bermuda') || title.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
-    if (scheduled - now > leadMinutes * 60000) continue;
-    const key = `MATCH-START-${doc.id}-${scheduled}`;
-    await queueGlobalNotice(key, '⏳ MATCH STARTING SOON!',
-      `${match.title || doc.id} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, doc.id);
-
-    if (scheduled - now <= 5 * 60000) {
-      const secretSnap = await db.collection('match_secrets').doc(doc.id).get();
-      if (secretSnap.exists) {
-        const ids = await participantIds(doc.id);
-        for (const uid of ids) {
-          await queuePrivateNotice(`ROOM-READY-${doc.id}-${uid}`, uid, '🔐 ROOM DETAILS RELEASED',
-            `Room details for ${doc.id} are available. Open Battle Arena to view them securely.`, doc.id);
-        }
-      }
-    }
-  }
-});
 exports.ensureProfile = onCall({ region: REGION }, async (request) => {
   const uid = requireAuth(request);
   const authUser = await admin.auth().getUser(uid);
