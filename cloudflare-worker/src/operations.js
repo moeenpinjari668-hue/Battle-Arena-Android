@@ -1194,7 +1194,7 @@ async function adminBackfillMatchSchedules(db, claims) {
         schedule = validDate(data.createdAt) || validDate(data.resultPublishedAt);
       }
       if (schedule && !validDate(data.scheduledAt)) {
-        writes.push(update(db, "matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() }));
+        writes.push(db.updateWrite("matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() }, { merge: true, updateTime: row.updateTime }));
         updated++;
       }
       if (status === "UPCOMING" && schedule) {
@@ -1207,7 +1207,7 @@ async function adminBackfillMatchSchedules(db, claims) {
         else if (startJob.data.status === "PENDING" &&
             (validDate(startJob.data.scheduledAt)?.getTime() !== schedule.getTime() ||
              validDate(startJob.data.notifyAt)?.getTime() !== notifyAt.getTime())) {
-          writes.push(update(db, "match_start_jobs", row.id, { scheduledAt: schedule, notifyAt, updatedAt: stamp() }));
+          writes.push(db.updateWrite("match_start_jobs", row.id, { scheduledAt: schedule, notifyAt, updatedAt: stamp() }, { merge: true, updateTime: startJob.updateTime }));
         }
       }
     }
