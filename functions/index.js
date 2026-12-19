@@ -319,6 +319,9 @@ exports.onMatchUpdated = onDocumentWritten({
     || parseLegacyMatchSchedule(before.matchTime, before.createdAt)?.toMillis?.() || 0;
   const newSchedule = after.scheduledAt?.toMillis?.()
     || parseLegacyMatchSchedule(after.matchTime, after.createdAt)?.toMillis?.() || 0;
+  if (oldStatus === 'UPCOMING' && newStatus !== 'UPCOMING' && oldSchedule) {
+    await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
+  }
   if (oldSchedule && newSchedule && oldSchedule !== newSchedule && newStatus === 'UPCOMING') {
     await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
     const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
