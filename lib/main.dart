@@ -8341,7 +8341,7 @@ class ProfileScreen extends StatelessWidget {
         builder: (context, snapshot) {
           String name = 'Warrior', phone = 'Not provided', referralCode = '';
           int totalMatches = 0, totalWins = 0;
-          double system = 0, deposit = 0, winning = 0;
+          double system = 0, deposit = 0, winning = 0, totalWonCoins = 0;
 
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
@@ -8353,6 +8353,7 @@ class ProfileScreen extends StatelessWidget {
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
             deposit = ((data['depositBalance'] ?? 0) as num).toDouble();
             winning = ((data['winningBalance'] ?? 0) as num).toDouble();
+            totalWonCoins = ((data['totalWonCoins'] ?? 0) as num).toDouble();
           }
           final winRate = totalMatches > 0 ? ((totalWins / totalMatches) * 100).toStringAsFixed(1) : '0.0';
 
@@ -8393,7 +8394,15 @@ class ProfileScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 Align(alignment: Alignment.centerLeft, child: Text('CAREER HIGHLIGHTS', style: GoogleFonts.orbitron(fontSize: 14, fontWeight: FontWeight.bold))),
                 const SizedBox(height: 10),
-                Row(children: [_buildMiniStat(totalMatches.toString(), 'Matches Played', AppColors.cyan), const SizedBox(width: 10), _buildMiniStat(totalWins.toString(), 'Wins', AppColors.gold), const SizedBox(width: 10), _buildMiniStat('$winRate%', 'Win Rate', AppColors.green)]),
+                Row(children: [
+                  Expanded(child: _buildMiniStat(totalMatches.toString(), 'Matches Played', AppColors.cyan)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMiniStat(totalWins.toString(), 'Wins', AppColors.gold)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMiniStat('$winRate%', 'Win Rate', AppColors.green)),
+                ]),
+                const SizedBox(height: 10),
+                _buildMiniStat(totalWonCoins.toStringAsFixed(0), 'Total Coins Earned', AppColors.gold),
               ],
             ),
           );
