@@ -170,23 +170,45 @@ async function deliverPage(db, env, id, job) {
     return { id, status: "FAILED_REVIEW", sent: sentTotal, failed: failedTotal };
   }
 
-  const done = page.done;
-  const status = done
+  let done = page.done;
+  let status = done
     ? (sentTotal + failedTotal === 0 ? "NO_TOKENS" : failedTotal === 0 ? "SENT" : "PARTIAL")
     : "PROCESSING";
-  await db.commit([db.updateWrite("push_notifications", id, {
-    status, sentCount: sentTotal, failureCount: failedTotal,
-    ...(job.target === "ALL" ? {
-      cursorToken: page.cursorToken, cursorUserId: page.cursorUserId,
-    } : {
-      processedUserIds: [...new Set([
-        ...(Array.isArray(job.processedUserIds) ? job.processedUserIds : []),
+  const common = {
+    sentCount: sentTotal, failureCount: failedTotal, processingAt: new Date(),
+  };
+  if (job.target === "USERS") {
+    const tx = await db.beginTransaction();
+    try {
+      const current = await db.get("push_notifications", id, tx);
+      if (!current.exists || current.data.status === "FAILED_REVIEW") {
+        await db.rollback(tx);
+        return { id, status: current.data?.status || "MISSING", sent: sentTotal, failed: failedTotal, done: false };
+      }
+      const processedUserIds = [...new Set([
+        ...(Array.isArray(current.data.processedUserIds) ? current.data.processedUserIds : []),
         ...(page.pageUserIds || []),
-      ])],
-    }),
-    processingAt: new Date(),
-    ...(done ? { sentAt: new Date() } : {}),
-  }, { merge: true })]);
+      ])];
+      const processed = new Set(processedUserIds);
+      done = (Array.isArray(current.data.userIds) ? current.data.userIds : [])
+        .every((uid) => processed.has(uid));
+      status = done
+        ? (sentTotal + failedTotal === 0 ? "NO_TOKENS" : failedTotal === 0 ? "SENT" : "PARTIAL")
+        : "PROCESSING";
+      await db.commit([db.updateWrite("push_notifications", id, {
+        ...common, status, processedUserIds,
+        ...(done ? { sentAt: new Date() } : {}),
+      }, { merge: true })], tx);
+    } catch (error) {
+      await db.rollback(tx).catch(() => {});
+      throw error;
+    }
+  } else {
+    await db.commit([db.updateWrite("push_notifications", id, {
+      ...common, status, cursorToken: page.cursorToken, cursorUserId: page.cursorUserId,
+      ...(done ? { sentAt: new Date() } : {}),
+    }, { merge: true })]);
+  }
   return { id, status, sent: sentTotal, failed: failedTotal, done };
 }
 
