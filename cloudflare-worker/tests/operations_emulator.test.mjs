@@ -70,12 +70,16 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
   assert.equal(registrationRetry.created, false);
   assert.equal((await read("users", "player-2")).data.winningBalance, 0);
-  await seed("referral_claims", "player-4", { referredUid: "player-4", referrerUid: "player-2", code: "PLAYER2-REF", bonus: 5 });
+  await seed("referral_claims", "player-4", { referredUid: "player-4", referrerUid: "player-2", code: "PLAYER2-REF", bonus: 5, status: "REWARDED" });
   await seed("passbook", "REF-player-4", { userId: "player-2", type: "REFERRAL_BONUS", amount: 5 });
   const legacyReferral = await createPlayerProfile(env, "player-4", { sub: "player-4", email: "p4@example.test" }, { name: "Legacy Player", phone: "9999999996", referralCode: "PLAYER2-REF" });
   assert.equal(legacyReferral.created, true);
   assert.equal(legacyReferral.referralApplied, false);
   assert.equal((await read("users", "player-2")).data.winningBalance, 0);
+  const referralStats = await dispatchProtectedOperation(env, "/v1/getReferralStats", { sub: "player-2" }, {});
+  assert.equal(referralStats.totalReferrals, 2);
+  assert.equal(referralStats.todayReferrals, 1);
+  assert.equal(referralStats.coinsEarned, 5);
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
@@ -104,6 +108,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.status, "PENDING");
   assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.paymentMethodId, "legacy_default");
   assert.equal((await read("deposit_requests", "DEP_TEST_1")).data.paymentMethodSnapshot.upiId, "9763151620@ybl");
+  await dispatchProtectedOperation(env, "/v1/adminSavePaymentMethod", adminClaims, { id: "pm-disable", name: "Disable UPI", upiId: "9763151620-3@axl", active: true, isPrimary: false });
+  const deactivated = await dispatchProtectedOperation(env, "/v1/adminDeactivatePaymentMethod", adminClaims, { id: "pm-disable" });
+  assert.deepEqual(deactivated, { ok: true, id: "pm-disable" });
+  assert.equal((await read("deposit_payment_methods", "pm-disable")).data.active, false);
   await dispatchProtectedOperation(env, "/v1/adminSavePaymentMethod", adminClaims, { id: "pm-new", name: "New UPI", upiId: "9763151620-2@axl", active: true, isPrimary: true });
   await dispatchProtectedOperation(env, "/v1/submitDeposit", playerClaims, { amount: 111, utr: "UTRNEW123456", screenshotBase64: "aGVsbG8=", screenshotName: "proof.jpg", paymentMethodId: "pm-new", operationId: "DEP_TEST_NEW" });
   assert.equal((await read("deposit_requests", "DEP_TEST_NEW")).data.paymentMethodSnapshot.upiId, "9763151620-2@axl");
@@ -318,6 +326,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await db.commit([db.updateWrite("match_start_jobs", "m-secret", {
     status: "CANCELLED", cancelledAt: new Date(),
   }, { merge: true })]);
+
+  const targeted = await dispatchProtectedOperation(env, "/v1/adminNotifyUsers", adminClaims, {
+    userIds: ["player-1", "player-2"], title: "Targeted test", body: "Selected recipients only.",
+    operationId: "USER_NOTICE_TEST",
+  });
+  assert.equal(targeted.recipientCount, 2);
+  assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-1")).data.userId, "player-1");
+  assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-2")).data.userId, "player-2");
+  assert.equal((await read("push_notifications", "ADMIN-USER-PUSH-USER_NOTICE_TEST")).data.status, "PENDING");
 
   // Admin match mutations are authenticated Worker operations and create the
   // public match notice in the same commit as the match document.
