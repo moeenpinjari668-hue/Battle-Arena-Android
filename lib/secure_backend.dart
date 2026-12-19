@@ -207,22 +207,26 @@ class SecureBackend {
     required String map, required String matchTime, required DateTime scheduledAt,
     required int entryFee, required int prizePool, required int perKill,
     required int totalSlots, required String banner,
-  }) async => _call('adminCreateMatch', {
-    'matchId': matchId, 'title': title, 'mode': mode, 'map': map,
-    'matchTime': matchTime, 'scheduledAt': scheduledAt.toIso8601String(),
-    'entryFee': entryFee, 'prizePool': prizePool, 'perKill': perKill,
-    'totalSlots': totalSlots, 'banner': banner, 'version': 'FF MAX',
-  });
+  }) async {
+    await _call('adminCreateMatch', {
+      'matchId': matchId, 'title': title, 'mode': mode, 'map': map,
+      'matchTime': matchTime, 'scheduledAt': scheduledAt.toIso8601String(),
+      'entryFee': entryFee, 'prizePool': prizePool, 'perKill': perKill,
+      'totalSlots': totalSlots, 'banner': banner, 'version': 'FF MAX',
+    });
+  }
 
   Future<void> adminUpdateMatch({
     required String matchId, required String title, required String map,
     required String matchTime, required DateTime scheduledAt,
     required int entryFee, required int prizePool, required int perKill,
-  }) async => _call('adminUpdateMatch', {
-    'matchId': matchId, 'title': title, 'map': map, 'matchTime': matchTime,
-    'scheduledAt': scheduledAt.toIso8601String(), 'entryFee': entryFee,
-    'prizePool': prizePool, 'perKill': perKill,
-  });
+  }) async {
+    await _call('adminUpdateMatch', {
+      'matchId': matchId, 'title': title, 'map': map, 'matchTime': matchTime,
+      'scheduledAt': scheduledAt.toIso8601String(), 'entryFee': entryFee,
+      'prizePool': prizePool, 'perKill': perKill,
+    });
+  }
 
   Future<void> adminCloneMatch({required String sourceMatchId, required String newMatchId}) async {
     await _call('adminCloneMatch', {'sourceMatchId': sourceMatchId, 'newMatchId': newMatchId});
