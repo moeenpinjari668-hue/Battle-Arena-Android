@@ -41,6 +41,12 @@ jobs:
           for file in cloudflare-worker/src/*.js; do
             node --check "$file"
           done
+      - name: Verify queue-free Cron architecture
+        run: |
+          if grep -R "MATCH_PUSH_QUEUE\\|consumeMatchPushQueue" cloudflare-worker/src/index.js cloudflare-worker/wrangler.toml; then
+            echo "Unexpected Cloudflare Queue dependency found."
+            exit 1
+          fi
       - name: Set up Java for Firestore Emulator
         uses: actions/setup-java@v4
         with:
