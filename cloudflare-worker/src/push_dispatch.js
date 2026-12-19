@@ -108,7 +108,7 @@ async function deliver(db, env, id, job) {
   const docs = await getRecipients(db, job);
   const tokenOwners = new Map();
   for (const doc of docs) {
-    if (!doc.exists || doc.data.isBlocked === true || doc.data.role === "admin" || doc.data.isAdmin === true) continue;
+    if (!doc.exists) continue;
     const token = String(doc.data.fcmToken || "").trim();
     if (token) tokenOwners.set(token, doc.id);
   }
