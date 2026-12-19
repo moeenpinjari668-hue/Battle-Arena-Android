@@ -230,6 +230,11 @@ exports.onMatchUpdated = onDocumentWritten({
   if (newStatus === 'CANCELLED' && oldStatus !== 'CANCELLED') {
     await queueGlobalNotice(`MATCH-CANCELLED-${id}`, '❌ MATCH CANCELLED',
       `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
+    const ids = await participantIds(id);
+    for (const uid of ids) {
+      await queuePrivateNotice(`MATCH-CANCELLED-${id}-${uid}`, uid, '❌ MATCH CANCELLED — REFUND UPDATE',
+        `Match ${after.title || id} was cancelled. Check your wallet history for the entry fee refund.`, id);
+    }
     return;
   }
 
