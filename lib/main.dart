@@ -6323,7 +6323,8 @@ class AdminAnalyticsCard extends StatelessWidget {
     ]);
     final players = await FirebaseFirestore.instance.collection('users').count().get();
     final analytics = await FirebaseFirestore.instance.collection('settings').doc('battle_arena_analytics').get();
-    final prize = (analytics.data()?['totalPrizeDistributed'] as num?)?.toInt() ?? 0;
+    final prize = ((analytics.data()?['legacyPrizeDistributed'] as num?)?.toInt() ?? 0) +
+        ((analytics.data()?['totalPrizeDistributed'] as num?)?.toInt() ?? 0);
     return [...results.map((item) => item.count ?? 0), players.count ?? 0, prize];
   }
 
