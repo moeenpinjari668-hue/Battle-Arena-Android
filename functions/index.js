@@ -253,9 +253,13 @@ async function deliverPushJob(event) {
       status: 'SENT', sentCount, failureCount, sentAt: serverTime(),
     });
   } catch (error) {
+    const attemptNumber = Number(job.attempts || 0) + 1;
     await ref.update({
-      status: 'FAILED', error: String(error?.message || error).slice(0, 500),
-      failedAt: serverTime(),
+      status: attemptNumber >= 5 ? 'FAILED' : 'PENDING',
+      attempts: attemptNumber,
+      error: String(error?.message || error).slice(0, 500),
+      lastAttemptAt: serverTime(),
+      ...(attemptNumber >= 5 ? { failedAt: serverTime() } : {}),
     }).catch(() => {});
     throw error;
   }
