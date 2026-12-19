@@ -838,56 +838,92 @@ function validDate(value) {
 // Repair both date fields used by the existing APK:
 // Resulted match cards display matchTime, while My Matches history displays resultTime.
 export async function backfillRelativeResultTimes(db) {
-  const migration = await db.get("system_migrations", RESULT_TIME_MIGRATION_ID);
-  if (migration.exists) return { alreadyCompleted: true, updated: 0, skipped: 0 };
-  const matches = await db.query("matches", queryEq("status", "RESULTED", 1000));
-  if (matches.length >= 1000) {
-    fail(412, "Result-time backfill found 1,000 or more Resulted matches; pagination is required before migration.");
+  const lock = await transaction(db, async (tx) => {
+    const marker = await db.get("system_migrations", RESULT_TIME_MIGRATION_ID, tx);
+    const data = marker.data || {};
+    if (["COMPLETED", "COMPLETED_WITH_SKIPS"].includes(data.status)) {
+      return { writes: [], skip: "completed" };
+    }
+    const leaseUntil = validDate(data.leaseUntil);
+    if (leaseUntil && leaseUntil.getTime() > Date.now()) return { writes: [], skip: "running" };
+    return {
+      writes: [setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
+        status: "RUNNING", leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+      })],
+      cursor: data.lastId || null,
+      scannedTotal: Number(data.scannedTotal || 0),
+      updatedTotal: Number(data.updatedTotal || 0),
+      skippedTotal: Number(data.skippedTotal || 0),
+    };
+  });
+  if (lock.result.skip === "completed") return { alreadyCompleted: true, updated: 0, skipped: 0 };
+  if (lock.result.skip === "running") return { alreadyRunning: true, updated: 0, skipped: 0 };
+
+  const query = {
+    where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "RESULTED" } } },
+    orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
+    limit: 200,
+  };
+  if (lock.result.cursor) {
+    query.startAt = { values: [{ referenceValue: docReference(db, "matches", lock.result.cursor) }], before: false };
   }
+  const matches = await db.query("matches", query);
+  if (!matches.length) {
+    await db.commit([setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
+      status: lock.result.skippedTotal ? "COMPLETED_WITH_SKIPS" : "COMPLETED",
+      lastId: "", scannedTotal: lock.result.scannedTotal, updatedTotal: lock.result.updatedTotal,
+      skippedTotal: lock.result.skippedTotal, completedAt: stamp(), leaseUntil: null, updatedAt: stamp(),
+    })]);
+    return { alreadyCompleted: false, scanned: 0, updated: 0, skipped: 0, completed: true };
+  }
+  const settlements = await db.batchGet("result_settlements", matches.map((row) => row.id));
+  const settlementById = new Map(settlements.filter((row) => row.exists).map((row) => [row.id, row.data]));
+  const writes = [];
   let updated = 0, skipped = 0;
   for (const candidate of matches) {
-    const outcome = await transaction(db, async (tx) => {
-      const currentSnap = await db.get("matches", candidate.id, tx);
-      if (!currentSnap.exists) return { writes: [], changed: false, skipped: 0 };
-      const current = currentSnap.data;
-      if (String(current.status || "").toUpperCase() !== "RESULTED") {
-        return { writes: [], changed: false, skipped: 0 };
-      }
-      const matchTimeRelative = isRelativeResultTime(current.matchTime);
-      const resultTimeRelative = isRelativeResultTime(current.resultTime);
-      if (!matchTimeRelative && !resultTimeRelative) {
-        return { writes: [], changed: false, skipped: 0 };
-      }
-      const settlement = await db.get("result_settlements", candidate.id, tx);
-      const scheduledAt = validDate(current.scheduledAt);
-      const settledAt = validDate(settlement.data?.settledAt);
-      const fields = {};
-      let skippedFields = 0;
-      if (matchTimeRelative) {
-        if (scheduledAt) fields.matchTime = formatResultTimeIndia(scheduledAt);
-        else skippedFields++;
-      }
-      if (resultTimeRelative) {
-        const resultDate = settledAt || scheduledAt;
-        if (resultDate) fields.resultTime = formatResultTimeIndia(resultDate);
-        else skippedFields++;
-      }
-      if (!Object.keys(fields).length) return { writes: [], changed: false, skipped: skippedFields };
-      fields.resultTimeBackfilledAt = stamp();
-      if (matchTimeRelative && scheduledAt) fields.matchTimeBackfillSource = "scheduledAt";
-      if (resultTimeRelative) fields.resultTimeBackfillSource = settledAt ? "settledAt" : "scheduledAt";
-      return { writes: [update(db, "matches", candidate.id, fields)], changed: true, skipped: skippedFields };
-    });
-    if (outcome.commit) updated++;
-    skipped += outcome.result.skipped;
+    const current = candidate.data;
+    const matchTimeRelative = isRelativeResultTime(current.matchTime);
+    const resultTimeRelative = isRelativeResultTime(current.resultTime);
+    if (!matchTimeRelative && !resultTimeRelative) continue;
+    const settlement = settlementById.get(candidate.id);
+    const scheduledAt = validDate(current.scheduledAt);
+    const settledAt = validDate(settlement?.settledAt);
+    const fields = {};
+    if (matchTimeRelative) {
+      if (scheduledAt) fields.matchTime = formatResultTimeIndia(scheduledAt);
+      else skipped++;
+    }
+    if (resultTimeRelative) {
+      const resultDate = settledAt || scheduledAt;
+      if (resultDate) fields.resultTime = formatResultTimeIndia(resultDate);
+      else skipped++;
+    }
+    if (!Object.keys(fields).length) continue;
+    fields.resultTimeBackfilledAt = stamp();
+    if (matchTimeRelative && scheduledAt) fields.matchTimeBackfillSource = "scheduledAt";
+    if (resultTimeRelative) fields.resultTimeBackfillSource = settledAt ? "settledAt" : "scheduledAt";
+    writes.push(db.updateWrite("matches", candidate.id, fields, {
+      merge: true, updateTime: candidate.updateTime,
+    }));
+    updated++;
   }
-  await db.commit([setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
-    status: skipped ? "COMPLETED_WITH_SKIPS" : "COMPLETED",
-    scanned: matches.length, updated, skippedNoTimestamp: skipped, completedAt: stamp(),
-  })]);
-  return { alreadyCompleted: false, scanned: matches.length, updated, skipped };
+  const completed = matches.length < 200;
+  const lastId = matches[matches.length - 1].id;
+  writes.push(setMerge(db, "system_migrations", RESULT_TIME_MIGRATION_ID, {
+    status: completed
+      ? (lock.result.skippedTotal + skipped ? "COMPLETED_WITH_SKIPS" : "COMPLETED")
+      : "RUNNING",
+    lastId: completed ? "" : lastId,
+    scannedTotal: lock.result.scannedTotal + matches.length,
+    updatedTotal: lock.result.updatedTotal + updated,
+    skippedTotal: lock.result.skippedTotal + skipped,
+    completedAt: completed ? stamp() : null,
+    leaseUntil: null,
+    updatedAt: stamp(),
+  }));
+  await db.commit(writes);
+  return { alreadyCompleted: false, scanned: matches.length, updated, skipped, completed };
 }
-
 export async function runScheduledResultTimeBackfill(env) {
   if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) {
     throw new Error("Backfill skipped: Worker Firebase configuration is missing.");
