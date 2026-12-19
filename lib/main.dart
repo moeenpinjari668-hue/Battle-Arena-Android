@@ -4422,7 +4422,19 @@ class MatchDetailScreen extends StatelessWidget {
 
                             return Column(
                               children: [
-                                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Match Start: ${currentMatch.matchTime}', style: const TextStyle(fontWeight: FontWeight.bold)), if (currentMatch.status == 'UPCOMING') MatchCountdownTimer(match: currentMatch)]),
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Match Start: ${currentMatch.matchTime}',
+                                      maxLines: 2, overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                                    if (currentMatch.status == 'UPCOMING') ...[
+                                      const SizedBox(height: 5),
+                                      Align(alignment: Alignment.centerLeft,
+                                        child: MatchCountdownTimer(match: currentMatch)),
+                                    ],
+                                  ],
+                                ),
                                 const Divider(color: AppColors.cardBorder),
                                 Row(children: [Icon(showCredentials ? Icons.vpn_key : Icons.lock, color: showCredentials ? AppColors.cyan : AppColors.orange, size: 20), const SizedBox(width: 8), Text(showCredentials ? 'CUSTOM ROOM CREDENTIALS' : 'ROOM DETAILS LOCKED', style: TextStyle(color: showCredentials ? AppColors.cyan : AppColors.orange, fontWeight: FontWeight.w900, fontSize: 13))]),
                                 const SizedBox(height: 10),
@@ -5081,31 +5093,28 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.cyan.withOpacity(0.5)),
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'AVAILABLE POSITIONS',
-                        style: GoogleFonts.orbitron(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.cyan,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
-                        style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                      ),
-                    ],
+                  Text(
+                    'AVAILABLE POSITIONS',
+                    style: GoogleFonts.orbitron(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.cyan,
+                    ),
                   ),
-                  Row(
+                  const SizedBox(height: 4),
+                  Text(
+                    'Filled: ${slotsMap.length}/${widget.match.totalSlots} Slots',
+                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
                     children: [
                       _buildLegendDot(AppColors.green, 'CONFIRMED'),
-                      const SizedBox(width: 10),
                       _buildLegendDot(AppColors.cyan, 'EMPTY'),
                     ],
                   ),
@@ -5178,40 +5187,49 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         ),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Icon(
-                isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: isBooked ? AppColors.green : AppColors.cyan,
-                size: 18,
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  if (isBooked && ign != null)
-                    Text(
-                      'IGN: $ign',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.green,
-                        fontWeight: FontWeight.w600,
+          Expanded(
+            child: Row(
+              children: [
+                Icon(
+                  isBooked ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: isBooked ? AppColors.green : AppColors.cyan,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                          color: AppColors.textPrimary,
+                        ),
                       ),
-                    ),
-                ],
-              ),
-            ],
+                      if (isBooked && ign != null)
+                        Text(
+                          'IGN: $ign',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.green,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
           if (isBooked)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -5240,14 +5258,14 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppColors.cyan,
                 foregroundColor: Colors.black,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                minimumSize: const Size(58, 32),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
               ),
               onPressed: () => _joinPositionDialog(slotNum, label),
               child: const Text(
-                'EMPTY • JOIN',
+                'JOIN',
                 style: TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
               ),
             ),
@@ -8318,15 +8336,17 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 Text('UTR Ref: $utr',style:const TextStyle(fontSize:12,color:AppColors.cyan)),
                 if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
                 const SizedBox(height:10),
-                Row(children:[
-                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName,(data['screenshotName'] ?? 'Payment_Proof.jpg').toString())),
-                  const Spacer(),
-                  if(status=='PENDING') ...[
-                    ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
-                    const SizedBox(width:8),
-                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName,(data['screenshotName'] ?? 'Payment_Proof.jpg').toString())),
+                    if(status=='PENDING') ...[
+                      ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
+                      ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                    ],
                   ],
-                ]),
+                ),
               ]),
             );
           }),
@@ -8369,11 +8389,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('Payout: $amount Coins',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:AppColors.gold)),Text(status)]),
                 Text('User Email: ${d['userEmail']??'—'}',style:const TextStyle(fontSize:12,color:AppColors.textSecondary)),
                 Row(children:[Expanded(child:Text('Send to UPI: $upiId',style:const TextStyle(fontWeight:FontWeight.bold,color:AppColors.cyan))),IconButton(icon:const Icon(Icons.copy,size:16,color:AppColors.cyan),onPressed:(){Clipboard.setData(ClipboardData(text:upiId.toString()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('UPI ID Copied!')));})]),
-                if(status=='PENDING') Row(children:[
-                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
-                  const SizedBox(width:8),
-                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
-                ]),
+                if(status=='PENDING') Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
+                  ],
+                ),
               ]),
             );
           }),
