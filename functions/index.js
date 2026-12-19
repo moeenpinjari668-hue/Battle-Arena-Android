@@ -393,7 +393,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
       uid, name, username: name.toUpperCase(), email: authUser.email || '', phone,
       myReferralCode: ownCode, depositBalance: 0, winningBalance: 0, totalWonCoins: 0,
       totalDeposited: 0, totalWithdrawn: 0,
-      systemBalance: 0, totalBalance: 0, totalMatches: 0, totalWins: 0, totalKills: 0,
+      systemBalance: 0, totalBalance: 0, totalMatches: 0, totalMatchesPlayed: 0, totalWins: 0, totalKills: 0,
       joinedMatches: [], role: authUser.customClaims?.admin === true ? 'admin' : 'player', isAdmin: authUser.customClaims?.admin === true, isBlocked: false,
       hasSeenTutorial: false, lastBonusDate: '', createdAt: serverTime()
     });
@@ -880,6 +880,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
         totalBalance: walletTotals(user) + row.prize,
         totalWonCoins: amount(user.totalWonCoins || 0) + row.prize,
         totalKills: Number(user.totalKills || 0) + row.kills,
+        totalMatchesPlayed: Number(user.totalMatchesPlayed ?? user.totalMatches ?? 0) + 1,
         totalWins: Number(user.totalWins || 0) + (row.prize > 0 ? 1 : 0)
       });
       for (const doc of docs) tx.update(doc.ref, { kills: row.kills, prizeWon: row.prize, result: row.prize > 0 ? 'WIN' : 'LOSS', rank: row.rank, resultPublishedAt: serverTime() });
