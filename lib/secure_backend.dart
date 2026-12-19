@@ -202,3 +202,35 @@ class SecureBackend {
     await _call('adminSettleMatch', {'matchId': matchId, 'resultNote': resultNote, 'results': results});
   }
 }
+
+  Future<void> adminCreateMatch({
+    required String matchId, required String title, required String mode,
+    required String map, required String matchTime, required DateTime scheduledAt,
+    required int entryFee, required int prizePool, required int perKill,
+    required int totalSlots, required String banner,
+  }) async => _call('adminCreateMatch', {
+    'matchId': matchId, 'title': title, 'mode': mode, 'map': map,
+    'matchTime': matchTime, 'scheduledAt': scheduledAt.toIso8601String(),
+    'entryFee': entryFee, 'prizePool': prizePool, 'perKill': perKill,
+    'totalSlots': totalSlots, 'banner': banner, 'version': 'FF MAX',
+  });
+
+  Future<void> adminUpdateMatch({
+    required String matchId, required String title, required String map,
+    required String matchTime, required DateTime scheduledAt,
+    required int entryFee, required int prizePool, required int perKill,
+  }) async => _call('adminUpdateMatch', {
+    'matchId': matchId, 'title': title, 'map': map, 'matchTime': matchTime,
+    'scheduledAt': scheduledAt.toIso8601String(), 'entryFee': entryFee,
+    'prizePool': prizePool, 'perKill': perKill,
+  });
+
+  Future<void> adminCloneMatch({required String sourceMatchId, required String newMatchId}) async {
+    await _call('adminCloneMatch', {'sourceMatchId': sourceMatchId, 'newMatchId': newMatchId});
+  }
+  Future<void> adminSoftDeleteMatch(String matchId) async {
+    await _call('adminSoftDeleteMatch', {'matchId': matchId});
+  }
+  Future<void> adminSetMatchLive(String matchId) async {
+    await _call('adminSetMatchLive', {'matchId': matchId});
+  }
