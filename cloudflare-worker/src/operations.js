@@ -9,6 +9,8 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
   "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
   "/v1/adminBackfillLeaderboard", "/v1/adminBackfillPrizeAnalytics", "/v1/adminBackfillMatchSchedules",
+  "/v1/adminCreateMatch", "/v1/adminUpdateMatch", "/v1/adminCloneMatch",
+  "/v1/adminSoftDeleteMatch", "/v1/adminSetMatchLive",
 ];
 
 const now = () => new Date();
@@ -922,6 +924,85 @@ async function adminBackfillMatchSchedules(db, claims) {
   return { ok: true, scanned, updated };
 }
 
+
+function matchPayload(input, claims) {
+  const title = text(input.title, "match title", 120);
+  const mode = text(input.mode, "game mode", 80);
+  const map = text(input.map, "map", 100);
+  const matchTime = text(input.matchTime, "match time", 100);
+  const scheduledAt = validDate(input.scheduledAt);
+  if (!scheduledAt) fail(400, "Invalid match schedule.");
+  if (scheduledAt.getTime() <= Date.now()) fail(412, "Match schedule must be in the future.");
+  const integer = (value, field, fallback, min = 0, max = 10000000) => {
+    const n = value === undefined || value === null ? fallback : Number(value);
+    if (!Number.isInteger(n) || n < min || n > max) fail(400, "Invalid " + field + ".");
+    return n;
+  };
+  return {
+    title, mode, map, matchTime, scheduledAt,
+    version: text(input.version || "FF MAX", "version", 40),
+    banner: text(input.banner || "assets/banner_01.png", "banner", 200),
+    entryFee: integer(input.entryFee, "entry fee", 20),
+    prizePool: integer(input.prizePool, "prize pool", 100),
+    perKill: integer(input.perKill, "per kill", 10),
+    totalSlots: integer(input.totalSlots, "total slots", 48, 1, 100),
+    updatedAt: stamp(), updatedBy: claims.sub,
+  };
+}
+async function adminCreateMatch(db, claims, input) {
+  admin(claims);
+  const id = text(input.matchId, "matchId", 120);
+  const existing = await db.get("matches", id);
+  if (existing.exists) fail(409, "Match ID already exists.");
+  const payload = matchPayload(input, claims);
+  await db.commit([create(db, "matches", id, {
+    ...payload, status: "UPCOMING", filledSlots: 0, isDeleted: false, createdAt: stamp(), createdBy: claims.sub,
+  })]);
+  return { ok: true, matchId: id };
+}
+async function adminUpdateMatch(db, claims, input) {
+  admin(claims);
+  const id = text(input.matchId, "matchId", 120);
+  const current = await db.get("matches", id);
+  if (!current.exists) fail(404, "Match not found.");
+  const payload = matchPayload(input, claims);
+  delete payload.mode; // Existing edit form does not change game mode.
+  delete payload.version;
+  delete payload.banner;
+  await db.commit([update(db, "matches", id, payload)]);
+  return { ok: true, matchId: id };
+}
+async function adminCloneMatch(db, claims, input) {
+  admin(claims);
+  const sourceId = text(input.sourceMatchId, "sourceMatchId", 120);
+  const newId = text(input.newMatchId, "newMatchId", 120);
+  const source = await db.get("matches", sourceId);
+  if (!source.exists) fail(404, "Source match not found.");
+  if ((await db.get("matches", newId)).exists) fail(409, "New match ID already exists.");
+  const data = { ...source.data, status: "UPCOMING", filledSlots: 0, matchTime: "TBD",
+    scheduledAt: null, createdAt: stamp(), updatedAt: stamp(), createdBy: claims.sub, isDeleted: false };
+  delete data.roomId; delete data.roomPassword; delete data.resultTime; delete data.resultNote;
+  await db.commit([create(db, "matches", newId, data)]);
+  return { ok: true, matchId: newId };
+}
+async function adminSoftDeleteMatch(db, claims, input) {
+  admin(claims);
+  const id = text(input.matchId, "matchId", 120);
+  const current = await db.get("matches", id);
+  if (!current.exists) fail(404, "Match not found.");
+  await db.commit([update(db, "matches", id, { isDeleted: true, updatedAt: stamp(), updatedBy: claims.sub })]);
+  return { ok: true };
+}
+async function adminSetMatchLive(db, claims, input) {
+  admin(claims);
+  const id = text(input.matchId, "matchId", 120);
+  const current = await db.get("matches", id);
+  if (!current.exists) fail(404, "Match not found.");
+  if (String(current.data.status || "").toUpperCase() !== "UPCOMING") fail(412, "Match is not upcoming.");
+  await db.commit([update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub })]);
+  return { ok: true };
+}
+
 export async function dispatchProtectedOperation(env, path, claims, input) {
   const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
@@ -945,6 +1026,11 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminBackfillLeaderboard": return adminBackfillLeaderboard(db, claims);
     case "/v1/adminBackfillPrizeAnalytics": return adminBackfillPrizeAnalytics(db, claims);
     case "/v1/adminBackfillMatchSchedules": return adminBackfillMatchSchedules(db, claims);
+    case "/v1/adminCreateMatch": return adminCreateMatch(db, claims, input);
+    case "/v1/adminUpdateMatch": return adminUpdateMatch(db, claims, input);
+    case "/v1/adminCloneMatch": return adminCloneMatch(db, claims, input);
+    case "/v1/adminSoftDeleteMatch": return adminSoftDeleteMatch(db, claims, input);
+    case "/v1/adminSetMatchLive": return adminSetMatchLive(db, claims, input);
     default: fail(404, "Unknown backend operation.");
   }
 }
