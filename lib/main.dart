@@ -3292,7 +3292,7 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
         for (final doc in page.docs) {
           final data = doc.data();
           final modeData = kGameModes.firstWhere(
-            (item) => item.title.toUpperCase() == String(data['mode'] ?? '').toUpperCase(),
+            (item) => item.title.toUpperCase() == (data['mode'] ?? '').toString().toUpperCase(),
             orElse: () => kGameModes.first,
           );
           final match = TournamentMatch(
@@ -6126,7 +6126,7 @@ class WalletRequestHistoryScreen extends StatelessWidget {
           itemBuilder: (context, index) {
             final doc = snapshot.data!.docs[index];
             final data = doc.data();
-            final status = String(data['status'] ?? 'PENDING').toUpperCase();
+            final status = (data['status'] ?? 'PENDING').toString().toUpperCase();
             final amount = (data['amount'] as num?)?.toStringAsFixed(0) ?? '0';
             final rejected = status == 'REJECTED';
             final complete = status == 'APPROVED' || status == 'COMPLETED';
@@ -6134,9 +6134,9 @@ class WalletRequestHistoryScreen extends StatelessWidget {
             final dateValue = data['createdAt'] ?? data['timestamp'];
             final dateText = dateValue is Timestamp ? dateValue.toDate().toString().substring(0, 16) : 'Date not available';
             final reference = isDeposit
-                ? String(data['utr'] ?? '')
-                : String(data['transactionReference'] ?? data['upiId'] ?? '');
-            final reason = String(data['reviewReason'] ?? data['rejectReason'] ?? '').trim();
+                ? (data['utr'] ?? '').toString()
+                : (data['transactionReference'] ?? data['upiId'] ?? '').toString();
+            final reason = (data['reviewReason'] ?? data['rejectReason'] ?? '').toString().trim();
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(13),
