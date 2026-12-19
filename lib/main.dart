@@ -6403,7 +6403,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
         mode: (data['mode'] ?? '').toString(),
         map: (data['map'] ?? '').toString(),
         version: (data['version'] ?? 'FF MAX').toString(),
-        banner: (data['banner'] ?? selectedMode.banner).toString(),
+        banner: (data['banner'] ?? '').toString(),
         prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
         perKill: (data['perKill'] as num?)?.toInt() ?? 0,
         entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
