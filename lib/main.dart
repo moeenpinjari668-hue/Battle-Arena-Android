@@ -7597,7 +7597,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
                       'matchTime': _createTimeCtrl.text.trim(),
                       'scheduledAt': Timestamp.fromDate(parsedSchedule),
-                      'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD',
+                      'status': 'UPCOMING',
                       'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
@@ -7955,6 +7955,7 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   int _selectedFilter = 1;
+  String get _leaderboardOrderField => _selectedFilter == 0 ? 'totalKills' : 'totalWonCoins';
 
   @override
   Widget build(BuildContext context) {
@@ -7972,7 +7973,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('leaderboard')
-                  .orderBy(_selectedFilter == 0 ? 'totalKills' : 'totalWonCoins', descending: true)
+                  .orderBy(_leaderboardOrderField, descending: true)
                   .limit(50)
                   .snapshots(),
               builder: (context, snapshot) {
