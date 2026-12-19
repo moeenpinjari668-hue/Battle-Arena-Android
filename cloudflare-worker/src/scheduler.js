@@ -64,10 +64,20 @@ async function processUpcomingMatches(db, now) {
   let cursor = null, scanned = 0, started = 0, notices = 0;
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
-      where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "UPCOMING" } } },
-      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 200,
+      where: { compositeFilter: { op: "AND", filters: [
+        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "UPCOMING" } } },
+        { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
+      ] } },
+      orderBy: [
+        { field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" },
+        { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
+      ],
+      limit: 200,
     };
-    if (cursor) query.startAt = { values: [{ referenceValue: ref(db, "matches", cursor) }], before: false };
+    if (cursor) query.startAt = { values: [
+      { timestampValue: cursor.data.scheduledAt.toISOString() },
+      { referenceValue: ref(db, "matches", cursor.id) },
+    ], before: false };
     const page = await db.query("matches", query);
     if (!page.length) break;
     for (const row of page) {
@@ -98,7 +108,7 @@ async function processUpcomingMatches(db, now) {
         notices++;
       }
     }
-    cursor = page[page.length - 1].id;
+    cursor = page[page.length - 1];
     if (page.length < 200) break;
   }
   return { scanned, started, notices };
