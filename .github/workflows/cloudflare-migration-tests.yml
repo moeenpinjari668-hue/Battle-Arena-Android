@@ -21,6 +21,14 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Analyze migrated SecureBackend
+        run: flutter analyze lib/secure_backend.dart
       - name: Check Worker JavaScript syntax
         run: |
           for file in cloudflare-worker/src/*.js; do
