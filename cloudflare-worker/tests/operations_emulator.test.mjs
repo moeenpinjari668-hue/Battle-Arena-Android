@@ -286,4 +286,36 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.ok((await read("matches", "m-schedule-backfill")).data.scheduledAt instanceof Date);
   const scheduleRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
   assert.equal(scheduleRetry.alreadyCompleted, true);
+
+  // Admin match mutations are authenticated Worker operations and create the
+  // public match notice in the same commit as the match document.
+  const newSchedule = new Date(Date.now() + 2 * 3600000);
+  await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    matchId: "m-admin-create", title: "Admin Create", mode: "SOLO", map: "Bermuda",
+    matchTime: "Today, 08:00 PM", scheduledAt: newSchedule, entryFee: 20,
+    prizePool: 100, perKill: 10, totalSlots: 48, banner: "assets/banner_01.png",
+  });
+  assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
+  assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
+  assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
+  await dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+    matchId: "m-admin-create", title: "Admin Create Updated", map: "Kalahari",
+    matchTime: "Today, 09:00 PM", scheduledAt: new Date(Date.now() + 3 * 3600000),
+    entryFee: 25, prizePool: 120, perKill: 12,
+  });
+  assert.equal((await read("matches", "m-admin-create")).data.title, "Admin Create Updated");
+  await dispatchProtectedOperation(env, "/v1/adminCloneMatch", adminClaims, {
+    sourceMatchId: "m-admin-create", newMatchId: "m-admin-clone",
+  });
+  assert.equal((await read("matches", "m-admin-clone")).data.status, "UPCOMING");
+  assert.equal((await read("matches", "m-admin-clone")).data.filledSlots, 0);
+  assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-clone")).exists, true);
+  await dispatchProtectedOperation(env, "/v1/adminSetMatchLive", adminClaims, { matchId: "m-admin-create" });
+  assert.equal((await read("matches", "m-admin-create")).data.status, "ONGOING");
+  await dispatchProtectedOperation(env, "/v1/adminSoftDeleteMatch", adminClaims, { matchId: "m-admin-clone" });
+  assert.equal((await read("matches", "m-admin-clone")).data.isDeleted, true);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminSetMatchLive", playerClaims, { matchId: "m-admin-clone" }),
+    (error) => error.status === 403,
+  );
 });
