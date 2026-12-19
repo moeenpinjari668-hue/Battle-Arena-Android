@@ -6391,14 +6391,38 @@ class _AdminResultsListState extends State<AdminResultsList> {
     final data = doc.data();
     final title = (data['title'] ?? '').toString().toLowerCase();
     final id = doc.id.toLowerCase();
-    final mode = (data['mode'] ?? '').toString().toUpperCase();
     if (_searchQuery.isNotEmpty && !title.contains(_searchQuery) && !id.contains(_searchQuery)) return false;
-    if (_modeFilter != 'ALL' && mode != _modeFilter.toUpperCase()) return false;
+    if (_modeFilter != 'ALL') {
+      final selectedMode = kGameModes.firstWhere(
+        (item) => item.title.toUpperCase() == _modeFilter,
+        orElse: () => kGameModes.first,
+      );
+      final match = TournamentMatch(
+        id: doc.id,
+        title: (data['title'] ?? '').toString(),
+        mode: (data['mode'] ?? '').toString(),
+        map: (data['map'] ?? '').toString(),
+        version: (data['version'] ?? 'FF MAX').toString(),
+        banner: (data['banner'] ?? selectedMode.banner).toString(),
+        prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+        perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+        entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+        totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 0,
+        filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+        matchTime: (data['matchTime'] ?? '').toString(),
+        status: (data['status'] ?? '').toString(),
+        roomId: '',
+        roomPassword: '',
+      );
+      if (!_matchBelongsToGameMode(match, selectedMode)) return false;
+    }
     if (_dateFilter != 'ALL') {
       final schedule = data['scheduledAt'];
       if (schedule is! Timestamp) return false;
       final days = int.tryParse(_dateFilter) ?? 0;
-      if (DateTime.now().difference(schedule.toDate()).inDays > days) return false;
+      final scheduledAt = schedule.toDate();
+      final now = DateTime.now();
+      if (scheduledAt.isAfter(now) || scheduledAt.isBefore(now.subtract(Duration(days: days)))) return false;
     }
     return true;
   }
