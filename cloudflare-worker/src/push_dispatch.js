@@ -281,6 +281,30 @@ async function deliverSingleRecipientJobs(db, env, rows) {
 
 export async function dispatchPendingPushJobs(env) {
   const db = dbFor(env);
+  const reviewCutoff = new Date(Date.now() - REVIEW_AFTER_MS);
+  const ambiguous = await db.query("push_notifications", {
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
+      { fieldFilter: { field: { fieldPath: "processor" }, op: "EQUAL", value: { stringValue: "cloudflare" } } },
+      { fieldFilter: { field: { fieldPath: "pageState" }, op: "EQUAL", value: { stringValue: "SENDING" } } },
+      { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: reviewCutoff.toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
+    limit: 1,
+  });
+  if (ambiguous.length) {
+    await claimJob(db, ambiguous[0].id);
+    return { scanned: 1, outcomes: [{ id: ambiguous[0].id, status: "FAILED_REVIEW" }] };
+  }
+
+  const pending = await db.query("push_notifications", {
+    where: { fieldFilter: {
+      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
+    } },
+    orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
+    limit: RECIPIENTS_PER_RUN,
+  });
+  const pendingSingles = pending.filter(isSingleRecipientJob);
   const readyCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
   const ready = await db.query("push_notifications", {
     where: { compositeFilter: { op: "AND", filters: [
@@ -292,63 +316,41 @@ export async function dispatchPendingPushJobs(env) {
     orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
     limit: 1,
   });
-  let row = ready[0] || null;
-  if (!row) {
-    const reviewCutoff = new Date(Date.now() - REVIEW_AFTER_MS);
-    const ambiguous = await db.query("push_notifications", {
-      where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
-        { fieldFilter: { field: { fieldPath: "processor" }, op: "EQUAL", value: { stringValue: "cloudflare" } } },
-        { fieldFilter: { field: { fieldPath: "pageState" }, op: "EQUAL", value: { stringValue: "SENDING" } } },
-        { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: reviewCutoff.toISOString() } } },
-      ] } },
-      orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
-      limit: 1,
-    });
-    row = ambiguous[0] || null;
-    if (row) {
-      await claimJob(db, row.id);
-      return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
+  const readyRow = ready[0] || null;
+  const pendingTime = pendingSingles.length ? new Date(pendingSingles[0].data.createdAt || 0).getTime() : Infinity;
+  const readyTime = readyRow ? new Date(readyRow.data.processingAt || 0).getTime() : Infinity;
+  if (pendingSingles.length && pendingTime <= readyTime) {
+    try {
+      return await deliverSingleRecipientJobs(db, env, pendingSingles);
+    } catch (error) {
+      // Any jobs already claimed remain SENDING and are quarantined after the
+      // ambiguity window; unclaimed legacy jobs remain untouched.
+      return { scanned: pendingSingles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
     }
   }
-  if (row) {
-    const job = await claimJob(db, row.id);
+  if (readyRow) {
+    const job = await claimJob(db, readyRow.id);
     if (!job) return { scanned: 1, outcomes: [] };
     try {
-      return { scanned: 1, outcomes: [await deliverPage(db, env, row.id, job)] };
+      return { scanned: 1, outcomes: [await deliverPage(db, env, readyRow.id, job)] };
     } catch (error) {
-      await db.commit([db.updateWrite("push_notifications", row.id, {
+      await db.commit([db.updateWrite("push_notifications", readyRow.id, {
         status: "FAILED_REVIEW", pageState: "FAILED", error: errorText(error),
         reviewReason: "Worker failed while processing a recipient page; check provider logs before retrying.",
         reviewAt: new Date(),
       }, { merge: true })]).catch(() => {});
-      return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
+      return { scanned: 1, outcomes: [{ id: readyRow.id, status: "FAILED_REVIEW" }] };
     }
   }
-
-  const pending = await db.query("push_notifications", {
-    where: { fieldFilter: {
-      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
-    } },
-    orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
-    limit: RECIPIENTS_PER_RUN,
-  });
   if (!pending.length) return { scanned: 0, outcomes: [] };
-  if (isSingleRecipientJob(pending[0])) {
-    const singles = [];
-    for (const candidate of pending) {
-      if (!isSingleRecipientJob(candidate)) break;
-      singles.push(candidate);
-    }
+  if (pendingSingles.length) {
     try {
-      return await deliverSingleRecipientJobs(db, env, singles);
+      return await deliverSingleRecipientJobs(db, env, pendingSingles);
     } catch (error) {
-      // Any jobs already claimed remain SENDING and are quarantined after the
-      // ambiguity window; unclaimed legacy jobs remain untouched.
-      return { scanned: singles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
+      return { scanned: pendingSingles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
     }
   }
-  row = pending[0];
+  const row = pending[0];
   const job = await claimJob(db, row.id);
   if (!job) return { scanned: 1, outcomes: [] };
   try {
