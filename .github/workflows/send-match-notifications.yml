@@ -47,6 +47,8 @@ jobs:
             const now = Date.now();
             const upcoming = await db.collection('matches')
               .where('status', '==', 'UPCOMING')
+              .where('scheduledAt', '>=', admin.firestore.Timestamp.fromMillis(now - 30 * 60000))
+              .where('scheduledAt', '<=', admin.firestore.Timestamp.fromMillis(now + 10 * 60000))
               .orderBy('scheduledAt', 'asc')
               .limit(300).get();
             for (const matchDoc of upcoming.docs) {
