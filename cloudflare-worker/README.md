@@ -23,7 +23,7 @@ Wallet operations, deposit/withdrawal processing, match joining, match-secret ac
 
 These are migration building blocks only. They do not yet implement the 12 business operations, do not switch Flutter away from Firebase callable Functions, and have not been deployed to production. The existing production Worker remains unchanged until the complete operation set and integration tests are ready.
 
-## Protected API routes implemented on the repair branch
+## Protected API routes implemented on the migration branch
 
 The Worker now routes the following authenticated POST endpoints through Firebase ID-token verification and the Firestore REST transaction client:
 
@@ -44,12 +44,12 @@ Admin endpoints require the Firebase Custom Claim `admin: true`. Player endpoint
 
 ## Rollout safeguards and outstanding verification
 
-- Flutter `SecureBackend` now posts the protected operations to this Worker rather than Firebase callable Functions.
+- Flutter `SecureBackend` still calls Firebase callable Functions on the current `main` branch. It must not be switched until all 21 callable contracts and the five Firestore-trigger behaviors have Cloudflare equivalents and pass compatibility tests.
 - The Firestore Rules source adds signed-in read-only access to `trusted_leaderboard`; clients cannot write it. Rules have **not** been deployed.
 - The backfill script derives the trusted leaderboard only from entries with server-marked `SETTLED` results and writes idempotency markers.
 - The Worker deployment workflow runs syntax checks and Worker tests before deploy.
 - Production deployment is intentionally not triggered from the repair branch. Before rollout, run the emulator and Worker integration suite, verify Cloudflare secrets and account permissions, and confirm the production secret collection migration plan.
-- The current REST query implementation caps individual match-entry reads at 300 documents. Cancellation and settlement explicitly stop rather than partially process a match at or above that cap; paginated processing is still required for larger matches.
+- The current REST query implementation caps individual match-entry reads at 300 documents. Cancellation, settlement, and admin match-player notifications must be checked for large-match pagination before production cutover.
 - The current Flutter analyzer and full signed APK build must pass on the latest commit before this branch can be considered release-ready.
 
 Do not switch production traffic until the compatibility tests cover registration/referrals, Admin review, wallet balance buckets, match slot legacy records, room-secret timing, cancellation refunds, settlement retries, and the trusted leaderboard backfill.
@@ -87,3 +87,12 @@ node --test tests/cloudflare_match_push.test.js
 ```
 
 A passing unit test does not prove live FCM delivery. Verify joined/non-joined/cross-match devices and duplicate delivery with test accounts after Queue creation and Worker deployment.
+
+
+## Current parity status (2026-12-19)
+
+- Ported from current `main`: `adminPublishAnnouncement`, `adminNotifyMatchPlayers`, and `markNotificationRead`.
+- Still missing from the current-main callable contract: `adminBackfillLeaderboard`, `adminBackfillPrizeAnalytics`, and `adminBackfillMatchSchedules`.
+- The current-main Firestore-trigger behaviors (`dispatchPushNotification`, `onMatchCreated`, `onMatchUpdated`, `onMatchSecretsWritten`, and `onUserProjectionWrite`) are not yet fully represented by this Worker. Queue delivery currently covers only match-room push dispatch.
+- `SecureBackend` remains unchanged on this branch; no client cutover or production deployment has occurred.
+- Room credentials in FCM notification text remain an unresolved security/product decision. The current Worker implementation exposes them in notification previews, while the current main backend uses a generic notification and authenticated secret retrieval. This must be resolved before rollout.
