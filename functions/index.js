@@ -538,13 +538,23 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
     const userRef = db.collection('users').doc(req.userId);
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists) throw new HttpsError('not-found', 'Player profile not found.');
+    const value = amount(req.amount);
+    let depositTitle;
+    let depositBody;
     if (decision === 'APPROVE') {
-      const user = userSnap.data(); const value = amount(req.amount);
+      const user = userSnap.data();
       tx.update(userRef, { depositBalance: amount(user.depositBalance || 0) + value, totalBalance: walletTotals(user) + value });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
-      tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: 'Deposit Approved', desc: `${value} Coins have been added to your wallet.`, cat: 'WALLET', createdAt: serverTime() });
-      tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: 'Deposit Approved', body: `${value} Coins have been added to your Battle Arena wallet.`, status: 'PENDING', createdAt: serverTime() });
+      depositTitle = 'Deposit Approved';
+      depositBody = `${value} Coins have been added to your Battle Arena wallet.`;
+    } else {
+      depositTitle = 'Deposit Rejected';
+      depositBody = reason
+        ? `Your deposit of ${value} Coins was rejected. Reason: ${reason}`
+        : `Your deposit of ${value} Coins was rejected. Please contact support if you need help.`;
     }
+    tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: depositTitle, desc: depositBody, cat: 'WALLET', createdAt: serverTime() });
+    tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: depositTitle, body: depositBody, status: 'PENDING', createdAt: serverTime() });
     const status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     tx.update(reqRef, { status, reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
     tx.set(mirrorRef, { status, reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' }, { merge: true });
