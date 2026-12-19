@@ -3,6 +3,20 @@ import { serviceToken } from "./profile.js";
 
 const NOTIFICATION_TITLE = "🚀 Your Match Room Details Available 🔥";
 
+export function buildFcmMessage(token, matchId, matchTitle) {
+  return {
+    message: {
+      token,
+      notification: {
+        title: NOTIFICATION_TITLE,
+        body: "Room details for " + String(matchTitle || matchId) + " are available. Open Battle Arena to view them securely.",
+      },
+      data: { matchId: String(matchId), type: "BATTLE_ARENA_ROOM_READY" },
+      android: { priority: "high", notification: { channelId: "high_importance_channel" } },
+    },
+  };
+}
+
 export function deriveJoinedRecipients(entries, matchId) {
   return [...new Set((Array.isArray(entries) ? entries : [])
     .filter((row) => row?.data?.matchId === matchId)
@@ -115,6 +129,8 @@ export async function processMatchPush(env, payload) {
       typeof secret.data.roomPassword !== "string" || !secret.data.roomPassword.trim()) {
     throw new Error("Published match secrets are incomplete.");
   }
+  const roomId = secret.data.roomId.trim();
+  const roomPassword = secret.data.roomPassword.trim();
   const match = await db.get("matches", matchId);
   const matchTitle = match?.exists && typeof match.data.title === "string" && match.data.title.trim()
     ? match.data.title.trim().slice(0, 120)
