@@ -1016,6 +1016,12 @@ function matchPayload(input, claims, { requireFuture = true } = {}) {
     updatedAt: stamp(), updatedBy: claims.sub,
   };
 }
+function matchLeadMinutes(match) {
+  const mode = String(match.mode || "").toLowerCase();
+  const title = String(match.title || "").toLowerCase();
+  const capacity = Number(match.totalSlots || 0);
+  return mode.includes("bermuda") || title.includes("bermuda") || capacity === 20 || capacity === 48 ? 10 : 5;
+}
 async function adminCreateMatch(db, claims, input) {
   admin(claims);
   const id = text(input.matchId, "matchId", 120);
@@ -1023,23 +1029,31 @@ async function adminCreateMatch(db, claims, input) {
   if (existing.exists) fail(409, "Match ID already exists.");
   const payload = matchPayload(input, claims);
   const noticeId = "MATCH-NEW-" + id;
-  await db.commit([
+  const newBody = "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
+    "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
+  const writes = [
     create(db, "matches", id, {
       ...payload, status: "UPCOMING", filledSlots: 0, isDeleted: false, createdAt: stamp(), createdBy: claims.sub,
     }),
     create(db, "notifications", noticeId, {
-      userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!",
-      desc: "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
-        "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!", desc: newBody,
       cat: "MATCH", color: "cyan", matchId: id, read: false, createdAt: stamp(),
     }),
     create(db, "push_notifications", noticeId, {
-      title: "🔥 NEW MATCH AVAILABLE!",
-      body: "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
-        "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      title: "🔥 NEW MATCH AVAILABLE!", body: newBody,
       target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId,
     }),
-  ]);
+  ];
+  const lead = matchLeadMinutes(payload);
+  if (payload.scheduledAt.getTime() - Date.now() <= lead * 60000) {
+    const startId = "MATCH-START-" + id + "-" + payload.scheduledAt.getTime();
+    const startBody = payload.title + " starts soon. Map: " + payload.map + ". Open Battle Arena and get ready!";
+    writes.push(
+      create(db, "notifications", startId, { userId: "ALL", title: "⏳ MATCH STARTING SOON!", desc: startBody, cat: "MATCH", read: false, createdAt: stamp() }),
+      create(db, "push_notifications", startId, { title: "⏳ MATCH STARTING SOON!", body: startBody, target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: startId }),
+    );
+  }
+  await db.commit(writes);
   return { ok: true, matchId: id };
 }
 async function cancelPendingStartNotice(db, matchId, scheduledMs) {
