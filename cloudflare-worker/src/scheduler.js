@@ -6,9 +6,6 @@ import { dispatchProtectedOperation, runScheduledResultTimeBackfill } from "./op
 function dbFor(env) {
   return new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
 }
-function ref(db, collection, id) {
-  return "projects/" + db.projectId + "/databases/(default)/documents/" + collection + "/" + id;
-}
 function dateValue(value) {
   if (value instanceof Date && Number.isFinite(value.getTime())) return value;
   if (typeof value === "string" || typeof value === "number") {
@@ -16,52 +13,6 @@ function dateValue(value) {
     if (Number.isFinite(date.getTime())) return date;
   }
   return null;
-}
-function leadMinutes(match) {
-  const mode = String(match.mode || "").toLowerCase();
-  const title = String(match.title || "").toLowerCase();
-  const capacity = Number(match.totalSlots || 0);
-  return mode.includes("bermuda") || title.includes("bermuda") || capacity === 20 || capacity === 48 ? 10 : 5;
-}
-async function createStartNotice(db, id, match, scheduledMs) {
-  const noticeId = "MATCH-START-" + id + "-" + scheduledMs;
-  const title = "⏳ MATCH STARTING SOON!";
-  const body = String(match.title || id) + " starts soon. Map: " + String(match.map || "TBA") + ". Open Battle Arena and get ready!";
-  const [notice, job] = await Promise.all([
-    db.get("notifications", noticeId), db.get("push_notifications", noticeId),
-  ]);
-  const writes = [];
-  if (!notice.exists) writes.push(db.createWrite("notifications", noticeId, {
-    userId: "ALL", title, desc: body, cat: "MATCH", read: false, createdAt: new Date(),
-  }));
-  if (!job.exists) writes.push(db.createWrite("push_notifications", noticeId, {
-    target: "ALL", userIds: [], title, body, matchId: id, status: "PENDING",
-    createdAt: new Date(), sourceEventId: noticeId,
-  }));
-  else if (job.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", noticeId, {
-    target: "ALL", userIds: [], title, body, matchId: id, status: "PENDING",
-    createdAt: new Date(), sourceEventId: noticeId, cancelledAt: null,
-  }, { merge: true }));
-  if (writes.length) await db.commit(writes);
-}
-async function cancelStartNotice(db, id, scheduledMs) {
-  if (!scheduledMs) return;
-  const noticeId = "MATCH-START-" + id + "-" + scheduledMs;
-  const tx = await db.beginTransaction();
-  try {
-    const job = await db.get("push_notifications", noticeId, tx);
-    const notice = await db.get("notifications", noticeId, tx);
-    const writes = [];
-    if (job.exists && job.data.status === "PENDING") {
-      writes.push(db.updateWrite("push_notifications", noticeId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
-      if (notice.exists) writes.push(db.deleteWrite("notifications", noticeId));
-    }
-    if (writes.length) await db.commit(writes, tx);
-    else await db.rollback(tx);
-  } catch (error) {
-    await db.rollback(tx).catch(() => {});
-    throw error;
-  }
 }
 async function processMatchStartJobs(db, now) {
   const page = await db.query("match_start_jobs", {
