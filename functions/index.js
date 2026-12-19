@@ -112,6 +112,17 @@ async function queuePrivateNotice(id, userId, title, body, matchId = '') {
     });
   });
 }
+async function queuePrivatePush(id, userId, title, body, matchId = '') {
+  const jobRef = pushJobRef(id);
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(jobRef);
+    if (existing.exists) return;
+    tx.create(jobRef, {
+      title, body, target: 'USERS', userIds: [userId], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: String(id),
+    });
+  });
+}
 async function participantIds(matchId) {
   const snap = await db.collection('match_entries').where('matchId', '==', matchId).limit(300).get();
   return [...new Set(snap.docs.map((doc) => doc.data().userId).filter(Boolean))];
@@ -135,7 +146,11 @@ async function deliverPushJob(event) {
       const users = await db.collection('users').where('fcmToken', '!=', '').get();
       userDocs = users.docs;
     } else {
-      const ids = [...new Set(Array.isArray(job.userIds) ? job.userIds.filter((v) => typeof v === 'string' && v) : [])];
+      let ids = [...new Set(Array.isArray(job.userIds) ? job.userIds.filter((v) => typeof v === 'string' && v) : [])];
+      if (typeof job.matchId === 'string' && job.matchId.trim()) {
+        const joined = new Set(await participantIds(job.matchId));
+        ids = ids.filter((uid) => joined.has(uid));
+      }
       for (let i = 0; i < ids.length; i += 100) {
         const refs = ids.slice(i, i + 100).map((uid) => db.collection('users').doc(uid));
         if (refs.length) userDocs.push(...await db.getAll(...refs));
@@ -232,7 +247,7 @@ exports.onMatchUpdated = onDocumentWritten({
       `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
     const ids = await participantIds(id);
     for (const uid of ids) {
-      await queuePrivateNotice(`MATCH-CANCELLED-${id}-${uid}`, uid, '❌ MATCH CANCELLED — REFUND UPDATE',
+      await queuePrivatePush(`MATCH-CANCELLED-PUSH-${id}-${uid}`, uid, '❌ MATCH CANCELLED — REFUND UPDATE',
         `Match ${after.title || id} was cancelled. Check your wallet history for the entry fee refund.`, id);
     }
     return;
