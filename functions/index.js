@@ -619,6 +619,8 @@ exports.adminNotifyMatchPlayers = onCall({ region: REGION }, async (request) => 
     if (String(matchSnap.data().status || '').toUpperCase() === 'CANCELLED') {
       throw new HttpsError('failed-precondition', 'Cannot notify players of a cancelled match.');
     }
+    const matchTitle = String(matchSnap.data().title || matchId);
+    const completeBody = `${body}\n\nMatch: ${matchTitle}\nOpen the match details in Battle Arena to view room details when unlocked.`;
     const userIds = [...new Set(entriesSnap.docs.map((doc) => doc.data().userId).filter((uid) => typeof uid === 'string' && uid))];
     if (!userIds.length) throw new HttpsError('failed-precondition', 'No joined players were found for this match.');
     if (userIds.length > 200) throw new HttpsError('resource-exhausted', 'This match has too many recipients for one announcement.');
@@ -628,11 +630,11 @@ exports.adminNotifyMatchPlayers = onCall({ region: REGION }, async (request) => 
       const noticeRef = allNotificationRef(id);
       const jobRef = pushJobRef(id);
       tx.create(noticeRef, {
-        userId: uid, title, desc: body, cat: 'MATCH', color: 'gold',
+        userId: uid, title, desc: completeBody, cat: 'MATCH', color: 'gold',
         matchId, read: false, createdAt: serverTime(), createdBy: adminUid,
       });
       tx.create(jobRef, {
-        title, body, target: 'USERS', userIds: [uid], matchId,
+        title, body: completeBody, target: 'USERS', userIds: [uid], matchId,
         status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
         sourceEventId: id,
       });
