@@ -253,13 +253,12 @@ async function deliverPushJob(event) {
       status: 'SENT', sentCount, failureCount, sentAt: serverTime(),
     });
   } catch (error) {
-    const attemptNumber = Number(job.attempts || 0) + 1;
+    // Do not auto-retry an ambiguous FCM send: it may have reached some
+    // devices before the network failed, and retrying could duplicate alerts.
     await ref.update({
-      status: attemptNumber >= 5 ? 'FAILED' : 'PENDING',
-      attempts: attemptNumber,
+      status: 'FAILED',
       error: String(error?.message || error).slice(0, 500),
-      lastAttemptAt: serverTime(),
-      ...(attemptNumber >= 5 ? { failedAt: serverTime() } : {}),
+      failedAt: serverTime(),
     }).catch(() => {});
     throw error;
   }
