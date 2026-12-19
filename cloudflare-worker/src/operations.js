@@ -507,6 +507,7 @@ async function adminSettleMatch(db, claims, input) {
     if (!Number.isInteger(kills) || kills < 0 || kills > 1000 || !Number.isInteger(rank) || rank < 0 || rank > 1000 || results.has(uid)) fail(400, "Invalid or duplicate player result.");
     results.set(uid, { kills, rank, prize });
   }
+  let matchScheduleMs = 0;
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx);
     const settled = await db.get("result_settlements", matchId, tx);
@@ -549,6 +550,8 @@ async function adminSettleMatch(db, claims, input) {
       }
       return { writes: repairWrites };
     }
+    matchScheduleMs = validDate(match.data.scheduledAt)?.getTime()
+      || parseLegacyMatchSchedule(match.data.matchTime, match.data.createdAt)?.getTime() || 0;
     const status = String(match.data.status || "").toUpperCase();
     if (status === "RESULTED") fail(412, "Legacy RESULTED match without settlement marker; reconcile before retrying.");
     if (["CANCELLED", "CANCELLING"].includes(status)) fail(412, "Cancelled or cancelling match cannot be settled.");
@@ -638,6 +641,7 @@ async function adminSettleMatch(db, claims, input) {
     writes.push(create(db, "result_settlements", matchId, { matchId, status: "SETTLED", resultCount: results.size, settledAt: stamp(), settledBy: claims.sub }));
     return { writes };
   });
+  await cancelPendingStartNotice(db, matchId, matchScheduleMs);
   // Projection writes are separately idempotent and authorized only by the SETTLED marker.
   const settlement = await db.get("result_settlements", matchId);
   if (settlement.exists && settlement.data.status === "SETTLED") {
