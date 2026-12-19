@@ -60,7 +60,10 @@ async function cancelStartNotice(db, id, scheduledMs) {
   }
 }
 async function processUpcomingMatches(db, now) {
-  let cursor = null, scanned = 0, started = 0, notices = 0;
+  const saved = await db.get("system_cursors", "match_schedule_cron");
+  let cursor = saved.exists && saved.data.lastId && dateValue(saved.data.lastScheduledAt)
+    ? { id: saved.data.lastId, data: { scheduledAt: dateValue(saved.data.lastScheduledAt) } } : null;
+  let scanned = 0, started = 0, notices = 0, hasMore = false;
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
       where: { compositeFilter: { op: "AND", filters: [
@@ -112,12 +115,18 @@ async function processUpcomingMatches(db, now) {
       }
     }
     cursor = page[page.length - 1];
-    if (page.length < 200) break;
+    if (page.length < 200) { cursor = null; break; }
+    if (pageNo === 9) hasMore = true;
   }
-  return { scanned, started, notices };
+  await db.commit([db.setWrite("system_cursors", "match_schedule_cron", cursor && hasMore
+    ? { lastId: cursor.id, lastScheduledAt: cursor.data.scheduledAt, updatedAt: new Date() }
+    : { lastId: "", lastScheduledAt: null, updatedAt: new Date() })]);
+  return { scanned, started, notices, hasMore };
 }
 async function processRoomReady(db, now) {
-  let cursor = null, scanned = 0, queued = 0;
+  const saved = await db.get("system_cursors", "room_ready_cron");
+  let cursor = saved.exists && saved.data.lastId ? saved.data.lastId : null;
+  let scanned = 0, queued = 0, hasMore = false;
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
       orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 200,
@@ -165,9 +174,13 @@ async function processRoomReady(db, now) {
       }
     }
     cursor = page[page.length - 1].id;
-    if (page.length < 200) break;
+    if (page.length < 200) { cursor = null; break; }
+    if (pageNo === 9) hasMore = true;
   }
-  return { scanned, queued };
+  await db.commit([db.setWrite("system_cursors", "room_ready_cron", {
+    lastId: cursor && hasMore ? cursor : "", updatedAt: new Date(),
+  })]);
+  return { scanned, queued, hasMore };
 }
 
 export async function runScheduledBackendMaintenance(env) {
