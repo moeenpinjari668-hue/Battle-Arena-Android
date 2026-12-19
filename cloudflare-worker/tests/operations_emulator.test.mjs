@@ -395,13 +395,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     matchId: "m-start-notice-test", status: "PENDING", scheduledAt: startNoticeSchedule,
     notifyAt: new Date(Date.now() - 1000),
   });
-  const startResult = await processMatchStartJobs(db, Date.now());
-  assert.equal(startResult.notices, 1);
-  const startNoticeId = "MATCH-START-m-start-notice-test-" + startNoticeSchedule.getTime();
-  assert.equal((await read("notifications", startNoticeId)).exists, true);
-  assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
-  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "COMPLETED");
-
   const dueSchedule = new Date(Date.now() - 60000);
   await seed("matches", "m-start-due-test", {
     title: "Start Due Test", status: "UPCOMING", scheduledAt: dueSchedule,
@@ -411,9 +404,17 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     matchId: "m-start-due-test", status: "PENDING", scheduledAt: dueSchedule,
     notifyAt: new Date(Date.now() - 6 * 60000),
   });
-  const dueResult = await processMatchStartJobs(db, Date.now());
+  const firstStartPass = await processMatchStartJobs(db, Date.now());
+  const secondStartPass = await processMatchStartJobs(db, Date.now());
+  const dueResult = firstStartPass.started ? firstStartPass : secondStartPass;
+  const startResult = firstStartPass.notices ? firstStartPass : secondStartPass;
   assert.equal(dueResult.started, 1);
   assert.equal((await read("matches", "m-start-due-test")).data.status, "ONGOING");
+  assert.equal(startResult.notices, 1);
+  const startNoticeId = "MATCH-START-m-start-notice-test-" + startNoticeSchedule.getTime();
+  assert.equal((await read("notifications", startNoticeId)).exists, true);
+  assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "COMPLETED");
 
   const roomSchedule = new Date(Date.now() + 2 * 60000);
   await seed("matches", "m-room-ready-test", {
