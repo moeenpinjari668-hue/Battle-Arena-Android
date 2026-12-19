@@ -5654,16 +5654,6 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(child: _buildWalletMetric('TOTAL DEPOSITED', totalDeposited, AppColors.gold)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildWalletMetric('TOTAL WON', totalWon, AppColors.green)),
-                    const SizedBox(width: 8),
-                    Expanded(child: _buildWalletMetric('TOTAL WITHDRAWN', totalWithdrawn, AppColors.orange)),
-                  ],
-                ),
                 const SizedBox(height: 20),
                 Container(
                   decoration: BoxDecoration(
