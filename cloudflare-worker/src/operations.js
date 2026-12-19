@@ -1014,11 +1014,22 @@ async function adminBackfillPrizeAnalytics(db, claims) {
 async function adminBackfillMatchSchedules(db, claims) {
   admin(claims);
   const migrationId = "match_schedule_backfill_v2";
-  const marker = await db.get("settings", migrationId);
-  if (marker.exists && marker.data.status === "COMPLETED") {
-    return { ok: true, updated: 0, alreadyCompleted: true };
-  }
-  let cursor = marker.data?.lastId || null;
+  const lockResult = await transaction(db, async (tx) => {
+    const markerSnap = await db.get("settings", migrationId, tx);
+    const markerData = markerSnap.data || {};
+    if (markerData.status === "COMPLETED") return { writes: [], skip: "completed" };
+    const leaseUntil = validDate(markerData.leaseUntil);
+    if (leaseUntil && leaseUntil.getTime() > Date.now()) return { writes: [], skip: "running" };
+    return {
+      writes: [setMerge(db, "settings", migrationId, {
+        status: "RUNNING", leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+      })],
+      cursor: markerData.lastId || null,
+    };
+  });
+  if (lockResult.result.skip === "completed") return { ok: true, updated: 0, alreadyCompleted: true };
+  if (lockResult.result.skip === "running") return { ok: true, updated: 0, alreadyRunning: true };
+  let cursor = lockResult.result.cursor || null;
   let scanned = 0, updated = 0, completed = false, hasMore = false;
   for (let pageNumber = 0; pageNumber < 25; pageNumber++) {
     const query = {
@@ -1061,6 +1072,7 @@ async function adminBackfillMatchSchedules(db, claims) {
     updatedTotal: Number(marker.data?.updatedTotal || 0) + updated,
     scannedThisRun: scanned, updatedThisRun: updated,
     completedAt: completed ? stamp() : null,
+    leaseUntil: null,
     updatedAt: stamp(),
   })]);
   return { ok: true, scanned, updated, completed, hasMore };
