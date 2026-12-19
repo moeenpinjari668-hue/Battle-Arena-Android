@@ -6630,70 +6630,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     });
   }
 
-  Future<void> _writeNotificationAndPushQueue({
-    required String title,
-    required String message,
-    List<String>? targetUserIds,
-    String? matchId,
-  }) async {
-    final batch = FirebaseFirestore.instance.batch();
-    final uniqueUserIds = targetUserIds == null
-        ? <String>[]
-        : targetUserIds.toSet().where((id) => id.trim().isNotEmpty).toList();
-
-    if (targetUserIds == null) {
-      final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
-      batch.set(notificationRef, {
-        'title': title,
-        'desc': message,
-        'userId': 'ALL',
-        'read': false,
-        'cat': 'SYSTEM',
-        'color': 'cyan',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      if (uniqueUserIds.isEmpty) {
-        throw Exception('No joined players were found for this match.');
-      }
-      for (final userId in uniqueUserIds) {
-        final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
-        batch.set(notificationRef, {
-          'title': title,
-          'desc': message,
-          'userId': userId,
-          'read': false,
-          'cat': 'MATCH',
-          'color': 'gold',
-          'matchId': matchId,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      }
-    }
-
-    // Secure FCM delivery must be performed by a trusted Cloud Function using
-    // Firebase Admin SDK. This document is the server-side push outbox request;
-    // never put an FCM server key/service-account credential in this client app.
-    final pushJobRef = FirebaseFirestore.instance.collection('push_notifications').doc();
-    batch.set(pushJobRef, {
-      'title': title,
-      'body': message,
-      'target': targetUserIds == null ? 'ALL' : 'USERS',
-      'userIds': uniqueUserIds,
-      'matchId': matchId,
-      'status': 'PENDING',
-      'createdAt': FieldValue.serverTimestamp(),
-      'createdBy': FirebaseAuth.instance.currentUser?.uid,
-    });
-
-    await batch.commit();
-  }
-
   Future<void> _sendNotify(String title, String desc) async {
-    await _writeNotificationAndPushQueue(title: title, message: desc);
+    await SecureBackend.instance.adminPublishAnnouncement(title: title, body: desc);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('All-user notification saved and push job queued.')),
+        const SnackBar(content: Text('Announcement saved and push delivery queued.')),
       );
     }
   }
