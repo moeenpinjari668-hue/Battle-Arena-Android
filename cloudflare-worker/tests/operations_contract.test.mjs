@@ -15,6 +15,9 @@ const adminPaths = new Set([
   "/v1/adminAdjustWallet",
   "/v1/adminPublishAnnouncement",
   "/v1/adminNotifyMatchPlayers",
+  "/v1/adminBackfillLeaderboard",
+  "/v1/adminBackfillPrizeAnalytics",
+  "/v1/adminBackfillMatchSchedules",
 ]);
 const playerPaths = new Set([
   "/v1/joinMatch",
@@ -31,8 +34,8 @@ function forbiddenDb() {
   };
 }
 
-test("all seventeen protected backend operations are explicitly registered", () => {
-  assert.equal(PROTECTED_OPERATION_PATHS.length, 17);
+test("all twenty protected backend operations are explicitly registered", () => {
+  assert.equal(PROTECTED_OPERATION_PATHS.length, 20);
   assert.deepEqual(new Set(PROTECTED_OPERATION_PATHS), new Set([
     "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",
     "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
@@ -40,6 +43,7 @@ test("all seventeen protected backend operations are explicitly registered", () 
     "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
     "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
     "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
+    "/v1/adminBackfillLeaderboard", "/v1/adminBackfillPrizeAnalytics", "/v1/adminBackfillMatchSchedules",
   ]));
 });
 
