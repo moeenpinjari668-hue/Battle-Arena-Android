@@ -130,6 +130,10 @@ class SecureBackend {
     });
   }
 
+  Future<Map<String, dynamic>> adminNotifyUsers({required List<String> userIds, required String title, required String body}) => _call('adminNotifyUsers', {
+    'userIds': userIds, 'title': title, 'body': body, 'operationId': newOperationId('USER_NOTICE'),
+  });
+
   Future<Map<String, dynamic>> adminNotifyMatchPlayers({
     required String matchId,
     required String title,

@@ -10,7 +10,7 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
   "/v1/adminBackfillLeaderboard", "/v1/adminBackfillPrizeAnalytics", "/v1/adminBackfillMatchSchedules",
   "/v1/adminCreateMatch", "/v1/adminUpdateMatch", "/v1/adminCloneMatch",
-  "/v1/adminSoftDeleteMatch", "/v1/adminSetMatchLive", "/v1/getReferralStats",
+  "/v1/adminSoftDeleteMatch", "/v1/adminSetMatchLive", "/v1/getReferralStats", "/v1/adminNotifyUsers",
 ];
 
 const now = () => new Date();
@@ -1011,6 +1011,40 @@ async function adminNotifyMatchPlayers(db, claims, input) {
   return { ok: true, recipientCount: userIds.length };
 }
 
+async function adminNotifyUsers(db, claims, input) {
+  admin(claims);
+  const title = text(input.title, "title", 70);
+  const body = text(input.body, "body", 500);
+  const operation = opId(input.operationId);
+  if (!Array.isArray(input.userIds) || input.userIds.length < 1 || input.userIds.length > 200) {
+    fail(400, "Select between 1 and 200 user IDs.");
+  }
+  const requested = [...new Set(input.userIds.map((value) => text(value, "userId", 128)))];
+  const users = await db.batchGet("users", requested);
+  const eligible = users.filter((row) => row.exists && row.data.isBlocked !== true &&
+    row.data.role !== "admin" && row.data.isAdmin !== true).map((row) => row.id);
+  if (!eligible.length) fail(404, "No eligible player accounts were found.");
+  const noticeIds = eligible.map((uid) => "ADMIN-USER-" + operation + "-" + uid);
+  const existing = await db.batchGet("notifications", noticeIds);
+  const existingIds = new Set(existing.filter((row) => row.exists).map((row) => row.id));
+  const writes = [];
+  for (let i = 0; i < eligible.length; i++) {
+    const uid = eligible[i], id = noticeIds[i];
+    if (!existingIds.has(id)) writes.push(create(db, "notifications", id, {
+      userId: uid, title, desc: body, cat: "SYSTEM", color: "cyan",
+      read: false, createdAt: stamp(), createdBy: claims.sub,
+    }));
+  }
+  const pushId = "ADMIN-USER-PUSH-" + operation;
+  const existingPush = await db.get("push_notifications", pushId);
+  if (!existingPush.exists) writes.push(create(db, "push_notifications", pushId, {
+    title, body, target: "USERS", userIds: eligible, matchId: null,
+    status: "PENDING", createdAt: stamp(), createdBy: claims.sub, sourceEventId: pushId,
+  }));
+  if (writes.length) await db.commit(writes);
+  return { ok: true, recipientCount: eligible.length, skippedCount: requested.length - eligible.length };
+}
+
 async function markNotificationRead(db, uid, input) {
   const notificationId = text(input.notificationId, "notificationId", 180);
   const [profile, notification] = await Promise.all([
@@ -1571,6 +1605,7 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminSoftDeleteMatch": return adminSoftDeleteMatch(db, claims, input);
     case "/v1/adminSetMatchLive": return adminSetMatchLive(db, claims, input);
     case "/v1/getReferralStats": return getReferralStats(db, uid, claims);
+    case "/v1/adminNotifyUsers": return adminNotifyUsers(db, claims, input);
     default: fail(404, "Unknown backend operation.");
   }
 }

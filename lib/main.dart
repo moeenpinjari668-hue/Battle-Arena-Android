@@ -6768,6 +6768,54 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     messageController.dispose();
   }
 
+  Future<void> _showNotifySpecificUsersDialog() async {
+    final idsController = TextEditingController();
+    final titleController = TextEditingController();
+    final messageController = TextEditingController();
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('NOTIFY SPECIFIC USERS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: idsController, minLines: 2, maxLines: 4,
+            decoration: const InputDecoration(labelText: 'User UIDs (comma or new line separated)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: titleController, maxLength: 70,
+            decoration: const InputDecoration(labelText: 'Notification Title', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: messageController, maxLines: 4, maxLength: 500,
+            decoration: const InputDecoration(labelText: 'Notification Message', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('CANCEL')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+            onPressed: () {
+              final ids = idsController.text.split(RegExp(r'[\\s,]+')).where((id) => id.trim().isNotEmpty).toSet();
+              if (ids.isEmpty || ids.length > 200 || titleController.text.trim().isEmpty || messageController.text.trim().isEmpty) return;
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('SEND TO SELECTED'),
+          ),
+        ],
+      ),
+    );
+    if (result == true) {
+      try {
+        final ids = idsController.text.split(RegExp(r'[\\s,]+')).map((id) => id.trim()).where((id) => id.isNotEmpty).toSet().toList();
+        final queued = await SecureBackend.instance.adminNotifyUsers(
+          userIds: ids, title: titleController.text.trim(), body: messageController.text.trim());
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          backgroundColor: AppColors.green,
+          content: Text('Notification queued for ${queued['recipientCount'] ?? 0} selected users.')));
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.red, content: Text('Notification error: $e')));
+      }
+    }
+    idsController.dispose(); titleController.dispose(); messageController.dispose();
+  }
+
   Future<void> _sendSpecificMatchNotification({
     required String matchId,
     required String title,
@@ -7667,6 +7715,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       onPressed: _showNotifyAllUsersDialog,
                       icon: const Icon(Icons.campaign),
                       label: const Text('NOTIFY ALL USERS'),
+                    ),
+                    const SizedBox(height: 8),
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                      onPressed: _showNotifySpecificUsersDialog,
+                      icon: const Icon(Icons.person_add_alt_1),
+                      label: const Text('NOTIFY SPECIFIC USERS'),
                     ),
                     const SizedBox(height: 8),
                     ElevatedButton.icon(
