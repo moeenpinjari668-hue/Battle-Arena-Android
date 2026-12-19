@@ -91,8 +91,8 @@ A passing unit test does not prove live FCM delivery. Verify joined/non-joined/c
 
 ## Current parity status (2026-12-19)
 
-- Ported from current `main`: `adminPublishAnnouncement`, `adminNotifyMatchPlayers`, and `markNotificationRead`.
-- Still missing from the current-main callable contract: `adminBackfillLeaderboard`, `adminBackfillPrizeAnalytics`, and `adminBackfillMatchSchedules`.
+- Ported from current `main`: `adminPublishAnnouncement`, `adminNotifyMatchPlayers`, `markNotificationRead`, `adminBackfillLeaderboard`, `adminBackfillPrizeAnalytics`, and `adminBackfillMatchSchedules`.
+- The three admin backfills now use bounded pages and server-side admin-claim checks. Their emulator parity tests are still required before production use.
 - The current-main Firestore-trigger behaviors (`dispatchPushNotification`, `onMatchCreated`, `onMatchUpdated`, `onMatchSecretsWritten`, and `onUserProjectionWrite`) are not yet fully represented by this Worker. Queue delivery currently covers only match-room push dispatch.
 - `SecureBackend` remains unchanged on this branch; no client cutover or production deployment has occurred.
 - Room credentials in FCM notification text remain an unresolved security/product decision. The current Worker implementation exposes them in notification previews, while the current main backend uses a generic notification and authenticated secret retrieval. This must be resolved before rollout.
