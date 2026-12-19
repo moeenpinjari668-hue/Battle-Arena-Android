@@ -57,6 +57,14 @@ class SecureBackend {
     await _call('submitWithdrawal', {'amount': amount, 'upiId': upiId, 'operationId': newOperationId('WDR')});
   }
 
+  Future<void> adminPublishAnnouncement({required String title, required String body}) async {
+    await _call('adminPublishAnnouncement', {
+      'title': title,
+      'body': body,
+      'operationId': newOperationId('ANN'),
+    });
+  }
+
   Future<void> adminReviewDeposit({required String requestId, required bool approve, String reason = ''}) async {
     await _call('adminReviewDeposit', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
   }
