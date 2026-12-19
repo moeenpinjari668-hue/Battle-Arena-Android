@@ -9,7 +9,8 @@ service cloud.firestore {
     function profile(uid) { return get(profilePath(uid)).data; }
     function notificationAllowed() {
       return signedIn() && hasProfile(request.auth.uid)
-        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL');
+        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL')
+        && resource.data.createdAt >= profile(request.auth.uid).createdAt;
     }
 
     match /users/{uid} {
