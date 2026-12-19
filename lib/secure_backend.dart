@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
-import 'package:cloud_functions/cloud_functions.dart';
+
+import 'package:firebase_auth/firebase_auth.dart';
 
 /// Security-sensitive writes are executed by authenticated callable functions.
 /// This client deliberately contains no direct Firestore wallet mutation logic.
@@ -7,7 +10,7 @@ class SecureBackend {
   SecureBackend._();
   static final SecureBackend instance = SecureBackend._();
 
-  final FirebaseFunctions _functions = FirebaseFunctions.instanceFor(region: 'asia-south1');
+  static const String _workerBaseUrl = 'https://battle-arena-backend.moeenpinjari668.workers.dev';
 
   String newOperationId(String prefix) {
     final random = math.Random.secure();
@@ -17,21 +20,56 @@ class SecureBackend {
   }
 
   Future<Map<String, dynamic>> _call(String name, Map<String, dynamic> data) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      throw Exception('Your session has expired. Please sign in again.');
+    }
+    final token = await user.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Could not verify your Firebase session. Please sign in again.');
+    }
+
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
     try {
-      final result = await _functions.httpsCallable(name).call<Map<String, dynamic>>(data);
-      return Map<String, dynamic>.from(result.data);
-    } on FirebaseFunctionsException catch (error) {
-      final code = error.code.toLowerCase();
-      if (code == 'not-found') {
-        throw Exception('Backend function "$name" is not deployed in asia-south1. Ask the administrator to deploy the Firebase Functions from this project.');
+      final request = await client
+          .postUrl(Uri.parse('${_workerBaseUrl}/v1/${name}'))
+          .timeout(const Duration(seconds: 20));
+      request.headers
+        ..set(HttpHeaders.authorizationHeader, 'Bearer ${token}')
+        ..contentType = ContentType.json
+        ..set(HttpHeaders.acceptHeader, 'application/json');
+      request.write(jsonEncode(data));
+
+      final response = await request.close().timeout(const Duration(seconds: 30));
+      final responseBody = await response.transform(utf8.decoder).join();
+      Map<String, dynamic> payload = {};
+      if (responseBody.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(responseBody);
+          if (decoded is Map<String, dynamic>) payload = decoded;
+        } on FormatException {
+          throw Exception('Backend returned an invalid response. Please try again.');
+        }
       }
-      if (code == 'unauthenticated') {
-        throw Exception('Your session has expired. Please sign out and sign in again.');
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = payload['error']?.toString();
+        if (response.statusCode == 401) {
+          throw Exception('Your session has expired. Please sign out and sign in again.');
+        }
+        if (response.statusCode == 403) {
+          throw Exception(message ?? 'You are not authorized to perform this action.');
+        }
+        throw Exception(message ?? 'Backend request failed (${response.statusCode}). Please try again.');
       }
-      if (code == 'permission-denied') {
-        throw Exception(error.message ?? 'You are not authorized to perform this action.');
-      }
-      throw Exception('Backend request failed ($code): ${error.message ?? 'Please try again.'}');
+      return payload;
+    } on SocketException {
+      throw Exception('Network connection failed. Check your internet and try again.');
+    } on HttpException {
+      throw Exception('Could not reach the Battle Arena backend. Please try again.');
+    } on FormatException {
+      throw Exception('Backend returned an invalid response. Please try again.');
+    } finally {
+      client.close(force: true);
     }
   }
 
