@@ -6719,33 +6719,15 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     required String title,
     required String message,
   }) async {
-    final matchSnapshot = await FirebaseFirestore.instance.collection('matches').doc(matchId).get();
-    if (!matchSnapshot.exists) throw Exception('Selected match no longer exists.');
-    final matchData = matchSnapshot.data() as Map<String, dynamic>;
-    // Never include room credentials in push notifications. Players retrieve them
-    // through getMatchSecret, which enforces membership and the five-minute window.
-    final entries = await FirebaseFirestore.instance
-        .collection('match_entries')
-        .where('matchId', isEqualTo: matchId)
-        .get();
-    final userIds = entries.docs
-        .map((doc) => (doc.data()['userId'] ?? '').toString())
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-    if (userIds.isEmpty) throw Exception('No joined players were found for this match.');
-
-    final matchTitle = (matchData['title'] ?? matchId).toString();
-    final completeMessage = '$message\n\nMatch: $matchTitle\nOpen the match details in Battle Arena to view room details when unlocked.';
-    await _writeNotificationAndPushQueue(
-      title: title,
-      message: completeMessage,
-      targetUserIds: userIds,
+    final result = await SecureBackend.instance.adminNotifyMatchPlayers(
       matchId: matchId,
+      title: title,
+      body: message,
     );
+    final recipientCount = (result['recipientCount'] as num?)?.toInt() ?? 0;
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: AppColors.green, content: Text('Notification saved and push job queued for ${userIds.length} joined players.')),
+        SnackBar(backgroundColor: AppColors.green, content: Text('Notification queued for $recipientCount joined players.')),
       );
     }
   }
