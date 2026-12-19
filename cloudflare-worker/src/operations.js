@@ -988,14 +988,14 @@ async function adminCreateMatch(db, claims, input) {
     }),
     create(db, "notifications", noticeId, {
       userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!",
-      desc: "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + payload.title + "\\n🎯 " + payload.mode + " • " + payload.map +
-        "\\n🆔 MATCH #" + id + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      desc: "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
+        "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
       cat: "MATCH", color: "cyan", matchId: id, read: false, createdAt: stamp(),
     }),
     create(db, "push_notifications", noticeId, {
       title: "🔥 NEW MATCH AVAILABLE!",
-      body: "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + payload.title + "\\n🎯 " + payload.mode + " • " + payload.map +
-        "\\n🆔 MATCH #" + id + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      body: "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
+        "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
       target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId,
     }),
   ]);
@@ -1024,9 +1024,9 @@ async function adminCloneMatch(db, claims, input) {
     scheduledAt: null, createdAt: stamp(), updatedAt: stamp(), createdBy: claims.sub, isDeleted: false };
   delete data.roomId; delete data.roomPassword; delete data.resultTime; delete data.resultNote;
   const noticeId = "MATCH-NEW-" + newId;
-  const body = "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + String(data.title || "New Match") +
-    "\\n🎯 " + String(data.mode || "Tournament Match") + " • " + String(data.map || "Map TBA") +
-    "\\n🆔 MATCH #" + newId + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
+  const body = "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + String(data.title || "New Match") +
+    "\n🎯 " + String(data.mode || "Tournament Match") + " • " + String(data.map || "Map TBA") +
+    "\n🆔 MATCH #" + newId + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
   await db.commit([
     create(db, "matches", newId, data),
     create(db, "notifications", noticeId, { userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!", desc: body, cat: "MATCH", color: "cyan", matchId: newId, read: false, createdAt: stamp() }),
