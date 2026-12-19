@@ -221,7 +221,7 @@ async function adminDeactivatePaymentMethod(db, claims, input) {
     if (!current.exists) fail(404, "Payment method not found.");
     return { writes: [update(db, "deposit_payment_methods", id, { active: false, isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub })] };
   });
-  return { ok: true };
+  return { ok: true, projectionPending };
 }
 
 async function submitDeposit(db, uid, claims, input) {
@@ -750,32 +750,59 @@ async function adminSettleMatch(db, claims, input) {
     return { writes };
   });
   await cancelPendingStartNotice(db, matchId, matchScheduleMs);
-  // Projection writes are separately idempotent and authorized only by the SETTLED marker.
+  // Trusted analytics projection is applied in bounded, idempotent batches.
   const settlement = await db.get("result_settlements", matchId);
+  let projectionPending = false;
   if (settlement.exists && settlement.data.status === "SETTLED") {
-    for (const [uid, r] of results) {
-      const leaderboardId = await hash(uid), markerId = matchId + "-" + uid;
-      try {
-        await transaction(db, async (tx) => {
-          const marker = await db.get("trusted_leaderboard_settlements", markerId, tx);
-          const user = await db.get("users", uid, tx);
-          const board = await db.get("trusted_leaderboard", leaderboardId, tx);
-          if (marker.exists) return { writes: [] };
-          if (!user.exists) fail(404, "Player not found: " + uid);
-          const u = user.data, prior = board.exists ? board.data : {}, won = r.rank === 1;
-          const projection = { userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), totalKills: Number(prior.totalKills || 0) + r.kills, totalWonCoins: amount(prior.totalWonCoins || 0) + r.prize, totalWins: Number(prior.totalWins || 0) + (won ? 1 : 0), updatedAt: stamp() };
-          return { writes: [
-            board.exists ? update(db, "trusted_leaderboard", leaderboardId, projection) : create(db, "trusted_leaderboard", leaderboardId, projection),
-            create(db, "trusted_leaderboard_settlements", markerId, { matchId, userId: uid, status: "PROJECTED", projectedAt: stamp() }),
-          ] };
-        });
-      } catch (error) {
-        console.error("[adminSettleMatch] leaderboard projection pending", {
-          matchId,
-          playerKey: await hash(uid),
-          message: String(error?.message || error).slice(0, 300),
-        });
+    const resultRows = [...results.entries()];
+    for (let offset = 0; offset < resultRows.length; offset += 40) {
+      const chunk = resultRows.slice(offset, offset + 40);
+      let projected = false;
+      for (let attempt = 0; attempt < 3 && !projected; attempt++) {
+        const uids = chunk.map(([uid]) => uid);
+        const [leaderboardIds, markerIds] = await Promise.all([
+          Promise.all(uids.map((uid) => hash(uid))),
+          Promise.resolve(uids.map((uid) => matchId + "-" + uid)),
+        ]);
+        const [markers, users, boards] = await Promise.all([
+          db.batchGet("trusted_leaderboard_settlements", markerIds),
+          db.batchGet("users", uids),
+          db.batchGet("trusted_leaderboard", leaderboardIds),
+        ]);
+        const markerSet = new Set(markers.filter((row) => row.exists).map((row) => row.id));
+        const userById = new Map(users.filter((row) => row.exists).map((row) => [row.id, row]));
+        const boardById = new Map(boards.filter((row) => row.exists).map((row) => [row.id, row]));
+        const writes = [];
+        for (let i = 0; i < chunk.length; i++) {
+          const [uid, result] = chunk[i], markerId = markerIds[i], leaderboardId = leaderboardIds[i];
+          if (markerSet.has(markerId)) continue;
+          const user = userById.get(uid);
+          if (!user) fail(404, "Player not found: " + uid);
+          const prior = boardById.get(leaderboardId);
+          const won = result.rank === 1, u = user.data;
+          const projection = {
+            userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80),
+            totalKills: Number(prior?.data.totalKills || 0) + result.kills,
+            totalWonCoins: amount(prior?.data.totalWonCoins || 0) + result.prize,
+            totalWins: Number(prior?.data.totalWins || 0) + (won ? 1 : 0),
+            updatedAt: stamp(),
+          };
+          writes.push(prior
+            ? db.updateWrite("trusted_leaderboard", leaderboardId, projection, { merge: true, updateTime: prior.updateTime })
+            : create(db, "trusted_leaderboard", leaderboardId, projection));
+          writes.push(create(db, "trusted_leaderboard_settlements", markerId, {
+            matchId, userId: uid, status: "PROJECTED", projectedAt: stamp(),
+          }));
+        }
+        if (!writes.length) { projected = true; break; }
+        try {
+          await db.commit(writes);
+          projected = true;
+        } catch (error) {
+          if (![400, 409].includes(error.status) || attempt === 2) throw error;
+        }
       }
+      if (!projected) projectionPending = true;
     }
   }
   return { ok: true };
