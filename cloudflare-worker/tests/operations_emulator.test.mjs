@@ -251,6 +251,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("push_notifications", "REF-PUSH-m-settle-player-2")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-1")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-2")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-3")).data.status, "PENDING");
+  assert.equal((await read("notifications", "RESULT-m-settle-player-3")).data.cat, "RESULT");
   const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
   const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
   const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");

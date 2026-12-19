@@ -731,8 +731,12 @@ async function adminSettleMatch(db, claims, input) {
       // Trusted projection is written only by this server-side settlement path.
       if (hasPrize) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
-        writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, { userId: uid, title: "Match Result Published!", desc: "You won " + r.prize + " Coins in " + (match.data.title || matchId) + ".", cat: "RESULT", color: "green", createdAt: stamp() }));
       }
+      writes.push(create(db, "notifications", "RESULT-" + matchId + "-" + uid, {
+        userId: uid, title: "Match Result Published!",
+        desc: "Your result for " + (match.data.title || matchId) + " is ready. Rank: " + r.rank + ", Kills: " + r.kills + ", Prize: " + r.prize + " Coins.",
+        cat: "RESULT", color: hasPrize ? "green" : "cyan", createdAt: stamp(),
+      }));
     }
     for (const reward of pendingReferralRewards) {
       const claim = reward.claim.data;
@@ -788,10 +792,10 @@ async function adminSettleMatch(db, claims, input) {
     return { writes };
   });
   await cancelPendingStartNotice(db, matchId, matchScheduleMs);
-  const prizeRecipients = [...results.entries()].filter(([, row]) => row.prize > 0).map(([uid]) => uid);
-  if (prizeRecipients.length) {
-    await queuePrivateMatchPush(db, "RESULT-PUSH-" + matchId, prizeRecipients,
-      "🏆 MATCH RESULT PUBLISHED", "Your match result and prize details are now available in Battle Arena.", matchId);
+  const resultRecipients = [...results.keys()];
+  if (resultRecipients.length) {
+    await queuePrivateMatchPush(db, "RESULT-PUSH-" + matchId, resultRecipients,
+      "🏆 MATCH RESULT PUBLISHED", "Your match result, rank, kills and prize details are now available in Battle Arena.", matchId);
   }
   if (referralRewardRecipients.length) {
     await queuePrivateMatchPush(db, "REF-PUSH-" + matchId, referralRewardRecipients,
