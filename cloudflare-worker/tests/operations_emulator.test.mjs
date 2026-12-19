@@ -258,4 +258,31 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     userId: "player-2", bucket: "systemBalance", delta: 5, reason: "Test credit", operationId: "ADJ_TEST_1",
   });
   assert.equal((await read("users", "player-2")).data.systemBalance, 5);
+
+  // Admin backfills: leaderboard projection, prize analytics and legacy schedules.
+  const leaderboardBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(leaderboardBackfill.ok, true);
+  assert.ok(leaderboardBackfill.scanned >= 3);
+  const legacyBoard = await db.query("leaderboard", { limit: 20 });
+  assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
+  assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));
+
+  await seed("settings", "battle_arena_analytics", { totalPrizeDistributed: 2 });
+  await seed("passbook", "BACKFILL_WIN_1", { userId: "player-1", type: "MATCH_WON", amount: 12, createdAt: new Date(now - 86400000) });
+  await seed("passbook", "BACKFILL_WIN_2", { userId: "player-2", type: "MATCH_WON", amount: 8, createdAt: new Date(now - 43200000) });
+  const prizeBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillPrizeAnalytics", adminClaims, {});
+  assert.equal(prizeBackfill.ok, true);
+  assert.equal(prizeBackfill.legacyPrizeDistributed, 18);
+  assert.equal((await read("settings", "prize_analytics_backfill_v1")).data.status, "COMPLETED");
+  const prizeRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillPrizeAnalytics", adminClaims, {});
+  assert.equal(prizeRetry.alreadyCompleted, true);
+
+  await seed("matches", "m-schedule-backfill", {
+    status: "RESULTED", matchTime: "Today, 10:00 AM", createdAt: new Date(now - 3600000),
+  });
+  const scheduleBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
+  assert.equal(scheduleBackfill.ok, true);
+  assert.ok((await read("matches", "m-schedule-backfill")).data.scheduledAt instanceof Date);
+  const scheduleRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
+  assert.equal(scheduleRetry.alreadyCompleted, true);
 });
