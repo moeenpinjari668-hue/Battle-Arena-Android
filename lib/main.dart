@@ -1909,9 +1909,9 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _buildTutorialStep('1', 'Add 🪙 Coins', 'Go to Wallet and add 🪙 Coins using UPI.'),
+                  _buildTutorialStep('1', 'Add Coins', 'Go to Wallet and add Coins using UPI.'),
                   _buildTutorialStep('2', 'Join Match', 'Select a match, pick your slot, and enter your IGN.'),
-                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win 🪙 Coins!'),
+                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win Coins!'),
                   const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
@@ -3596,9 +3596,9 @@ class TournamentMatchCard extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildStatPill('PRIZE POOL', '${match.prizePool} 🪙 Coins', AppColors.gold),
-                            _buildStatPill('PER KILL', '${match.perKill} 🪙 Coins', AppColors.cyan),
-                            _buildStatPill('ENTRY FEE', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙 Coins', AppColors.green),
+                            _buildStatPill('PRIZE POOL', '${match.prizePool} Coins', AppColors.gold),
+                            _buildStatPill('PER KILL', '${match.perKill} Coins', AppColors.cyan),
+                            _buildStatPill('ENTRY FEE', match.entryFee == 0 ? 'FREE' : '${match.entryFee} Coins', AppColors.green),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -3698,7 +3698,7 @@ class TournamentMatchCard extends StatelessWidget {
                                 SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Match Cancelled. 🪙 Coins Refunded.',
+                                    'Match Cancelled. Coins Refunded.',
                                     style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold, fontSize: 13),
                                   ),
                                 ),
@@ -4105,7 +4105,7 @@ ROOM SETTINGS
 • Gun Attributes: ON/OFF (As Announced)
 • Limited Ammo: OFF
 • Rounds: 7
-• 🪙 Coins: 9950
+• Coins: 9950
 
 STRICTLY PROHIBITED
 • Hacks/Panels/Third-Party Tools
@@ -4227,7 +4227,7 @@ ROOM SETTINGS
 • Gun Attributes: ON/OFF (As Announced)
 • Limited Ammo: OFF
 • Rounds: 7
-• 🪙 Coins: 9950
+• Coins: 9950
 
 STRICTLY PROHIBITED
 • Hacks/Panels/Third-Party Tools
@@ -4391,7 +4391,7 @@ class MatchDetailScreen extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text('Map: ${currentMatch.map} • Mode: ${currentMatch.mode} • Version: ${currentMatch.version}', style: const TextStyle(color: AppColors.textSecondary)),
                       const SizedBox(height: 16),
-                      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildCol('Prize Pool', '${currentMatch.prizePool} 🪙 Coins', AppColors.gold), _buildCol('Per Kill', '${currentMatch.perKill} 🪙 Coins', AppColors.cyan), _buildCol('Entry Fee', currentMatch.entryFee == 0 ? 'FREE' : '${currentMatch.entryFee} 🪙 Coins', AppColors.green)])),
+                      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildCol('Prize Pool', '${currentMatch.prizePool} Coins', AppColors.gold), _buildCol('Per Kill', '${currentMatch.perKill} Coins', AppColors.cyan), _buildCol('Entry Fee', currentMatch.entryFee == 0 ? 'FREE' : '${currentMatch.entryFee} Coins', AppColors.green)])),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
@@ -4491,7 +4491,7 @@ class MatchDetailScreen extends StatelessWidget {
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: (slotsLeft <= 0 || isStarted) ? Colors.grey : AppColors.cyan, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
                               onPressed: (slotsLeft <= 0 || isStarted) ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => SelectPositionScreen(match: currentMatch))),
-                              child: Text(slotsLeft <= 0 ? 'JOINING FULL' : (isStarted ? 'ENTRY CLOSED' : 'JOIN TOURNAMENT (${currentMatch.entryFee} 🪙 Coins)'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
+                              child: Text(slotsLeft <= 0 ? 'JOINING FULL' : (isStarted ? 'ENTRY CLOSED' : 'JOIN TOURNAMENT (${currentMatch.entryFee} Coins)'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
                             ),
                           );
                         },
@@ -4871,7 +4871,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                           style: TextStyle(color: AppColors.textSecondary),
                         ),
                         Text(
-                          '${widget.match.entryFee} 🪙 Coins',
+                          '${widget.match.entryFee} Coins',
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
@@ -4933,7 +4933,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             showCustomDialog(
                               context: popupContext,
                               title: 'POSITION CONFIRMED! ⚔️',
-                              message: 'Slot $positionLabel locked for $ign. Fee ${widget.match.entryFee} 🪙 Coins deducted.',
+                              message: 'Slot $positionLabel locked for $ign. Fee ${widget.match.entryFee} Coins deducted.',
                               icon: Icons.check_circle,
                               color: AppColors.green,
                             );
@@ -4947,11 +4947,11 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             Navigator.pop(ctx);
                             showCustomDialog(
                               context: context,
-                              title: 'INSUFFICIENT 🪙 COINS',
-                              message: 'You need ${parts.length > 1 ? parts[1] : 'more'} more 🪙 Coins. Current Balance: ${parts.length > 2 ? parts[2] : '0'} 🪙 Coins',
+                              title: 'INSUFFICIENT COINS',
+                              message: 'You need ${parts.length > 1 ? parts[1] : 'more'} more Coins. Current Balance: ${parts.length > 2 ? parts[2] : '0'} Coins',
                               icon: Icons.account_balance_wallet,
                               color: AppColors.red,
-                              btnText: 'ADD 🪙 COINS',
+                              btnText: 'ADD COINS',
                               onBtnPressed: () {
                                 Navigator.pop(context);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
@@ -5003,7 +5003,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1.1),
             ),
             Text(
-              '${widget.match.title} • ${widget.match.entryFee} 🪙 Coins Fee',
+              '${widget.match.title} • ${widget.match.entryFee} Coins Fee',
               style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
             ),
           ],
@@ -5376,7 +5376,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
       showCustomDialog(
         context: context,
         title: 'INVALID AMOUNT',
-        message: 'Enter a valid deposit amount between 11 and 1,000 🪙 Coins.',
+        message: 'Enter a valid deposit amount between 11 and 1,000 Coins.',
         icon: Icons.error_outline,
         color: AppColors.red,
       );
@@ -5433,7 +5433,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           context: context,
           title: 'DEPOSIT DISPATCHED! 🚀',
           message:
-              'Your deposit request of $amount 🪙 Coins with UTR: $utr has been sent to Admin.',
+              'Your deposit request of $amount Coins with UTR: $utr has been sent to Admin.',
           icon: Icons.verified,
           color: AppColors.green,
           btnText: 'OK',
@@ -5464,7 +5464,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
       showCustomDialog(
         context: context,
         title: 'INVALID AMOUNT',
-        message: 'Withdrawal amount must be between 11 and 1,000 🪙 Coins only.',
+        message: 'Withdrawal amount must be between 11 and 1,000 Coins only.',
         icon: Icons.error_outline,
         color: AppColors.red,
       );
@@ -5475,7 +5475,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         context: context,
         title: 'INSUFFICIENT WINNINGS',
         message:
-            'You can only withdraw from your Winning 🪙 Coins. Current: ${winningBalance.toStringAsFixed(0)} 🪙 Coins',
+            'You can only withdraw from your Winning Coins. Current: ${winningBalance.toStringAsFixed(0)} Coins',
         icon: Icons.account_balance_wallet,
         color: AppColors.orange,
       );
@@ -5503,7 +5503,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         showCustomDialog(
           context: context,
           title: 'WITHDRAWAL INITIATED 💸',
-          message: '$amount 🪙 Coins payout request submitted to $upi.',
+          message: '$amount Coins payout request submitted to $upi.',
           icon: Icons.account_balance,
           color: AppColors.green,
         );
@@ -5549,7 +5549,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
               context,
               MaterialPageRoute(builder: (_) => const PassbookScreen()),
             ),
-            tooltip: '🪙 Coin History',
+            tooltip: 'Coin History',
           ),
         ],
       ),
@@ -5607,7 +5607,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${total.toStringAsFixed(2)} 🪙 Coins',
+                        '${total.toStringAsFixed(2)} Coins',
                         style: GoogleFonts.orbitron(
                           fontSize: 28,
                           fontWeight: FontWeight.w900,
@@ -5655,7 +5655,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                     labelColor: Colors.black,
                     unselectedLabelColor: AppColors.textSecondary,
                     tabs: const [
-                      Tab(text: 'ADD 🪙 COINS'),
+                      Tab(text: 'ADD COINS'),
                       Tab(text: 'WITHDRAW'),
                     ],
                   ),
@@ -5672,7 +5672,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Text(
-                            'Select Deposit Amount (Min 11 - Max 1000 🪙 Coins):',
+                            'Select Deposit Amount (Min 11 - Max 1000 Coins):',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 10),
@@ -5709,7 +5709,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                             ],
                             style: const TextStyle(color: AppColors.textPrimary),
                             decoration: InputDecoration(
-                              labelText: 'Or Enter Custom Amount (11 - 1,000 🪙 Coins)',
+                              labelText: 'Or Enter Custom Amount (11 - 1,000 Coins)',
                               labelStyle: const TextStyle(color: AppColors.textMuted),
                               filled: true,
                               fillColor: AppColors.surfaceLight,
@@ -5975,7 +5975,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                                   style: TextStyle(color: AppColors.textSecondary),
                                 ),
                                 Text(
-                                  '${winning.toStringAsFixed(2)} 🪙 Coins',
+                                  '${winning.toStringAsFixed(2)} Coins',
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -6003,7 +6003,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                             keyboardType: TextInputType.number,
                             style: const TextStyle(color: AppColors.textPrimary),
                             decoration: InputDecoration(
-                              labelText: 'Withdrawal Amount (11 - 1000 🪙 Coins)',
+                              labelText: 'Withdrawal Amount (11 - 1000 Coins)',
                               labelStyle: const TextStyle(color: AppColors.textMuted),
                               filled: true,
                               fillColor: AppColors.surfaceLight,
@@ -6055,7 +6055,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           const SizedBox(height: 5),
           Text(value.toStringAsFixed(0), maxLines: 1,
             style: TextStyle(fontSize: 15, color: color, fontWeight: FontWeight.w900)),
-          const Text('🪙 COINS', style: TextStyle(fontSize: 8, color: AppColors.textMuted)),
+          const Text('COINS', style: TextStyle(fontSize: 8, color: AppColors.textMuted)),
         ],
       ),
     );
@@ -6134,7 +6134,7 @@ class WalletRequestHistoryScreen extends StatelessWidget {
                     ),
                   ]),
                   const SizedBox(height: 8),
-                  Text('$amount 🪙 Coins', style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w900)),
+                  Text('$amount Coins', style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w900)),
                   const SizedBox(height: 4),
                   Text('Request ID: ${doc.id}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
                   Text('Date: $dateText', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
@@ -6186,7 +6186,7 @@ class PassbookScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('🪙 COIN HISTORY'),
+        title: const Text('COIN HISTORY'),
         backgroundColor: AppColors.surface,
       ),
       body: StreamBuilder<QuerySnapshot>(
@@ -6245,7 +6245,7 @@ class PassbookScreen extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${isDebit ? '-' : '+'}${amount.toStringAsFixed(0)} 🪙 Coins',
+                      '${isDebit ? '-' : '+'}${amount.toStringAsFixed(0)} Coins',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: isDebit ? AppColors.red : AppColors.green,
@@ -6597,7 +6597,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
                       ? 'CANCELLED • ${match.rejectReason ?? 'No reason saved'}'
                       : 'Match time: ${match.matchTime}',
                     style: const TextStyle(fontSize: 11, color: AppColors.gold)),
-                  Text('Prize Pool: ${match.prizePool} 🪙 Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                  Text('Prize Pool: ${match.prizePool} Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
                 ],
               )),
               ElevatedButton.icon(
@@ -6830,7 +6830,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('ADJUST 🪙 COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+        title: const Text('ADJUST COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -6843,9 +6843,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 border: const OutlineInputBorder(),
               ),
               items: const [
-                DropdownMenuItem(value: 'depositBalance', child: Text('Deposit 🪙 Coins')),
-                DropdownMenuItem(value: 'winningBalance', child: Text('Winning 🪙 Coins')),
-                DropdownMenuItem(value: 'systemBalance', child: Text('System 🪙 Coins')),
+                DropdownMenuItem(value: 'depositBalance', child: Text('Deposit Coins')),
+                DropdownMenuItem(value: 'winningBalance', child: Text('Winning Coins')),
+                DropdownMenuItem(value: 'systemBalance', child: Text('System Coins')),
               ],
               onChanged: (v) => selectedBal = v!,
             ),
@@ -6885,7 +6885,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   builder: (c) => AlertDialog(
                     backgroundColor: AppColors.surface,
                     title: const Text('Are you sure?'),
-                    content: Text('Do you want to ${amt > 0 ? "ADD" : "DEDUCT"} $amt 🪙 Coins to this user?'),
+                    content: Text('Do you want to ${amt > 0 ? "ADD" : "DEDUCT"} $amt Coins to this user?'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(c), child: const Text('NO')),
                       ElevatedButton(
@@ -6900,7 +6900,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           if (context.mounted) {
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(backgroundColor: AppColors.green, content: Text('🪙 Coins Adjusted!')),
+                              const SnackBar(backgroundColor: AppColors.green, content: Text('Coins Adjusted!')),
                             );
                           }
                         },
@@ -6968,15 +6968,15 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: entryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Entry Fee (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: entryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                     const SizedBox(width: 12),
-                    Expanded(child: TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Prize Pool (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: perKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Per Kill (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: perKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                     const SizedBox(width: 12),
                     Expanded(child: TextField(controller: timeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Match Time', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                   ],
@@ -7097,7 +7097,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   child: Text('No screenshot uploaded by user', style: TextStyle(color: AppColors.textSecondary)),
                 ),
               const SizedBox(height: 12),
-              Text('UTR: $utr • $amount 🪙 Coins', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 14)),
+              Text('UTR: $utr • $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 14)),
               Text('Sender: $userName', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(height: 16),
               
@@ -7246,7 +7246,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       );
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount 🪙 Coins approved!')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount Coins approved!')));
       }
     } catch (e) {
       if (context.mounted) {
@@ -7564,7 +7564,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                                       Navigator.pop(c);
                                       await SecureBackend.instance.adminCancelMatch(matchId: doc.id, reason: reason);
                                       
-                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & 🪙 Coins Refunded!')));
+                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
                                     }, child: const Text('CANCEL & REFUND'))
                                   ]
                                 ));
@@ -7870,9 +7870,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 const SizedBox(height: 12),
                 TextField(controller: _createMapCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Map (e.g. Bermuda Full Map, CS Kalahari)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
                 const SizedBox(height: 12),
-                Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
                 const SizedBox(height: 12),
-                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
                 const SizedBox(height: 24),
                 SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
                   if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
@@ -7991,7 +7991,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
                   const SizedBox(height: 4),
-                  Text('Phone: $userPhone • Amount: $amount 🪙 Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
                   Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
                   const SizedBox(height: 10),
                   Row(children: [
@@ -8039,7 +8039,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount 🪙 Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
                   const SizedBox(height: 4),
                   Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 6),
@@ -8085,13 +8085,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         title: Text('USER DETAILS', style: TextStyle(color: AppColors.gold)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Name: ${d['name']}'), Text('Email: ${d['email']}'),
-          Text('Deposit: ${d['depositBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.gold)),
-          Text('Winning: ${d['winningBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.green)),
-          Text('System: ${d['systemBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.orange)),
+          Text('Deposit: ${d['depositBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.gold)),
+          Text('Winning: ${d['winningBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.green)),
+          Text('System: ${d['systemBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.orange)),
           Text('Matches: ${d['totalMatches'] ?? 0}'), Text('Kills: ${d['totalKills'] ?? 0}'),
         ]),
         actions: [
-          TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST 🪙 COINS')),
+          TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST COINS')),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
         ]
       )
@@ -8193,7 +8193,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
 
           return Column(
             children: [
-              Container(padding: const EdgeInsets.all(16), color: AppColors.surfaceLight, child: const Row(children: [Icon(Icons.info_outline, color: AppColors.gold), SizedBox(width: 8), Expanded(child: Text('Enter Kills, Prize 🪙 Coins, and Rank for players. Add an optional note for this match result below.', style: TextStyle(fontSize: 12)))])),
+              Container(padding: const EdgeInsets.all(16), color: AppColors.surfaceLight, child: const Row(children: [Icon(Icons.info_outline, color: AppColors.gold), SizedBox(width: 8), Expanded(child: Text('Enter Kills, Prize Coins, and Rank for players. Add an optional note for this match result below.', style: TextStyle(fontSize: 12)))])),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: TextField(
@@ -8226,7 +8226,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                           const SizedBox(width: 8),
                           Expanded(child: TextField(controller: killsCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kills', isDense: true, border: OutlineInputBorder()))),
                           const SizedBox(width: 8),
-                          Expanded(child: TextField(controller: prizeCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Prize 🪙 Coins', isDense: true, border: OutlineInputBorder()))),
+                          Expanded(child: TextField(controller: prizeCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Prize Coins', isDense: true, border: OutlineInputBorder()))),
                         ]),
                       ]),
                     );
@@ -8235,7 +8235,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('FINALIZE & DISTRIBUTE 🪙 COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
+                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('FINALIZE & DISTRIBUTE COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
               ),
             ],
           );
@@ -8252,6 +8252,8 @@ class LeaderboardScreen extends StatefulWidget {
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
+  int _selectedFilter = 0;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -8259,13 +8261,18 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       appBar: AppBar(title: const Text('TOP PLAYERS LEADERBOARD', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface),
       body: Column(
         children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            color: AppColors.surface,
+            child: Row(children: [
+              _buildFilterPill('MOST KILLS', 0),
+              const SizedBox(width: 8),
+              _buildFilterPill('TOP EARNERS', 1),
+            ]),
+          ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance
-                  .collection('leaderboard')
-                  .orderBy('totalWonCoins', descending: true)
-                  .limit(50)
-                  .snapshots(),
+              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
@@ -8274,9 +8281,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   final data = doc.data() as Map<String, dynamic>;
                   final kills = (data['totalKills'] as num?)?.toInt() ?? 0;
                   final won = ((data['totalWonCoins'] as num?)?.toDouble() ?? 0).toInt();
-                  // TOP EARNERS should contain actual prize earners, not every
-                  // registered account with a zero balance.
-                  if (won <= 0) continue;
+                  if (_selectedFilter == 1 && won <= 0) continue;
                   realList.add(LeaderboardEntry(
                     rank: 0,
                     name: data['displayName'] ?? 'Warrior',
@@ -8286,10 +8291,17 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   ));
                 }
 
-                realList.sort((a, b) {
-                  final earningsOrder = b.won.compareTo(a.won);
-                  return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
-                });
+                if (_selectedFilter == 0) {
+                  realList.sort((a, b) {
+                    final killsOrder = b.kills.compareTo(a.kills);
+                    return killsOrder != 0 ? killsOrder : b.won.compareTo(a.won);
+                  });
+                } else {
+                  realList.sort((a, b) {
+                    final earningsOrder = b.won.compareTo(a.won);
+                    return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
+                  });
+                }
 
                 realList = realList.take(10).toList();
 
@@ -8333,7 +8345,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                           Text(p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)), 
                           Text('${p.kills} Kills', style: const TextStyle(color: AppColors.textMuted, fontSize: 11))
                         ])),
-                        Text('${p.won} 🪙 Coins Won', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 13)),
+                        Text('${p.won} Coins Won', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 13)),
                       ]),
                     )),
                   ],
@@ -8352,7 +8364,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       Text(p.avatar, style: TextStyle(fontSize: isFirst ? 36 : 28)), 
       const SizedBox(height: 4), 
       Text(p.name, style: TextStyle(fontWeight: FontWeight.w900, fontSize: isFirst ? 14 : 12, color: isFirst ? AppColors.gold : AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis), 
-      Text('${p.won} 🪙 Coins Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
+      Text('${p.won} Coins Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
       const SizedBox(height: 8), 
       Container(width: isFirst ? 90 : 75, height: height, decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), border: Border.all(color: color)), child: Center(child: Text(rankLabel, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 11))))
     ]);
@@ -8615,7 +8627,7 @@ class ProfileScreen extends StatelessWidget {
                   Expanded(child: _buildMiniStat('$winRate%', 'Win Rate', AppColors.green)),
                 ]),
                 const SizedBox(height: 10),
-                _buildMiniStat(totalWonCoins.toStringAsFixed(0), 'Total 🪙 Coins Earned', AppColors.gold),
+                _buildMiniStat(totalWonCoins.toStringAsFixed(0), 'Total Coins Earned', AppColors.gold),
               ],
             ),
           );
@@ -8744,7 +8756,7 @@ class _MatchHistoryCard extends StatelessWidget {
                   padding: const EdgeInsets.all(12),
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                     Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(match.status == 'RESULTED' ? (match.resultTime ?? match.matchTime) : match.matchTime, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), const SizedBox(height: 4), Row(children: [const Icon(Icons.gps_fixed, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('${kills > 0 ? kills : "-"} Kills', style: const TextStyle(fontSize: 11, color: AppColors.gold)), const SizedBox(width: 12), const Icon(Icons.emoji_events, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('Rank ${rank > 0 ? rank : "-"}', style: const TextStyle(fontSize: 11, color: AppColors.cyan))])]),
-                    Row(children: [Column(children: [const Text('Paid', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${match.entryFee} C', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary))]), const SizedBox(width: 20), Column(children: [const Text('Won', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${prizeWon > 0 ? prizeWon.toStringAsFixed(0) : 0} 🪙', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isWin ? AppColors.green : AppColors.textSecondary))])]),
+                    Row(children: [Column(children: [const Text('Paid', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${match.entryFee} C', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary))]), const SizedBox(width: 20), Column(children: [const Text('Won', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${prizeWon > 0 ? prizeWon.toStringAsFixed(0) : 0} ', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isWin ? AppColors.green : AppColors.textSecondary))])]),
                   ]),
                 ),
               ],
@@ -8804,9 +8816,9 @@ class MatchResultDetailScreen extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildMatchStat('Prize Pool', '${match.prizePool} 🪙', AppColors.gold),
-                    _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙', AppColors.green),
-                    _buildMatchStat('Per Kill', '${match.perKill} 🪙', AppColors.cyan),
+                    _buildMatchStat('Prize Pool', '${match.prizePool} ', AppColors.gold),
+                    _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} ', AppColors.green),
+                    _buildMatchStat('Per Kill', '${match.perKill} ', AppColors.cyan),
                   ],
                 ),
               ),
@@ -8911,9 +8923,9 @@ class MatchResultDetailScreen extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
-                                _buildMatchStat('Prize Pool', '${match.prizePool} 🪙', AppColors.gold),
-                                _buildMatchStat('Per Kill', '${match.perKill} 🪙', AppColors.cyan),
-                                _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙', AppColors.green),
+                                _buildMatchStat('Prize Pool', '${match.prizePool} ', AppColors.gold),
+                                _buildMatchStat('Per Kill', '${match.perKill} ', AppColors.cyan),
+                                _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} ', AppColors.green),
                               ],
                             ),
                           ],
@@ -9141,7 +9153,7 @@ class _TransactionStatementScreenState extends State<TransactionStatementScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(txnId, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 12)), const SizedBox(height: 4), Text(collection == 'deposit_requests' ? 'Deposit' : 'Withdrawal', style: const TextStyle(fontWeight: FontWeight.bold)), Text('${amount.toStringAsFixed(0)} 🪙 Coins', style: const TextStyle(fontSize: 16, color: AppColors.gold, fontWeight: FontWeight.w900))]),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(txnId, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 12)), const SizedBox(height: 4), Text(collection == 'deposit_requests' ? 'Deposit' : 'Withdrawal', style: const TextStyle(fontWeight: FontWeight.bold)), Text('${amount.toStringAsFixed(0)} Coins', style: const TextStyle(fontSize: 16, color: AppColors.gold, fontWeight: FontWeight.w900))]),
                     Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: status == 'APPROVED' || status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.orange), borderRadius: BorderRadius.circular(20)), child: Text(status == 'APPROVED' || status == 'COMPLETED' ? 'SUCCESS' : status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
                   ]),
                   if (status == 'REJECTED' && rejectReason != null && rejectReason.isNotEmpty)
@@ -9268,7 +9280,7 @@ class StatisticsScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(18), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.cyan.withOpacity(0.4))),
                   child: Column(children: [
-                    const Text('TOTAL PRIZE WON', style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)), const SizedBox(height: 6), Text('${wonPrize.toStringAsFixed(2)} 🪙 Coins', style: GoogleFonts.orbitron(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.gold)), const SizedBox(height: 14),
+                    const Text('TOTAL PRIZE WON', style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)), const SizedBox(height: 6), Text('${wonPrize.toStringAsFixed(2)} Coins', style: GoogleFonts.orbitron(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.gold)), const SizedBox(height: 14),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildHeaderCol('Matches', matches.toString()), _buildHeaderCol('Victories', wins.toString()), _buildHeaderCol('Total Kills', kills.toString())]),
                   ]),
                 ),
@@ -9635,16 +9647,16 @@ class FaqScreen extends StatelessWidget {
       {'icon': Icons.emoji_events, 'color': Colors.amber, 'title': 'Why didn\'t I receive my prizes?', 'tag': 'Prizes', 'tagColor': Colors.green, 'ans': 'If you didn\'t receive your prize, it might be due to pending verification. Please ensure you submitted valid POV/screen recording. Contact support if the issue persists.'},
       {'icon': Icons.gamepad, 'color': Colors.blue, 'title': 'When Should I Start Recording?', 'tag': 'Gameplay', 'tagColor': Colors.blue, 'ans': 'You must start recording from the lobby/spawn island until the match ends (Booyah or elimination).'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'Can I know the custom room settings of matches?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Custom room settings vary by match mode. You can check the "Match Rules" section on the match details page.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How can I earn and use bonus 🪙 Coins?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': 'You can earn bonus 🪙 Coins through referrals, special events, and daily rewards. They can be used to join matches or withdraw as per rules.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How can I earn and use bonus Coins?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'You can earn bonus Coins through referrals, special events, and daily rewards. They can be used to join matches or withdraw as per rules.'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'Can I know when matches are added?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Matches are usually added 24 hours in advance. Keep an eye on the Upcoming tab or turn on notifications.'},
       {'icon': Icons.sos, 'color': Colors.red, 'title': 'What should I do if my prizes are not credited to my account within the given time?', 'tag': 'Support', 'tagColor': Colors.red, 'ans': 'Please raise a support ticket from the app menu. Our team will resolve it within 24 hours.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'When will I receive my purchased 🪙 Coins?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': '🪙 Coins are credited within 10-15 minutes after admin verifies your UTR and payment screenshot.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'When will I receive my purchased Coins?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Coins are credited within 10-15 minutes after admin verifies your UTR and payment screenshot.'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'How do I join a match?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Go to Home, select a match, click Join, select an empty slot, enter your IGN & UID, and pay the entry fee.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How do I withdraw my earnings?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': 'Go to Wallet -> Withdraw 🪙 Coins. Enter your UPI ID and amount (Min 11, Max 1000). It will be processed within 2-4 hours.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How do I withdraw my earnings?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Go to Wallet -> Withdraw Coins. Enter your UPI ID and amount (Min 11, Max 1000). It will be processed within 2-4 hours.'},
       {'icon': Icons.person_outline, 'color': Colors.teal, 'title': 'How can I update my profile details?', 'tag': 'Account', 'tagColor': Colors.teal, 'ans': 'Open My Profile from the app menu. Review the available profile fields and save any changes shown there. If a detail cannot be edited, contact support with your registered account information.'},
       {'icon': Icons.lock_outline, 'color': Colors.blueGrey, 'title': 'What should I do if I forget my password?', 'tag': 'Account', 'tagColor': Colors.blueGrey, 'ans': 'On the login screen, choose Forgot Password and enter your registered email address. Follow the password reset link sent to your inbox.'},
       {'icon': Icons.notifications_active_outlined, 'color': Colors.deepPurple, 'title': 'How do I receive match and result alerts?', 'tag': 'Notifications', 'tagColor': Colors.deepPurple, 'ans': 'Allow Battle Arena notifications in your phone settings and keep notifications enabled inside the app, where available. Check the Notifications screen for in-app updates.'},
-      {'icon': Icons.receipt_long, 'color': Colors.cyan, 'title': 'Where can I check my deposit or withdrawal status?', 'tag': '🪙 Coins', 'tagColor': Colors.cyan, 'ans': 'Open Wallet and view the transaction history or statement section. A transaction may show a pending, processing, approved, or completed status.'},
+      {'icon': Icons.receipt_long, 'color': Colors.cyan, 'title': 'Where can I check my deposit or withdrawal status?', 'tag': 'Coins', 'tagColor': Colors.cyan, 'ans': 'Open Wallet and view the transaction history or statement section. A transaction may show a pending, processing, approved, or completed status.'},
       {'icon': Icons.confirmation_number_outlined, 'color': Colors.orange, 'title': 'How can I report a match or payment issue?', 'tag': 'Support', 'tagColor': Colors.orange, 'ans': 'Open Issue & Support Tickets, submit the issue with accurate details, and keep the ticket ID so you can refer to the same request later.'},
       {'icon': Icons.videogame_asset_outlined, 'color': Colors.pink, 'title': 'Where can I find my previous match results?', 'tag': 'Matches', 'tagColor': Colors.pink, 'ans': 'Open My Matches and check the Resulted section. Select a completed match to view the result details available for that match.'},
     ];
@@ -9661,7 +9673,7 @@ class FaqScreen extends StatelessWidget {
               _buildFilterChip('All', true), const SizedBox(width: 8),
               _buildFilterChip('🏆 Prizes', false), const SizedBox(width: 8),
               _buildFilterChip('🎮 Gameplay', false), const SizedBox(width: 8),
-              _buildFilterChip('💰 🪙 Coins', false), const SizedBox(width: 8),
+              _buildFilterChip('💰 Coins', false), const SizedBox(width: 8),
               _buildFilterChip('⚔️ Matches', false), const SizedBox(width: 8),
               _buildFilterChip('🆘 Support', false),
             ]),
