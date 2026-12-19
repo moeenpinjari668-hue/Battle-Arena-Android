@@ -2,12 +2,20 @@ name: Deploy Battle Arena Firebase Production
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - Deploy Battle Arena Cloudflare Worker
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   deploy:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Deploy Firebase production backend and rules
     runs-on: ubuntu-latest
     timeout-minutes: 20
