@@ -6143,7 +6143,9 @@ class _AdminResultsListState extends State<AdminResultsList> {
   @override
   void initState() {
     super.initState();
-    _loadNextPage();
+    SecureBackend.instance.adminBackfillMatchSchedules().catchError((error) {
+      debugPrint('Legacy match schedule migration failed: $error');
+    }).whenComplete(_loadNextPage);
   }
 
   Future<void> _loadNextPage() async {
