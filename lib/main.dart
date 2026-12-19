@@ -7081,6 +7081,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           matchId: match.id, title: newTitle, map: newMap,
                           entryFee: newEntry, prizePool: newPrize, perKill: newKill,
                           matchTime: newTime, scheduledAt: parsedSchedule,
+                          clearRoomSecrets: newRoom.isEmpty,
                         );
 
                         if (context.mounted) {
