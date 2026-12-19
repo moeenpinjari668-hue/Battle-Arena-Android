@@ -5295,15 +5295,38 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   String? _screenshotBase64;
   String? _screenshotName;
   final List<int> _presets = [11, 25, 50, 100, 200, 500, 1000];
+  StreamSubscription<QuerySnapshot>? _paymentMethodsSub;
+  List<QueryDocumentSnapshot> _activePaymentMethods = [];
+  String _selectedPaymentMethodId = 'legacy_default';
+
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _paymentMethodsSub = FirebaseFirestore.instance
+        .collection('deposit_payment_methods')
+        .where('active', isEqualTo: true)
+        .snapshots()
+        .listen((snapshot) {
+      if (!mounted) return;
+      setState(() {
+        _activePaymentMethods = snapshot.docs;
+        if (_activePaymentMethods.isNotEmpty &&
+            !_activePaymentMethods.any((doc) => doc.id == _selectedPaymentMethodId)) {
+          final primary = _activePaymentMethods
+              .where((doc) => (doc.data() as Map)['isPrimary'] == true)
+              .toList();
+          _selectedPaymentMethodId =
+              primary.isNotEmpty ? primary.first.id : _activePaymentMethods.first.id;
+        }
+      });
+    });
   }
 
   @override
   void dispose() {
+    _paymentMethodsSub?.cancel();
     _tabController.dispose();
     _customAmountCtrl.dispose();
     _utrCtrl.dispose();
@@ -5419,6 +5442,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         utr: utr,
         screenshotBase64: _screenshotBase64!,
         screenshotName: _screenshotName ?? 'Payment_Proof.jpg',
+        paymentMethodId: _selectedPaymentMethodId,
       );
 
       _utrCtrl.clear();
@@ -5668,9 +5692,36 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                       final currentAmt = int.tryParse(_customAmountCtrl.text.trim()) ?? _selectedAmount;
                       final upiPayload = 'upi://pay?pa=${AppConfig.upiId}&pn=Battle%20Arena&am=$currentAmt&cu=INR';
                       
+                      final selectedMethod = _activePaymentMethods
+                          .where((doc) => doc.id == _selectedPaymentMethodId)
+                          .toList();
+                      final selectedUpiId = selectedMethod.isNotEmpty
+                          ? ((selectedMethod.first.data() as Map)['upiId'] ?? AppConfig.upiId).toString()
+                          : AppConfig.upiId;
+                      final upiPayload = 'upi://pay?pa=$selectedUpiId&am=$currentAmt&cu=INR';
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (_activePaymentMethods.isNotEmpty) ...[
+                            const Text('Select Payment Method:', style: TextStyle(fontWeight: FontWeight.bold)),
+                            const SizedBox(height: 8),
+                            DropdownButtonFormField<String>(
+                              value: _activePaymentMethods.any((doc) => doc.id == _selectedPaymentMethodId)
+                                  ? _selectedPaymentMethodId : _activePaymentMethods.first.id,
+                              decoration: const InputDecoration(filled: true, labelText: 'Payment method'),
+                              items: _activePaymentMethods.map((doc) {
+                                final data = doc.data() as Map<String, dynamic>;
+                                return DropdownMenuItem<String>(
+                                  value: doc.id,
+                                  child: Text('${data['name'] ?? 'UPI'} • ${data['upiId'] ?? ''}'),
+                                );
+                              }).toList(),
+                              onChanged: (value) {
+                                if (value != null) setState(() => _selectedPaymentMethodId = value);
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                          ],
                           const Text(
                             'Select Deposit Amount (Min 11 - Max 1000 Coins):',
                             style: TextStyle(fontWeight: FontWeight.bold),
@@ -6626,6 +6677,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   late TabController _tabController;
   final TextEditingController _searchCtrl = TextEditingController();
   String _searchQuery = "";
+  String _depositSearch = '';
+  String _withdrawSearch = '';
   String _selectedMatchStatus = 'ALL';
   String? _selectedCreateMode;
   final _createTimeCtrl = TextEditingController();
@@ -6640,7 +6693,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 8, vsync: this);
+    _tabController = TabController(length: 9, vsync: this);
   }
 
   @override
@@ -7391,6 +7444,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             const Tab(icon: Icon(Icons.support_agent), text: 'SUPPORT'),
             const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
             const Tab(icon: Icon(Icons.people), text: 'USERS'),
+            const Tab(icon: Icon(Icons.qr_code), text: 'PAYMENT METHODS'),
           ],
         ),
       ),
@@ -7951,12 +8005,181 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             ],
           ),
 
+          // TAB 9: PAYMENT METHODS
+          _buildPaymentMethodManager(),
+
         ],
       ),
     );
   }
 
+  Widget _buildPaymentMethodManager() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('deposit_payment_methods').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Unable to load payment methods: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snapshot.data!.docs.toList()..sort((a,b) => ((b.data() as Map)['isPrimary'] == true ? 1 : 0).compareTo((a.data() as Map)['isPrimary'] == true ? 1 : 0));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('ACTIVE PAYMENT METHODS', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold)),
+          const SizedBox(height: 8),
+          const Text('Add multiple UPI IDs. Players can select an active method during deposit.', style: TextStyle(color: AppColors.textSecondary)),
+          const SizedBox(height: 12),
+          ElevatedButton.icon(onPressed: () => _showPaymentMethodDialog(), icon: const Icon(Icons.add), label: const Text('ADD PAYMENT METHOD')),
+          const SizedBox(height: 12),
+          if (docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No payment methods configured.')),
+          ...docs.map((doc) {
+            final d = doc.data() as Map<String,dynamic>;
+            final enabled = d['active'] == true;
+            final primary = d['isPrimary'] == true;
+            return Card(color: AppColors.surface, child: ListTile(
+              leading: Icon(Icons.account_balance_wallet, color: enabled ? AppColors.cyan : AppColors.textMuted),
+              title: Text((d['name'] ?? 'UPI').toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${d['upiId'] ?? ''}  •  ${enabled ? 'ACTIVE' : 'INACTIVE'}${primary ? '  •  PRIMARY' : ''}'),
+              isThreeLine: false,
+              trailing: Wrap(spacing: 4, children: [
+                IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit, color: AppColors.cyan), onPressed: () => _showPaymentMethodDialog(docId: doc.id, data: d)),
+                if (enabled) IconButton(tooltip: 'Deactivate', icon: const Icon(Icons.pause_circle, color: AppColors.red), onPressed: () async { try { await SecureBackend.instance.adminDeactivatePaymentMethod(doc.id); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method deactivated.'))); } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed: $e'))); } }),
+              ]),
+            ));
+          }),
+        ]);
+      },
+    );
+  }
+
+  Future<void> _showPaymentMethodDialog({String? docId, Map<String,dynamic>? data}) async {
+    final name = TextEditingController(text: data?['name']?.toString() ?? '');
+    final upi = TextEditingController(text: data?['upiId']?.toString() ?? '');
+    bool active = data?['active'] != false;
+    bool primary = data?['isPrimary'] == true;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(builder: (context, setDialogState) => AlertDialog(
+      backgroundColor: AppColors.surface,
+      title: Text(docId == null ? 'ADD UPI METHOD' : 'EDIT UPI METHOD'),
+      content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'Display name (e.g. UPI 1)')),
+        TextField(controller: upi, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'UPI ID')),
+        SwitchListTile(value: active, onChanged: (v) => setDialogState(() => active = v), title: const Text('Active')),
+        CheckboxListTile(value: primary, onChanged: (v) => setDialogState(() => primary = v == true), title: const Text('Set as primary')),
+        const Text('Personal payee name is not displayed in this app.', style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+      ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('CANCEL')), ElevatedButton(onPressed: () async {
+        if (name.text.trim().isEmpty || upi.text.trim().isEmpty) return;
+        Navigator.pop(dialogContext);
+        try {
+          await SecureBackend.instance.adminSavePaymentMethod(id: docId ?? '', name: name.text.trim(), upiId: upi.text.trim(), active: active, isPrimary: primary);
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment method saved.')));
+        } catch(e) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Save failed: $e'))); }
+      }, child: const Text('SAVE'))],
+    )));
+    name.dispose(); upi.dispose();
+  }
+
     Widget _buildDepositList(String status) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Deposit search failed: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final needle = _depositSearch.trim().toLowerCase();
+        final docs = snapshot.data!.docs.where((doc) {
+          if (needle.isEmpty) return true;
+          final d = doc.data() as Map<String,dynamic>;
+          return ['utr','userName','userPhone','userEmail','userId','paymentMethodId'].any((key) => (d[key] ?? '').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b) {
+          final da=a.data() as Map, db=b.data() as Map;
+          final ta=da['timestamp'] ?? da['createdAt']; final tb=db['timestamp'] ?? db['createdAt'];
+          final ma=ta is Timestamp ? ta.millisecondsSinceEpoch : 0;
+          final mb=tb is Timestamp ? tb.millisecondsSinceEpoch : 0;
+          return mb.compareTo(ma);
+        });
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search UTR, UID, name, phone or email'), onChanged: (v) => setState(() => _depositSearch=v)),
+          const SizedBox(height: 8),
+          Text('${docs.length} matching $status deposit requests'),
+          const SizedBox(height: 8),
+          if(docs.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No matching deposit requests.')),
+          ...docs.map((doc) {
+            final data=doc.data() as Map<String,dynamic>;
+            final amount=data['amount'] ?? 0;
+            final utr=data['utr'] ?? '---';
+            final userName=data['userName'] ?? 'Warrior';
+            final userPhone=data['userPhone'] ?? '---';
+            final base64Img=data['screenshotBase64'] as String?;
+            return Container(
+              margin: const EdgeInsets.only(bottom:12), padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='APPROVED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(userName,style:const TextStyle(fontWeight:FontWeight.bold,fontSize:14)),Text(status,style:const TextStyle(fontWeight:FontWeight.w900))]),
+                Text('Phone: $userPhone • Amount: $amount Coins',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.bold)),
+                Text('UTR Ref: $utr',style:const TextStyle(fontSize:12,color:AppColors.cyan)),
+                if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
+                const SizedBox(height:10),
+                Row(children:[
+                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName)),
+                  const Spacer(),
+                  if(status=='PENDING') ...[
+                    ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
+                    const SizedBox(width:8),
+                    ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Deposit',doc),child:const Text('REJECT')),
+                  ],
+                ]),
+              ]),
+            );
+          }),
+        ]);
+      },
+    );
+  }
+
+  Widget _buildWithdrawList(String status) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: status).snapshots(),
+      builder: (ctx,snap) {
+        if(snap.hasError) return Center(child:Text('Withdrawal search failed: ${snap.error}'));
+        if(!snap.hasData) return const Center(child:PremiumLoadingView(compact:true));
+        final needle=_withdrawSearch.trim().toLowerCase();
+        final docs=snap.data!.docs.where((doc){
+          if(needle.isEmpty) return true;
+          final d=doc.data() as Map<String,dynamic>;
+          return ['upiId','userEmail','userId','userName','userPhone'].any((key)=>(d[key]??'').toString().toLowerCase().contains(needle));
+        }).toList()..sort((a,b){
+          final da=a.data() as Map,db=b.data() as Map;
+          final ta=da['createdAt']; final tb=db['createdAt'];
+          final ma=ta is Timestamp?ta.millisecondsSinceEpoch:0;
+          final mb=tb is Timestamp?tb.millisecondsSinceEpoch:0;
+          return mb.compareTo(ma);
+        });
+        return ListView(padding:const EdgeInsets.all(16),children:[
+          TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),hintText:'Search UPI ID, UID, name, phone or email'),onChanged:(v)=>setState(()=>_withdrawSearch=v)),
+          const SizedBox(height:8),
+          Text('${docs.length} matching $status withdrawal requests'),
+          const SizedBox(height:8),
+          if(docs.isEmpty) const Padding(padding:EdgeInsets.all(24),child:Text('No matching withdrawal requests.')),
+          ...docs.map((doc){
+            final d=doc.data() as Map<String,dynamic>;
+            final upiId=d['upiId']??'---'; final amount=d['amount']??0;
+            return Container(
+              margin:const EdgeInsets.only(bottom:12),padding:const EdgeInsets.all(14),
+              decoration:BoxDecoration(color:AppColors.surface,borderRadius:BorderRadius.circular(12),border:Border.all(color:status=='COMPLETED'?AppColors.green:(status=='REJECTED'?AppColors.red:AppColors.gold))),
+              child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text('Payout: $amount Coins',style:const TextStyle(fontWeight:FontWeight.bold,fontSize:16,color:AppColors.gold)),Text(status)]),
+                Text('User Email: ${d['userEmail']??'—'}',style:const TextStyle(fontSize:12,color:AppColors.textSecondary)),
+                Row(children:[Expanded(child:Text('Send to UPI: $upiId',style:const TextStyle(fontWeight:FontWeight.bold,color:AppColors.cyan))),IconButton(icon:const Icon(Icons.copy,size:16,color:AppColors.cyan),onPressed:(){Clipboard.setData(ClipboardData(text:upiId.toString()));ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('UPI ID Copied!')));})]),
+                if(status=='PENDING') Row(children:[
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.green,foregroundColor:Colors.black),onPressed:()=>_promptAdminPassword('Withdrawal',()=>_approveWithdrawal(context,doc)),child:const Text('MARK AS PAID')),
+                  const SizedBox(width:8),
+                  ElevatedButton(style:ElevatedButton.styleFrom(backgroundColor:AppColors.red),onPressed:()=>_showRejectReasonDialog('Withdrawal',doc),child:const Text('REJECT & REFUND')),
+                ]),
+              ]),
+            );
+          }),
+        ]);
+      },
+    );
+  }
+
+
     return StreamBuilder<QuerySnapshot>(
       // 🔥 orderBy hata diya taaki purane documents bhi dikhein
       stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
