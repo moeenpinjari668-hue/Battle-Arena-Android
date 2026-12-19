@@ -1,7 +1,7 @@
 import { createPlayerProfile } from "./profile.js";
-import { dispatchProtectedOperation, runScheduledResultTimeBackfill } from "./operations.js";
+import { dispatchProtectedOperation } from "./operations.js";
+import { runScheduledBackendMaintenance } from "./scheduler.js";
 import { recordInstallAttribution } from "./attribution.js";
-import { consumeMatchPushQueue } from "./match_push.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -125,15 +125,7 @@ async function handle(request, env) {
       let input;
       try { input = await request.json(); } catch (_) { return json({ error: "Invalid JSON request body." }, 400); }
       const safeInput = input || {};
-      if (url.pathname === "/v1/adminSaveMatchSecrets" && !env.MATCH_PUSH_QUEUE) {
-        return json({ error: "Match notification queue is not configured." }, 503);
-      }
       const result = await dispatchProtectedOperation(env, url.pathname, claims, safeInput);
-      if (url.pathname === "/v1/adminSaveMatchSecrets") {
-        // Queue only the match identifier. Room credentials never leave the
-        // authenticated request/Firestore secret document through this message.
-        await env.MATCH_PUSH_QUEUE.send({ matchId: String(safeInput.matchId || "") });
-      }
       return json(result);
     } catch (error) {
       const status = Number.isInteger(error.status) ? error.status : 500;
@@ -162,12 +154,9 @@ async function handle(request, env) {
 
 export default {
   async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(runScheduledResultTimeBackfill(env).catch((error) => {
-      console.error("[result-time-backfill] failed", String(error?.message || error).slice(0, 500));
+    ctx.waitUntil(runScheduledBackendMaintenance(env).catch((error) => {
+      console.error("[scheduled-maintenance] failed", String(error?.message || error).slice(0, 500));
     }));
-  },
-  async queue(batch, env) {
-    await consumeMatchPushQueue(batch, env);
   },
   async fetch(request, env) {
     try {
