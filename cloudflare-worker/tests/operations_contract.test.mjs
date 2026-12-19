@@ -13,6 +13,8 @@ const adminPaths = new Set([
   "/v1/adminSettleMatch",
   "/v1/adminSetUserBlocked",
   "/v1/adminAdjustWallet",
+  "/v1/adminPublishAnnouncement",
+  "/v1/adminNotifyMatchPlayers",
 ]);
 const playerPaths = new Set([
   "/v1/joinMatch",
@@ -29,14 +31,15 @@ function forbiddenDb() {
   };
 }
 
-test("all fourteen protected backend operations are explicitly registered", () => {
-  assert.equal(PROTECTED_OPERATION_PATHS.length, 14);
+test("all seventeen protected backend operations are explicitly registered", () => {
+  assert.equal(PROTECTED_OPERATION_PATHS.length, 17);
   assert.deepEqual(new Set(PROTECTED_OPERATION_PATHS), new Set([
     "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",
     "/v1/adminReviewDeposit", "/v1/adminReviewWithdrawal", "/v1/getMatchSecret",
     "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
     "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
     "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
+    "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
   ]));
 });
 
@@ -64,5 +67,12 @@ test("unknown protected operation is rejected without calling Firestore", async 
   await assert.rejects(
     dispatchProtectedOperation({ FIRESTORE_CLIENT: forbiddenDb() }, "/v1/not-a-real-operation", { sub: "test-user" }, {}),
     (error) => error.status === 404 && /Unknown backend operation/.test(error.message),
+  );
+});
+
+test("notification read receipts require authentication before Firestore access", async () => {
+  await assert.rejects(
+    dispatchProtectedOperation({ FIRESTORE_CLIENT: forbiddenDb() }, "/v1/markNotificationRead", { sub: "" }, { notificationId: "n1" }),
+    (error) => error.status === 400 || error.status === 403,
   );
 });
