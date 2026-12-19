@@ -63,6 +63,7 @@ jobs:
         run: |
           node --test \
             cloudflare-worker/tests/firestore_codec.test.mjs \
+            cloudflare-worker/tests/firestore_rest.test.mjs \
             cloudflare-worker/tests/operations_contract.test.mjs \
             cloudflare-worker/tests/result_time.test.mjs \
             cloudflare-worker/tests/match_push.test.mjs
