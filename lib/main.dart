@@ -2709,8 +2709,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             String currentStatus = data['status'] ?? 'UPCOMING';
             final matchTime = _parseMatchTime(data['matchTime'] ?? '');
             if (matchTime != null && DateTime.now().isAfter(matchTime) && currentStatus == 'UPCOMING') {
+              // Cloudflare Cron performs the authoritative status transition.
+              // The client only renders the locally derived state here.
               currentStatus = 'ONGOING';
-              doc.reference.update({'status': 'ONGOING'});
             }
 
             final modeData = kGameModes.firstWhere(
