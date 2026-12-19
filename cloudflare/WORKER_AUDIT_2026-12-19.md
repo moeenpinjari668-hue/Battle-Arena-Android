@@ -19,7 +19,7 @@ GitHub Actions run **#46** (run ID `49721785367`) for commit `890fa3b302113f05db
 - Wrangler deployment.
 - Live `/health` smoke test and unauthenticated `/v1/ensureProfile` HTTP 401 check.
 
-This proves that the workflow deployed the Worker and those smoke tests passed at that time. It does **not** prove that every app operation is implemented, that FCM delivery was live-tested, or that the currently deployed Worker has not changed since then.
+This proves that the workflow deployed the Worker and those smoke tests passed at that time. It does **not** prove that every app operation is implemented, that FCM delivery was live-tested, or that the currently deployed Worker has not changed since then. Note that this Worker’s `GET /health` currently calls the result-time backfill routine; it is not a read-only liveness check and can perform a one-time Firestore migration write. Separate health/liveness from migration execution before relying on external uptime probes.
 
 Worker URL in the deployment workflow:
 `https://battle-arena-backend.moeenpinjari668.workers.dev`
