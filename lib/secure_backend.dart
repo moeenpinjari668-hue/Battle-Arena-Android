@@ -220,11 +220,13 @@ class SecureBackend {
     required String matchId, required String title, required String map,
     required String matchTime, required DateTime scheduledAt,
     required int entryFee, required int prizePool, required int perKill,
+    bool clearRoomSecrets = false,
   }) async {
     await _call('adminUpdateMatch', {
       'matchId': matchId, 'title': title, 'map': map, 'matchTime': matchTime,
       'scheduledAt': scheduledAt.toIso8601String(), 'entryFee': entryFee,
       'prizePool': prizePool, 'perKill': perKill,
+      'clearRoomSecrets': clearRoomSecrets,
     });
   }
 
