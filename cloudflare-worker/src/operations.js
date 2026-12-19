@@ -955,9 +955,24 @@ async function adminCreateMatch(db, claims, input) {
   const existing = await db.get("matches", id);
   if (existing.exists) fail(409, "Match ID already exists.");
   const payload = matchPayload(input, claims);
-  await db.commit([create(db, "matches", id, {
-    ...payload, status: "UPCOMING", filledSlots: 0, isDeleted: false, createdAt: stamp(), createdBy: claims.sub,
-  })]);
+  const noticeId = "MATCH-NEW-" + id;
+  await db.commit([
+    create(db, "matches", id, {
+      ...payload, status: "UPCOMING", filledSlots: 0, isDeleted: false, createdAt: stamp(), createdBy: claims.sub,
+    }),
+    create(db, "notifications", noticeId, {
+      userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!",
+      desc: "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + payload.title + "\\n🎯 " + payload.mode + " • " + payload.map +
+        "\\n🆔 MATCH #" + id + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      cat: "MATCH", color: "cyan", matchId: id, read: false, createdAt: stamp(),
+    }),
+    create(db, "push_notifications", noticeId, {
+      title: "🔥 NEW MATCH AVAILABLE!",
+      body: "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + payload.title + "\\n🎯 " + payload.mode + " • " + payload.map +
+        "\\n🆔 MATCH #" + id + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!",
+      target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId,
+    }),
+  ]);
   return { ok: true, matchId: id };
 }
 async function adminUpdateMatch(db, claims, input) {
@@ -982,7 +997,15 @@ async function adminCloneMatch(db, claims, input) {
   const data = { ...source.data, status: "UPCOMING", filledSlots: 0, matchTime: "TBD",
     scheduledAt: null, createdAt: stamp(), updatedAt: stamp(), createdBy: claims.sub, isDeleted: false };
   delete data.roomId; delete data.roomPassword; delete data.resultTime; delete data.resultNote;
-  await db.commit([create(db, "matches", newId, data)]);
+  const noticeId = "MATCH-NEW-" + newId;
+  const body = "🔥 NEW MATCH AVAILABLE!\\n\\n⚔️ " + String(data.title || "New Match") +
+    "\\n🎯 " + String(data.mode || "Tournament Match") + " • " + String(data.map || "Map TBA") +
+    "\\n🆔 MATCH #" + newId + "\\n\\n💀 THE MATCH IS LIVE FOR REGISTRATION!\\n\\n⚡ Join now and secure your slot before registration closes.\\n\\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
+  await db.commit([
+    create(db, "matches", newId, data),
+    create(db, "notifications", noticeId, { userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!", desc: body, cat: "MATCH", color: "cyan", matchId: newId, read: false, createdAt: stamp() }),
+    create(db, "push_notifications", noticeId, { title: "🔥 NEW MATCH AVAILABLE!", body, target: "ALL", userIds: [], matchId: newId, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId }),
+  ]);
   return { ok: true, matchId: newId };
 }
 async function adminSoftDeleteMatch(db, claims, input) {
