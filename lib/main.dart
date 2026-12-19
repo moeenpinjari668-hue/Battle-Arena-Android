@@ -7955,7 +7955,10 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   int _selectedFilter = 1;
-  String get _leaderboardOrderField => _selectedFilter == 0 ? 'totalKills' : 'totalWonCoins';
+  String get _leaderboardOrderField {
+    if (_selectedFilter == 0) return 'totalKills';
+    return 'totalWonCoins';
+  }
 
   @override
   Widget build(BuildContext context) {
