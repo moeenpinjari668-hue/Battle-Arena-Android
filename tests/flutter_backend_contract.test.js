@@ -76,6 +76,13 @@ test('admin announcements use an authenticated callable and never write push job
   assert.doesNotMatch(main, /collection\(['"]push_notifications['"]\)\.(?:doc|add)\(/);
 });
 
+test('player Firestore reads follow the migration security rules', () => {
+  assert.match(main, /collection\('match_roster'\)\.where\('matchId', isEqualTo: widget\.match\.id\)/);
+  assert.doesNotMatch(main, /collection\('match_entries'\)\.where\('matchId', isEqualTo: widget\.match\.id\)/);
+  assert.match(main, /where\('createdAt', isGreaterThanOrEqualTo: _accountCreatedAt\)/);
+  assert.match(main, /_loadAccountCreatedAt\(user\.uid\)/);
+});
+
 test('Cloudflare push dispatcher quarantines ambiguous sends and only resumes safe READY pages', () => {
   const dispatcher = read('cloudflare-worker/src/push_dispatch.js');
   assert.match(dispatcher, /status === "PROCESSING"/);
