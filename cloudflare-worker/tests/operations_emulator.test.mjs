@@ -172,6 +172,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     limit: 10,
   });
   assert.ok(dueRoomJobs.some((row) => row.id === "m-secret"));
+  // Keep the room-secret fixture from being consumed by the dedicated room-ready test.
+  await db.commit([db.updateWrite("room_ready_jobs", "m-secret", {
+    status: "CANCELLED", cancelledAt: new Date(),
+  }, { merge: true })]);
   await seed("matches", "m-cancel", { title: "Cancel Test", status: "UPCOMING", totalSlots: 2 });
   const debit = { system: 0, deposit: 5, winning: 0 };
   await seed("match_entries", "m-cancel__slot_1", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
