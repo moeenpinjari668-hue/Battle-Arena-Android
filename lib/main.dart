@@ -7145,7 +7145,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
   }
 
-    void _viewScreenshotDialog(BuildContext context, String? base64String, String utr, String amount, String userName) {
+    void _viewScreenshotDialog(BuildContext context, String? base64String, String utr, String amount, String userName, [String screenshotName = 'Payment_Proof.jpg']) {
     showDialog(
       context: context,
       builder: (ctx) => Dialog(
@@ -7196,17 +7196,30 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     ),
                     icon: const Icon(Icons.download),
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
-                    onPressed: () {
-                      // Browser/Phone mein image download karne ka tareeka
-                                            // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
-                      // par hum yahan simple prompt de rahe hain.
-                      showCustomDialog(
-                        context: context, 
-                        title: 'DOWNLOAD INFO', 
-                        message: 'Screenshot ko save karne ke liye image par long-press (2 second) karein aur "Save Image" par click karein. (Mobile App mein yeh direct gallery mein save hoga).', 
-                        icon: Icons.info, 
-                        color: AppColors.cyan
-                      );
+                    onPressed: () async {
+                      try {
+                        final extension = screenshotName.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
+                        final mimeType = extension == 'png' ? 'image/png' : 'image/jpeg';
+                        final safeUtr = utr.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+                        final savedUri = await const MethodChannel('battle_arena/gallery').invokeMethod<String>(
+                          'saveImageToGallery',
+                          {
+                            'bytes': base64Decode(base64String),
+                            'fileName': 'BattleArena_Deposit_\${safeUtr}_\${DateTime.now().millisecondsSinceEpoch}.\${extension}',
+                            'mimeType': mimeType,
+                          },
+                        );
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            backgroundColor: AppColors.green,
+                            content: Text(savedUri == null ? 'Screenshot saved to Gallery.' : 'Screenshot saved to Gallery.'),
+                          ));
+                        }
+                      } catch (error) {
+                        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(backgroundColor: AppColors.red, content: Text('Could not save screenshot: $error')),
+                        );
+                      }
                     },
                   ),
                 ),
@@ -8306,7 +8319,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 if(data['paymentMethodSnapshot'] is Map) Text('Paid via: ${(data['paymentMethodSnapshot'] as Map)['name'] ?? (data['paymentMethodSnapshot'] as Map)['upiId'] ?? 'UPI'}',style:const TextStyle(fontSize:11,color:AppColors.textSecondary)),
                 const SizedBox(height:10),
                 Row(children:[
-                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName)),
+                  OutlinedButton.icon(icon:const Icon(Icons.image,size:16),label:const Text('View Screenshot'),onPressed:()=>_viewScreenshotDialog(context,base64Img,utr,amount.toString(),userName,(data['screenshotName'] ?? 'Payment_Proof.jpg').toString())),
                   const Spacer(),
                   if(status=='PENDING') ...[
                     ElevatedButton(onPressed:()=>_promptAdminPassword('Deposit',()=>_approveDeposit(context,doc)),child:const Text('APPROVE')),
