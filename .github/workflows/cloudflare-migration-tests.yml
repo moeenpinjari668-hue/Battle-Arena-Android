@@ -48,6 +48,24 @@ jobs:
           for file in cloudflare-worker/src/*.js; do
             node --check "$file"
           done
+      - name: Validate required Firestore query indexes
+        run: |
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const indexes = JSON.parse(fs.readFileSync("firestore.indexes.json", "utf8")).indexes;
+            const required = [
+              ["match_start_jobs", "status", "notifyAt"],
+              ["room_ready_jobs", "status", "scheduledAt"],
+              ["push_notifications", "status", "createdAt"],
+              ["push_notifications", "status", "processingAt"],
+            ];
+            for (const [group, first, second] of required) {
+              const found = indexes.some((index) => index.collectionGroup === group &&
+                index.fields.some((field) => field.fieldPath === first) &&
+                index.fields.some((field) => field.fieldPath === second));
+              if (!found) throw new Error("Missing Firestore index: " + group + " " + first + "/" + second);
+            }
+          '
       - name: Verify queue-free Cron architecture
         run: |
           if grep -R "MATCH_PUSH_QUEUE\\|consumeMatchPushQueue" cloudflare-worker/src/index.js cloudflare-worker/wrangler.toml; then
