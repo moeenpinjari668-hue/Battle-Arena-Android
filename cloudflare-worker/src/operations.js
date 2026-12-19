@@ -450,7 +450,14 @@ async function adminCancelMatch(db, claims, input) {
     if (status === "RESULTED") fail(412, "A resulted match cannot be cancelled.");
     return { writes: [update(db, "matches", matchId, { status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp() })] };
   });
-  if (alreadyCancelled) return { ok: true, refundedParticipants: 0, alreadyCancelled: true };
+  if (alreadyCancelled) {
+    const cancelledSchedule = validDate(matchBefore?.scheduledAt)?.getTime()
+      || parseLegacyMatchSchedule(matchBefore?.matchTime, matchBefore?.createdAt)?.getTime() || 0;
+    await cancelPendingStartNotice(db, matchId, cancelledSchedule);
+    await queueGlobalMatchNotice(db, "MATCH-CANCELLED-" + matchId, "❌ MATCH CANCELLED",
+      "Match " + String(matchBefore?.title || matchId) + " has been cancelled. Joined players will receive their refund details privately.", matchId);
+    return { ok: true, refundedParticipants: 0, alreadyCancelled: true };
+  }
   const entries = await db.query("match_entries", queryEq("matchId", matchId, 300));
   if (entries.length >= 300) fail(412, "Match has 300 or more entry documents; paginated reconciliation is required before cancellation.");
   const byUid = new Map();
@@ -1091,18 +1098,21 @@ async function adminUpdateMatch(db, claims, input) {
   const writes = [update(db, "matches", id, payload)];
   const newSchedule = payload.scheduledAt.getTime();
   const upcoming = String(current.data.status || "").toUpperCase() === "UPCOMING";
-  const rescheduled = upcoming && oldSchedule > 0 && oldSchedule !== newSchedule;
+  const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
+  const priorRescheduleNotice = await db.get("notifications", globalId);
+  const rescheduled = upcoming && oldSchedule > 0 && (oldSchedule !== newSchedule || priorRescheduleNotice.exists);
   if (rescheduled) {
-    const oldJobId = "MATCH-START-" + id + "-" + oldSchedule;
-    const [oldJob, oldNotice] = await Promise.all([
-      db.get("push_notifications", oldJobId), db.get("notifications", oldJobId),
-    ]);
-    if (oldJob.exists && oldJob.data.status === "PENDING") {
-      writes.push(update(db, "push_notifications", oldJobId, { status: "CANCELLED", cancelledAt: stamp() }));
-      if (oldNotice.exists) writes.push(db.deleteWrite("notifications", oldJobId));
+    if (oldSchedule !== newSchedule) {
+      const oldJobId = "MATCH-START-" + id + "-" + oldSchedule;
+      const [oldJob, oldNotice] = await Promise.all([
+        db.get("push_notifications", oldJobId), db.get("notifications", oldJobId),
+      ]);
+      if (oldJob.exists && oldJob.data.status === "PENDING") {
+        writes.push(update(db, "push_notifications", oldJobId, { status: "CANCELLED", cancelledAt: stamp() }));
+        if (oldNotice.exists) writes.push(db.deleteWrite("notifications", oldJobId));
+      }
     }
     const when = new Date(newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-    const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
     const globalBody = String(current.data.title || id) + " has a new match time: " + when + ". Please check the app for details.";
     const [globalNotice, globalJob] = await Promise.all([
       db.get("notifications", globalId), db.get("push_notifications", globalId),
@@ -1171,12 +1181,15 @@ async function adminSetMatchLive(db, claims, input) {
   const id = text(input.matchId, "matchId", 120);
   const current = await db.get("matches", id);
   if (!current.exists) fail(404, "Match not found.");
-  if (String(current.data.status || "").toUpperCase() !== "UPCOMING") fail(412, "Match is not upcoming.");
+  const status = String(current.data.status || "").toUpperCase();
+  if (status !== "UPCOMING" && status !== "ONGOING") fail(412, "Match is not upcoming.");
   const scheduled = validDate(current.data.scheduledAt)?.getTime()
     || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
-  await db.commit([update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub })]);
+  if (status === "UPCOMING") {
+    await db.commit([update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub })]);
+  }
   await cancelPendingStartNotice(db, id, scheduled);
-  return { ok: true };
+  return { ok: true, alreadyLive: status === "ONGOING" };
 }
 
 export async function dispatchProtectedOperation(env, path, claims, input) {
