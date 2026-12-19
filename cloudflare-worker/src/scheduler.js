@@ -14,7 +14,7 @@ function dateValue(value) {
   }
   return null;
 }
-async function processMatchStartJobs(db, now) {
+export async function processMatchStartJobs(db, now) {
   const page = await db.query("match_start_jobs", {
     where: { compositeFilter: { op: "AND", filters: [
       { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
@@ -98,7 +98,7 @@ async function processMatchStartJobs(db, now) {
   }
 }
 
-async function processRoomReady(db, now) {
+export async function processRoomReady(db, now) {
   const page = await db.query("room_ready_jobs", {
     where: { compositeFilter: { op: "AND", filters: [
       { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
