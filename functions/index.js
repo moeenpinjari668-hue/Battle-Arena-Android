@@ -310,8 +310,10 @@ exports.onMatchUpdated = onDocumentWritten({
     return;
   }
 
-  const oldSchedule = before.scheduledAt?.toMillis?.() || 0;
-  const newSchedule = after.scheduledAt?.toMillis?.() || 0;
+  const oldSchedule = before.scheduledAt?.toMillis?.()
+    || parseLegacyMatchSchedule(before.matchTime, before.createdAt)?.toMillis?.() || 0;
+  const newSchedule = after.scheduledAt?.toMillis?.()
+    || parseLegacyMatchSchedule(after.matchTime, after.createdAt)?.toMillis?.() || 0;
   if (oldSchedule && newSchedule && oldSchedule !== newSchedule && newStatus === 'UPCOMING') {
     await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
     const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
