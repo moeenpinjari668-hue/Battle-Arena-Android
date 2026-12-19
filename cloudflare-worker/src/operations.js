@@ -1156,11 +1156,15 @@ async function adminBackfillMatchSchedules(db, claims) {
       }
       if (status === "UPCOMING" && schedule) {
         const startJob = startJobById.get(row.id);
+        const notifyAt = new Date(schedule.getTime() - matchLeadMinutes(data) * 60000);
         if (!startJob?.exists) writes.push(create(db, "match_start_jobs", row.id, {
-          matchId: row.id, status: "PENDING", scheduledAt: schedule, createdAt: stamp(), updatedAt: stamp(),
+          matchId: row.id, status: "PENDING", scheduledAt: schedule, notifyAt,
+          createdAt: stamp(), updatedAt: stamp(),
         }));
-        else if (startJob.data.status === "PENDING" && validDate(startJob.data.scheduledAt)?.getTime() !== schedule.getTime()) {
-          writes.push(update(db, "match_start_jobs", row.id, { scheduledAt: schedule, updatedAt: stamp() }));
+        else if (startJob.data.status === "PENDING" &&
+            (validDate(startJob.data.scheduledAt)?.getTime() !== schedule.getTime() ||
+             validDate(startJob.data.notifyAt)?.getTime() !== notifyAt.getTime())) {
+          writes.push(update(db, "match_start_jobs", row.id, { scheduledAt: schedule, notifyAt, updatedAt: stamp() }));
         }
       }
     }
@@ -1235,6 +1239,7 @@ async function adminCreateMatch(db, claims, input) {
     }),
     create(db, "match_start_jobs", id, {
       matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+      notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000),
       createdAt: stamp(), updatedAt: stamp(),
     }),
   ];
@@ -1321,7 +1326,8 @@ async function adminUpdateMatch(db, claims, input) {
   const rescheduled = upcoming && oldSchedule > 0 && (scheduleChanged || priorRescheduleNotice.exists);
   if (scheduleChanged) {
     const startJob = await db.get("match_start_jobs", id);
-    const startData = { matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt, updatedAt: stamp() };
+    const startData = { matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+      notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000), updatedAt: stamp() };
     writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
       create(db, "match_start_jobs", id, { ...startData, createdAt: stamp() }));
   }
@@ -1381,6 +1387,7 @@ async function adminCloneMatch(db, claims, input) {
     create(db, "push_notifications", noticeId, { title: "🔥 NEW MATCH AVAILABLE!", body, target: "ALL", userIds: [], matchId: newId, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId }),
     create(db, "match_start_jobs", newId, {
       matchId: newId, status: "PENDING", scheduledAt: validDate(data.scheduledAt),
+      notifyAt: validDate(data.scheduledAt) ? new Date(validDate(data.scheduledAt).getTime() - matchLeadMinutes(data) * 60000) : null,
       createdAt: stamp(), updatedAt: stamp(),
     }),
   ];
