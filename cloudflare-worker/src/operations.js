@@ -1151,7 +1151,10 @@ async function adminSetMatchLive(db, claims, input) {
   const current = await db.get("matches", id);
   if (!current.exists) fail(404, "Match not found.");
   if (String(current.data.status || "").toUpperCase() !== "UPCOMING") fail(412, "Match is not upcoming.");
+  const scheduled = validDate(current.data.scheduledAt)?.getTime()
+    || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
   await db.commit([update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub })]);
+  await cancelPendingStartNotice(db, id, scheduled);
   return { ok: true };
 }
 
