@@ -304,7 +304,6 @@ export async function dispatchPendingPushJobs(env) {
     orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
     limit: RECIPIENTS_PER_RUN,
   });
-  const pendingSingles = pending.filter(isSingleRecipientJob);
   const readyCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
   const ready = await db.query("push_notifications", {
     where: { compositeFilter: { op: "AND", filters: [
@@ -317,18 +316,9 @@ export async function dispatchPendingPushJobs(env) {
     limit: 1,
   });
   const readyRow = ready[0] || null;
-  const pendingTime = pendingSingles.length ? new Date(pendingSingles[0].data.createdAt || 0).getTime() : Infinity;
+  const pendingTime = pending.length ? new Date(pending[0].data.createdAt || 0).getTime() : Infinity;
   const readyTime = readyRow ? new Date(readyRow.data.processingAt || 0).getTime() : Infinity;
-  if (pendingSingles.length && pendingTime <= readyTime) {
-    try {
-      return await deliverSingleRecipientJobs(db, env, pendingSingles);
-    } catch (error) {
-      // Any jobs already claimed remain SENDING and are quarantined after the
-      // ambiguity window; unclaimed legacy jobs remain untouched.
-      return { scanned: pendingSingles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
-    }
-  }
-  if (readyRow) {
+  if (readyRow && readyTime <= pendingTime) {
     const job = await claimJob(db, readyRow.id);
     if (!job) return { scanned: 1, outcomes: [] };
     try {
@@ -343,11 +333,18 @@ export async function dispatchPendingPushJobs(env) {
     }
   }
   if (!pending.length) return { scanned: 0, outcomes: [] };
-  if (pendingSingles.length) {
+  if (isSingleRecipientJob(pending[0])) {
+    const singles = [];
+    for (const candidate of pending) {
+      if (!isSingleRecipientJob(candidate)) break;
+      singles.push(candidate);
+    }
     try {
-      return await deliverSingleRecipientJobs(db, env, pendingSingles);
+      return await deliverSingleRecipientJobs(db, env, singles);
     } catch (error) {
-      return { scanned: pendingSingles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
+      // Any jobs already claimed remain SENDING and are quarantined after the
+      // ambiguity window; unclaimed legacy jobs remain untouched.
+      return { scanned: singles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
     }
   }
   const row = pending[0];
