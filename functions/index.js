@@ -169,10 +169,12 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 
 async function cancelPendingPushJob(id) {
   const ref = pushJobRef(id);
+  const noticeRef = allNotificationRef(id);
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const [snap, noticeSnap] = await Promise.all([tx.get(ref), tx.get(noticeRef)]);
     if (snap.exists && snap.data().status === 'PENDING') {
       tx.update(ref, { status: 'CANCELLED', cancelledAt: serverTime() });
+      if (noticeSnap.exists) tx.delete(noticeRef);
     }
   });
 }
