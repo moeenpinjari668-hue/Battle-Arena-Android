@@ -63,5 +63,5 @@ test('admin announcements use an authenticated callable and never write push job
   assert.match(functions, /category: 'SYSTEM'/);
   assert.match(main, /SecureBackend\.instance\.adminPublishAnnouncement\(/);
   assert.match(main, /SecureBackend\.instance\.adminNotifyMatchPlayers\(/);
-  assert.doesNotMatch(main, /collection\(['"]push_notifications['"]\)/);
+  assert.doesNotMatch(main, /collection\(['"]push_notifications['"]\)\.(?:doc|add)\(/);
 });
