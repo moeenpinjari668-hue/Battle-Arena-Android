@@ -1337,7 +1337,17 @@ async function adminSoftDeleteMatch(db, claims, input) {
   const id = text(input.matchId, "matchId", 120);
   const current = await db.get("matches", id);
   if (!current.exists) fail(404, "Match not found.");
-  await db.commit([update(db, "matches", id, { isDeleted: true, updatedAt: stamp(), updatedBy: claims.sub })]);
+  await transaction(db, async (tx) => {
+    const [match, startJob] = await Promise.all([
+      db.get("matches", id, tx), db.get("match_start_jobs", id, tx),
+    ]);
+    if (!match.exists) fail(404, "Match not found.");
+    const writes = [update(db, "matches", id, { isDeleted: true, updatedAt: stamp(), updatedBy: claims.sub })];
+    if (startJob.exists && startJob.data.status === "PENDING") {
+      writes.push(update(db, "match_start_jobs", id, { status: "CANCELLED", cancelledAt: stamp() }));
+    }
+    return { writes };
+  });
   return { ok: true };
 }
 async function adminSetMatchLive(db, claims, input) {
