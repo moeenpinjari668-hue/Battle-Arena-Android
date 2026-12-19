@@ -1179,8 +1179,8 @@ async function adminBackfillLeaderboard(db, claims) {
 
   let cursor = lock.result.cursor || null;
   let scanned = 0, written = 0, removed = 0, pages = 0, completed = false;
-  const pageSize = 400;
-  for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
+  const pageSize = 100;
+  for (let pageNumber = 0; pageNumber < 1; pageNumber++) {
     const page = await db.query("users", cursorQuery("users", undefined,
       cursor ? docReference(db, "users", cursor) : null, pageSize));
     if (!page.length) { completed = true; break; }

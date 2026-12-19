@@ -131,19 +131,30 @@ export async function createPlayerProfile(env, uid, claims, input) {
       const referrerUid = referralSnap.data.uid;
       const referrerSnap = await db.get("users", referrerUid, tx);
       if (referrerSnap.exists && referrerSnap.data.isBlocked !== true && referrerSnap.data.role !== "admin" && referrerSnap.data.isAdmin !== true) {
+        const referrer = referrerSnap.data;
+        const winningBalance = Number(referrer.winningBalance || 0);
+        const totalBalance = Number(referrer.systemBalance || 0) +
+          Number(referrer.depositBalance || 0) + winningBalance;
+        writes.push(db.updateWrite("users", referrerUid, {
+          winningBalance: winningBalance + 5, totalBalance: totalBalance + 5,
+        }, { merge: true }));
         writes.push(db.createWrite("referral_claims", uid, {
-          referredUid: uid, referrerUid, code: referralCode, bonus: 0,
-          status: "PENDING", referredName: name, createdAt: new Date(),
+          referredUid: uid, referrerUid, code: referralCode, bonus: 5,
+          status: "REWARDED", referredName: name, rewardedAt: new Date(), createdAt: new Date(),
         }));
-        const referralJoinBody = name + " joined Battle Arena using your referral code. Earn 5 Coins after their first match is completed.";
-        writes.push(db.createWrite("notifications", "REF-JOIN-" + uid, {
-          userId: referrerUid, title: "New Referral Joined!",
-          desc: referralJoinBody, cat: "REFERRAL", createdAt: new Date(),
+        const referralBonusBody = "You earned 5 Coins because " + name + " joined using your code.";
+        writes.push(db.createWrite("passbook", "REF-" + uid, {
+          userId: referrerUid, type: "REFERRAL_BONUS", amount: 5,
+          title: "Referral Bonus from " + name, operationId: "REF-" + uid, createdAt: new Date(),
         }));
-        writes.push(db.createWrite("push_notifications", "REF-JOIN-PUSH-" + uid, {
-          userIds: [referrerUid], target: "USERS", title: "New Referral Joined!",
-          body: referralJoinBody, matchId: null, status: "PENDING",
-          createdAt: new Date(), sourceEventId: "REF-JOIN-PUSH-" + uid,
+        writes.push(db.createWrite("notifications", "REF-" + uid, {
+          userId: referrerUid, title: "Referral Bonus! 🎁",
+          desc: referralBonusBody, cat: "WALLET", createdAt: new Date(),
+        }));
+        writes.push(db.createWrite("push_notifications", "REF-PUSH-" + uid, {
+          userIds: [referrerUid], target: "USERS", title: "Referral Bonus! 🎁",
+          body: referralBonusBody, matchId: null, status: "PENDING",
+          createdAt: new Date(), sourceEventId: "REF-PUSH-" + uid,
         }));
         referralApplied = true;
         appliedReferrerUid = referrerUid;
