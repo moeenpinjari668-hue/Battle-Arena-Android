@@ -347,6 +347,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
     tx.create(profileRef, {
       uid, name, username: name.toUpperCase(), email: authUser.email || '', phone,
       myReferralCode: ownCode, depositBalance: 0, winningBalance: 0, totalWonCoins: 0,
+      totalDeposited: 0, totalWithdrawn: 0,
       systemBalance: 0, totalBalance: 0, totalMatches: 0, totalWins: 0, totalKills: 0,
       joinedMatches: [], role: authUser.customClaims?.admin === true ? 'admin' : 'player', isAdmin: authUser.customClaims?.admin === true, isBlocked: false,
       hasSeenTutorial: false, lastBonusDate: '', createdAt: serverTime()
@@ -531,7 +532,11 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
     let depositBody;
     if (decision === 'APPROVE') {
       const user = userSnap.data();
-      tx.update(userRef, { depositBalance: amount(user.depositBalance || 0) + value, totalBalance: walletTotals(user) + value });
+      tx.update(userRef, {
+        depositBalance: amount(user.depositBalance || 0) + value,
+        totalBalance: walletTotals(user) + value,
+        totalDeposited: amount(user.totalDeposited || 0) + value,
+      });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
       depositTitle = 'Deposit Approved';
       depositBody = `${value} Coins have been added to your Battle Arena wallet.`;
@@ -569,10 +574,12 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists) throw new HttpsError('not-found', 'Player profile not found.');
     const value = amount(req.amount);
+    const user = userSnap.data();
     if (decision === 'REJECT') {
-      const user = userSnap.data();
       tx.update(userRef, { winningBalance: amount(user.winningBalance || 0) + value, totalBalance: walletTotals(user) + value });
       tx.create(db.collection('passbook').doc(`WDR-REFUND-${requestId}`), { userId: req.userId, type: 'WITHDRAWAL_REFUND', amount: value, title: 'Withdrawal Rejected - Refund', operationId: `WDR-REFUND-${requestId}`, createdAt: serverTime() });
+    } else {
+      tx.update(userRef, { totalWithdrawn: amount(user.totalWithdrawn || 0) + value });
     }
     tx.update(reqRef, { status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED', reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
     const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
