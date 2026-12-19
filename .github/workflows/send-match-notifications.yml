@@ -1,6 +1,7 @@
 name: Manual Fallback Push Dispatcher
 
 on:
+  workflow_dispatch:
   # Manual emergency fallback only. Cloudflare Cron is the production dispatcher.
 
 permissions:
