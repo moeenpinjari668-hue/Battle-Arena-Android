@@ -399,7 +399,7 @@ async function adminSaveMatchSecrets(db, claims, input) {
         ? update(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub })
         : create(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub }),
       setMerge(db, "room_ready_jobs", id, {
-        matchId: id, status: "PENDING", scheduledAt,
+        matchId: id, status: "PENDING", scheduledAt, notificationOffset: 0, attempts: 0,
         createdAt: roomJob.data?.createdAt || stamp(), updatedAt: stamp(),
       }),
     ];
