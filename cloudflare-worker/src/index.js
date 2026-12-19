@@ -84,15 +84,9 @@ async function handle(request, env) {
   }
 
   if (request.method === "GET" && url.pathname === "/health") {
-    try {
-      // The deployment smoke check invokes this route, so legacy relative Resulted
-      // labels are repaired immediately after deploy instead of waiting for cron.
-      const resultTimeBackfill = await runScheduledResultTimeBackfill(env);
-      return json({ ok: true, service: "battle-arena-backend", stage: "protected-operations-integration", resultTimeBackfill });
-    } catch (error) {
-      console.error("[health] result-time backfill failed", String(error?.message || error).slice(0, 500));
-      return json({ ok: false, error: "Result-time migration did not complete." }, 503);
-    }
+    // Liveness probes must remain side-effect free. Scheduled migrations run
+    // only from the Cron handler, never from an external health-check request.
+    return json({ ok: true, service: "battle-arena-backend", stage: "migration-validation" });
   }
 
 
