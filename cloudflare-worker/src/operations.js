@@ -1398,6 +1398,10 @@ async function adminUpdateMatch(db, claims, input) {
       title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
       userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId,
     }));
+    else if (globalJob.data.status === "CANCELLED") writes.push(update(db, "push_notifications", globalId, {
+      title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
+      userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId, cancelledAt: null,
+    }));
   }
   await db.commit(writes);
   if (rescheduled) {
