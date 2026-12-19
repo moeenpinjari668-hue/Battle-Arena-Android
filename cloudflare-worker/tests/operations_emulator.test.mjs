@@ -82,12 +82,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(referralStats.totalReferrals, 2);
   assert.equal(referralStats.todayReferrals, 1);
   assert.equal(referralStats.coinsEarned, 10);
-  const leaderboardBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
-  assert.equal(leaderboardBackfill.completed, true);
-  const leaderboardRows = await db.query("leaderboard", { limit: 20 });
-  assert.ok(leaderboardRows.some((row) => row.data.displayName === "PLAYER ONE"));
-  assert.ok(leaderboardRows.some((row) => row.data.displayName === "PLAYER TWO"));
-  assert.equal((await read("settings", "leaderboard_backfill_v1")).data.status, "COMPLETED");
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
@@ -304,6 +298,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const leaderboardBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
   assert.equal(leaderboardBackfill.ok, true);
   assert.ok(leaderboardBackfill.scanned >= 3);
+  assert.equal(leaderboardBackfill.completed, true);
+  assert.equal((await read("settings", "leaderboard_backfill_v1")).data.status, "COMPLETED");
   const legacyBoard = await db.query("leaderboard", { limit: 20 });
   assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
   assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));

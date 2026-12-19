@@ -27,6 +27,7 @@ const playerPaths = new Set([
   "/v1/submitDeposit",
   "/v1/submitWithdrawal",
   "/v1/getMatchSecret",
+  "/v1/getReferralStats",
 ]);
 
 function forbiddenDb() {
@@ -37,7 +38,7 @@ function forbiddenDb() {
   };
 }
 
-test("all twenty-five protected backend operations are explicitly registered", () => {
+test("all twenty-seven protected backend operations are explicitly registered", () => {
   assert.equal(PROTECTED_OPERATION_PATHS.length, 27);
   assert.deepEqual(new Set(PROTECTED_OPERATION_PATHS), new Set([
     "/v1/joinMatch", "/v1/submitDeposit", "/v1/submitWithdrawal",

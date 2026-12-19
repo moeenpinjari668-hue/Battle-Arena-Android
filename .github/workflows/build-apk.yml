@@ -15,7 +15,6 @@ permissions:
   
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Build Signed Battle Arena APK
     runs-on: ubuntu-latest
 
@@ -25,6 +24,11 @@ jobs:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
     steps:
+      - name: Require successful Cloudflare deployment
+        if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' }}
+        run: |
+          echo "::error::Cloudflare Worker deployment did not succeed; refusing to build or trigger the Firebase cutover."
+          exit 1
       - name: Checkout source
         uses: actions/checkout@v4
 
