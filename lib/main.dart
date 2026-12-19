@@ -8243,12 +8243,6 @@ class LeaderboardScreen extends StatefulWidget {
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
-  int _selectedFilter = 1;
-  String get _leaderboardOrderField {
-    if (_selectedFilter == 0) return 'totalKills';
-    return 'totalWonCoins';
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -8256,16 +8250,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       appBar: AppBar(title: const Text('TOP PLAYERS LEADERBOARD', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface),
       body: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: AppColors.surface,
-            child: Row(children: [_buildFilterPill('MOST KILLS', 0), const SizedBox(width: 8), _buildFilterPill('TOP EARNERS', 1)]),
-          ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance
                   .collection('leaderboard')
-                  .orderBy(_leaderboardOrderField, descending: true)
+                  .orderBy('totalWonCoins', descending: true)
                   .limit(50)
                   .snapshots(),
               builder: (context, snapshot) {
@@ -8278,7 +8267,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   final won = ((data['totalWonCoins'] as num?)?.toDouble() ?? 0).toInt();
                   // TOP EARNERS should contain actual prize earners, not every
                   // registered account with a zero balance.
-                  if (_selectedFilter == 1 && won <= 0) continue;
+                  if (won <= 0) continue;
                   realList.add(LeaderboardEntry(
                     rank: 0,
                     name: data['displayName'] ?? 'Warrior',
@@ -8288,14 +8277,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   ));
                 }
 
-                if (_selectedFilter == 0) {
-                  realList.sort((a, b) => b.kills.compareTo(a.kills));
-                } else {
-                  realList.sort((a, b) {
-                    final earningsOrder = b.won.compareTo(a.won);
-                    return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
-                  });
-                }
+                realList.sort((a, b) {
+                  final earningsOrder = b.won.compareTo(a.won);
+                  return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
+                });
 
                 realList = realList.take(10).toList();
 
