@@ -4,7 +4,7 @@
 
 This Worker is the proposed Firebase Spark-compatible backend for Battle Arena. Flutter calls the Worker with a Firebase Authentication ID token. The Worker verifies the token, checks the Firebase Admin custom claim for privileged operations, and uses a Cloudflare Worker secret to access Firestore REST and Firebase Cloud Messaging HTTP v1.
 
-Firebase Cloud Functions are not required by this architecture. The Worker and its five-minute Cron are intended to replace the existing Firestore-trigger behavior without enabling Firebase Blaze.
+Firebase Cloud Functions are not required by this architecture. The Worker and its one-minute Cron are intended to replace the existing Firestore-trigger behavior without enabling Firebase Blaze.
 
 ## Implemented API surface
 
@@ -21,13 +21,13 @@ Admin routes require the verified Firebase custom claim `admin: true`. Player ro
 
 Cloudflare Workers cannot subscribe directly to Firestore document triggers. The current implementation replaces the five existing trigger behaviors as follows:
 
-1. **Push job dispatch:** the Cron scans pending `push_notifications` jobs, claims them, resolves target users, sends FCM HTTP v1 messages and records SENT/PARTIAL/FAILED states. Ambiguous failures are marked for review rather than automatically resent.
-2. **New match:** authenticated create/clone operations write the match, global in-app notification and pending push job together. Imminent start alerts are included in the same commit.
-3. **Match updates:** join operations atomically create threshold-based low-slot notices. Reschedule operations cancel the old pending start alert and create global/private notices. Cancellation refunds and their private notices/push jobs are idempotent. Manual or scheduled transitions to ONGOING cancel pending start alerts.
-4. **Room secrets:** the Cron scans `match_secrets`; when a match enters its five-minute room-access window, it creates private in-app notices and pending push jobs for joined players. Room ID/password are not placed in those jobs.
+1. **Push job dispatch:** the Cron claims one pending or resumable `push_notifications` job and sends at most 20 recipients per invocation. A durable recipient cursor continues larger jobs over later Cron cycles. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent.
+2. **New match:** authenticated create/clone operations write the match, global in-app notification, pending push job and `match_start_jobs/{matchId}` outbox record together. Reschedules reset the start-job schedule. Cron creates the start-soon notice when the match enters its configured lead window.
+3. **Match updates:** join operations atomically create threshold-based low-slot notices. Reschedule operations cancel the old pending start alert and create global/private notices. Cancellation refunds are processed in batches of 100 with refund markers and Firestore update-time preconditions; private notifications and push jobs are batched per match. Live, cancellation, settlement and soft-delete transitions cancel pending start jobs.
+4. **Room secrets:** `/v1/adminSaveMatchSecrets` writes a `room_ready_jobs/{matchId}` outbox record in the same transaction as the secret. Cron creates private in-app notices in batches of 100 and one batched push job for joined players when the match enters its five-minute room-access window. Room ID/password are not placed in those jobs.
 5. **User projection:** profile creation, result settlement and block/unblock operations update or remove the public `leaderboard` projection as part of their trusted Worker operations. There is no client-side user deletion operation in this app; if one is introduced, it must also remove the projection.
 
-The Worker Cron runs every five minutes. This is not real-time: notifications and status transitions can be delayed by up to approximately five minutes, plus processing time. The implementation processes up to 2,000 due/soon match records and 2,000 room-ready outbox jobs per Cron run, with persistent cursors so later records are not starved; global push recipient resolution is paginated up to 10,000 user documents per job. Larger datasets require additional durable pagination before claiming full scale parity.
+The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready notification batch of up to 100 users, and one push-recipient page of up to 20 users. This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
 
 ## Firestore security
 
@@ -41,7 +41,7 @@ These Rules have **not** been deployed. The Worker service account accesses Fire
 - Add `FIREBASE_SERVICE_ACCOUNT` as a Cloudflare Worker secret. It must be a service-account JSON document for project `moeen-3fe9f` with Firestore access and the Firebase Cloud Messaging API Admin role (`roles/firebasecloudmessaging.admin`).
 - Enable Firebase Cloud Messaging API (HTTP v1) in the associated Google Cloud project.
 - Never commit or print the service-account JSON or private key.
-- No Cloudflare Queue binding is required. Scheduled Cron is used instead. The Cron interval is one minute and each push job stores a recipient cursor so delivery continues across invocations.
+- No Cloudflare Queue binding is required. Scheduled Cron is used instead. The Cron interval is one minute. `match_start_jobs` and `room_ready_jobs` are durable outboxes; push jobs store a recipient cursor so delivery continues across invocations.
 
 ## Deployment and cutover status
 
@@ -65,7 +65,7 @@ Before switching production traffic:
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Large global pushes may need to be split into more durable batches. The one-minute Cron interval and bounded recipient batches are deliberate trade-offs for a no-Blaze, no-Queue approach. A large notification fan-out is not instantaneous; for example, 300 recipients are processed over approximately 15 Cron cycles.
+This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 20 recipients per minute; a 300-recipient job therefore takes approximately 15 Cron cycles. Room-ready in-app notices are created in batches of 100, so 300 participants require approximately three cycles before the push job begins. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
 
 ## Validation
 
