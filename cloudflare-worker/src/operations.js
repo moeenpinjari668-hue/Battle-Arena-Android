@@ -1070,7 +1070,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
   let cursor = null, scanned = 0, written = 0, removed = 0;
-  for (let pageNumber = 0; pageNumber < 25; pageNumber++) {
+  for (let pageNumber = 0; pageNumber < 1; pageNumber++) {
     const query = cursorQuery("users", undefined, cursor ? docReference(db, "users", cursor) : null, 400);
     const page = await db.query("users", query);
     if (!page.length) break;
@@ -1214,7 +1214,7 @@ async function adminBackfillMatchSchedules(db, claims) {
     for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
     cursor = page[page.length - 1].id;
     if (page.length < 400) { completed = true; break; }
-    if (pageNumber === 24) hasMore = true;
+    if (pageNumber === 0) hasMore = true;
   }
   await db.commit([setMerge(db, "settings", migrationId, {
     status: completed ? "COMPLETED" : "RUNNING",
