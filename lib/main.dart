@@ -3250,8 +3250,6 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
   QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
   bool _loading = false;
   bool _hasMore = true;
-  bool _profileReady = false;
-  DateTime _accountCreatedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Object? _error;
 
   @override
@@ -9603,6 +9601,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _readSubscription;
   bool _loading = false;
   bool _hasMore = true;
+  bool _profileReady = false;
+  DateTime _accountCreatedAt = DateTime.fromMillisecondsSinceEpoch(0);
   Object? _error;
 
   @override
