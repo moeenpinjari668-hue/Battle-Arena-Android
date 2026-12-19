@@ -167,6 +167,15 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
   return TS.fromMillis(Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000);
 }
 
+async function cancelPendingPushJob(id) {
+  const ref = pushJobRef(id);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.exists && snap.data().status === 'PENDING') {
+      tx.update(ref, { status: 'CANCELLED', cancelledAt: serverTime() });
+    }
+  });
+}
 async function participantIds(matchId) {
   const snap = await db.collection('match_entries').where('matchId', '==', matchId).limit(300).get();
   return [...new Set(snap.docs.map((doc) => doc.data().userId).filter(Boolean))];
@@ -287,6 +296,8 @@ exports.onMatchUpdated = onDocumentWritten({
   const newStatus = String(after.status || '').toUpperCase();
 
   if (newStatus === 'CANCELLED' && oldStatus !== 'CANCELLED') {
+    const cancelledSchedule = before.scheduledAt?.toMillis?.() || 0;
+    if (cancelledSchedule) await cancelPendingPushJob(`MATCH-START-${id}-${cancelledSchedule}`);
     await queueGlobalNotice(`MATCH-CANCELLED-${id}`, '❌ MATCH CANCELLED',
       `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
     const ids = await participantIds(id);
@@ -300,6 +311,7 @@ exports.onMatchUpdated = onDocumentWritten({
   const oldSchedule = before.scheduledAt?.toMillis?.() || 0;
   const newSchedule = after.scheduledAt?.toMillis?.() || 0;
   if (oldSchedule && newSchedule && oldSchedule !== newSchedule && newStatus === 'UPCOMING') {
+    await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
     const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     await queueGlobalNotice(`MATCH-RESCHEDULED-${id}-${newSchedule}`, '📢 MATCH RESCHEDULED',
       `${after.title || id} has a new match time: ${when}. Please check the app for details.`, id);
