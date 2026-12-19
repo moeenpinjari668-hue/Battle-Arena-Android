@@ -2,16 +2,6 @@ name: Deploy Battle Arena Firebase Production
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - 'functions/**'
-      - 'firestore.rules'
-      - 'firestore.indexes.json'
-      - 'firebase.json'
-      - '.firebaserc'
-      - '.github/workflows/deploy-firebase-production.yml'
 
 permissions:
   contents: read
@@ -44,12 +34,12 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
 
-      - name: Deploy Cloud Functions, Firestore rules and indexes
+      - name: Deploy Firestore rules and indexes only
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          firebase deploy --project moeen-3fe9f --only functions,firestore:rules,firestore:indexes --non-interactive
+          firebase deploy --project moeen-3fe9f --only firestore:rules,firestore:indexes --non-interactive
           rm -f "$RUNNER_TEMP/firebase-service-account.json"
 
