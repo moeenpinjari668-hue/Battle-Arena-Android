@@ -250,7 +250,8 @@ async function deliverPushJob(event) {
       fcmToken: FV.delete(), fcmTokenUpdatedAt: serverTime(),
     }).catch(() => {})));
     await ref.update({
-      status: 'SENT', sentCount, failureCount, sentAt: serverTime(),
+      status: failureCount === 0 ? 'SENT' : 'PARTIAL',
+      sentCount, failureCount, sentAt: serverTime(),
     });
   } catch (error) {
     // Do not auto-retry an ambiguous FCM send: it may have reached some
