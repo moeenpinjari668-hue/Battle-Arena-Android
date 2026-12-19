@@ -825,6 +825,60 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
   return { ok: true, refundedParticipants: participants.size };
 });
 
+exports.adminBackfillPrizeAnalytics = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  const markerRef = db.collection('settings').doc('prize_analytics_backfill_v1');
+  const analyticsRef = db.collection('settings').doc('battle_arena_analytics');
+  const lock = await db.runTransaction(async (tx) => {
+    const [markerSnap, analyticsSnap] = await Promise.all([tx.get(markerRef), tx.get(analyticsRef)]);
+    const marker = markerSnap.data() || {};
+    if (marker.status === 'COMPLETED') return { skip: true, completed: true };
+    if (marker.status === 'RUNNING' && marker.startedAt?.toMillis?.() > Date.now() - 10 * 60000) {
+      return { skip: true, running: true };
+    }
+    const startedAt = TS.now();
+    const baseTracked = amount(analyticsSnap.data()?.totalPrizeDistributed || 0);
+    tx.set(markerRef, { status: 'RUNNING', startedAt, baseTracked }, { merge: true });
+    return { skip: false, startedAt, baseTracked };
+  });
+  if (lock.skip) return { ok: true, alreadyCompleted: !!lock.completed, alreadyRunning: !!lock.running };
+
+  let cursor = null;
+  let scanned = 0;
+  let historicalTotal = 0;
+  try {
+    for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
+      let query = db.collection('passbook')
+        .where('type', '==', 'MATCH_WON')
+        .where('createdAt', '<', lock.startedAt)
+        .orderBy('createdAt', 'asc')
+        .limit(400);
+      if (cursor) query = query.startAfter(cursor);
+      const page = await query.get();
+      if (page.empty) break;
+      for (const doc of page.docs) {
+        scanned += 1;
+        historicalTotal += amount(doc.data().amount || 0);
+      }
+      cursor = page.docs[page.docs.length - 1];
+      if (page.size < 400) break;
+    }
+    const legacyPrizeDistributed = Math.max(0, historicalTotal - Number(lock.baseTracked || 0));
+    await analyticsRef.set({
+      legacyPrizeDistributed,
+      legacyPrizeBackfilledAt: serverTime(),
+    }, { merge: true });
+    await markerRef.set({
+      status: 'COMPLETED', scanned, historicalTotal, legacyPrizeDistributed,
+      completedAt: serverTime(),
+    }, { merge: true });
+    return { ok: true, scanned, legacyPrizeDistributed };
+  } catch (error) {
+    await markerRef.set({ status: 'FAILED', error: String(error?.message || error).slice(0, 500) }, { merge: true }).catch(() => {});
+    throw error;
+  }
+});
+
 exports.markNotificationRead = onCall({ region: REGION }, async (request) => {
   const uid = requireAuth(request);
   const notificationId = text(request.data?.notificationId, 'notificationId', 180);
