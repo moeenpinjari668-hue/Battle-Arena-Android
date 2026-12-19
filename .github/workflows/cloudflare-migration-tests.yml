@@ -38,3 +38,5 @@ jobs:
             cloudflare-worker/tests/operations_contract.test.mjs \
             cloudflare-worker/tests/result_time.test.mjs \
             cloudflare-worker/tests/match_push.test.mjs
+      - name: Run Firestore Emulator parity tests
+        run: npx --yes firebase-tools emulators:exec --only firestore --project demo-battle-arena-worker "node --test cloudflare-worker/tests/operations_emulator.test.mjs"
