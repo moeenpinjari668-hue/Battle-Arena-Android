@@ -79,21 +79,20 @@ async function recipientPage(db, job) {
   }
   if (job.target !== "USERS") throw new Error("Unsupported push target.");
   let ids = [...new Set((Array.isArray(job.userIds) ? job.userIds : [])
-    .filter((uid) => typeof uid === "string" && uid.length > 0))].sort();
+    .filter((uid) => typeof uid === "string" && uid.length > 0))];
   if (typeof job.matchId === "string" && job.matchId.trim()) {
     const entries = await db.query("match_entries", equalQuery("matchId", job.matchId, 300));
     const joined = new Set(entries.map((row) => row.data.userId).filter(Boolean));
     ids = ids.filter((uid) => joined.has(uid));
   }
-  const offset = Math.max(0, Number(job.recipientOffset || 0));
-  const pageIds = ids.slice(offset, offset + RECIPIENTS_PER_RUN);
+  const processed = new Set(Array.isArray(job.processedUserIds) ? job.processedUserIds : []);
+  const remaining = ids.filter((uid) => !processed.has(uid));
+  const pageIds = remaining.slice(0, RECIPIENTS_PER_RUN);
   const docs = pageIds.length ? await db.batchGet("users", pageIds) : [];
   return {
-    docs,
-    cursorToken: "",
-    cursorUserId: "",
-    nextOffset: offset + pageIds.length,
-    done: offset + pageIds.length >= ids.length,
+    docs, pageUserIds: pageIds,
+    cursorToken: "", cursorUserId: "", nextOffset: null,
+    done: pageIds.length >= remaining.length,
   };
 }
 
@@ -179,7 +178,12 @@ async function deliverPage(db, env, id, job) {
     status, sentCount: sentTotal, failureCount: failedTotal,
     ...(job.target === "ALL" ? {
       cursorToken: page.cursorToken, cursorUserId: page.cursorUserId,
-    } : { recipientOffset: page.nextOffset }),
+    } : {
+      processedUserIds: [...new Set([
+        ...(Array.isArray(job.processedUserIds) ? job.processedUserIds : []),
+        ...(page.pageUserIds || []),
+      ])],
+    }),
     processingAt: new Date(),
     ...(done ? { sentAt: new Date() } : {}),
   }, { merge: true })]);
