@@ -304,6 +304,17 @@ exports.sendMatchStartReminders = onSchedule({
     const key = `MATCH-START-${doc.id}-${scheduled}`;
     await queueGlobalNotice(key, '⏳ MATCH STARTING SOON!',
       `${match.title || doc.id} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, doc.id);
+
+    if (scheduled - now <= 5 * 60000) {
+      const secretSnap = await db.collection('match_secrets').doc(doc.id).get();
+      if (secretSnap.exists) {
+        const ids = await participantIds(doc.id);
+        for (const uid of ids) {
+          await queuePrivateNotice(`ROOM-READY-${doc.id}-${uid}`, uid, '🔐 ROOM DETAILS RELEASED',
+            `Room details for ${doc.id} are available. Open Battle Arena to view them securely.`, doc.id);
+        }
+      }
+    }
   }
 });
 exports.ensureProfile = onCall({ region: REGION }, async (request) => {
