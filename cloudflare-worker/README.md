@@ -27,7 +27,7 @@ Cloudflare Workers cannot subscribe directly to Firestore document triggers. The
 4. **Room secrets:** the Cron scans `match_secrets`; when a match enters its five-minute room-access window, it creates private in-app notices and pending push jobs for joined players. Room ID/password are not placed in those jobs.
 5. **User projection:** profile creation, result settlement and block/unblock operations update or remove the public `leaderboard` projection as part of their trusted Worker operations. There is no client-side user deletion operation in this app; if one is introduced, it must also remove the projection.
 
-The Worker Cron runs every five minutes. This is not real-time: notifications and status transitions can be delayed by up to approximately five minutes, plus processing time. The implementation scans up to 2,000 scheduled matches and 2,000 match-secret documents per Cron run; global push recipient resolution is paginated up to 10,000 user documents per job. Larger datasets require additional durable pagination before claiming full scale parity.
+The Worker Cron runs every five minutes. This is not real-time: notifications and status transitions can be delayed by up to approximately five minutes, plus processing time. The implementation processes up to 2,000 due/soon match records and 2,000 room-ready outbox jobs per Cron run, with persistent cursors so later records are not starved; global push recipient resolution is paginated up to 10,000 user documents per job. Larger datasets require additional durable pagination before claiming full scale parity.
 
 ## Firestore security
 
