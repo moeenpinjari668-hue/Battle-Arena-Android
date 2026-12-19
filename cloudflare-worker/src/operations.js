@@ -846,15 +846,22 @@ async function adminBackfillLeaderboard(db, claims) {
 }
 async function adminBackfillPrizeAnalytics(db, claims) {
   admin(claims);
-  const markerRef = await db.get("settings", "prize_analytics_backfill_v1");
-  const analyticsSnap = await db.get("settings", "battle_arena_analytics");
-  const marker = markerRef.data || {};
-  if (marker.status === "COMPLETED") return { ok: true, alreadyCompleted: true, alreadyRunning: false };
-  if (marker.status === "RUNNING" && validDate(marker.startedAt)?.getTime() > Date.now() - 600000) {
-    return { ok: true, alreadyCompleted: false, alreadyRunning: true };
-  }
-  const startedAt = stamp(), baseTracked = amount(analyticsSnap.data?.totalPrizeDistributed || 0);
-  await db.commit([setMerge(db, "settings", "prize_analytics_backfill_v1", { status: "RUNNING", startedAt, baseTracked })]);
+  const lockResult = await transaction(db, async (tx) => {
+    const [markerSnap, analyticsSnap] = await Promise.all([
+      db.get("settings", "prize_analytics_backfill_v1", tx),
+      db.get("settings", "battle_arena_analytics", tx),
+    ]);
+    const marker = markerSnap.data || {};
+    if (marker.status === "COMPLETED") return { writes: [], skip: "completed" };
+    if (marker.status === "RUNNING" && validDate(marker.startedAt)?.getTime() > Date.now() - 600000) {
+      return { writes: [], skip: "running" };
+    }
+    const startedAt = stamp(), baseTracked = amount(analyticsSnap.data?.totalPrizeDistributed || 0);
+    return { writes: [setMerge(db, "settings", "prize_analytics_backfill_v1", { status: "RUNNING", startedAt, baseTracked })], startedAt, baseTracked };
+  });
+  if (lockResult.result.skip === "completed") return { ok: true, alreadyCompleted: true, alreadyRunning: false };
+  if (lockResult.result.skip === "running") return { ok: true, alreadyCompleted: false, alreadyRunning: true };
+  const { startedAt, baseTracked } = lockResult.result;
   let cursor = null, scanned = 0, historicalTotal = 0;
   try {
     for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
