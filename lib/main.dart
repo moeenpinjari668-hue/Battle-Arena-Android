@@ -3270,6 +3270,28 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
     }
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _matchesFilters(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    final title = (data['title'] ?? '').toString().toLowerCase();
+    final id = doc.id.toLowerCase();
+    final mode = (data['mode'] ?? '').toString().toUpperCase();
+    if (_searchQuery.isNotEmpty && !title.contains(_searchQuery) && !id.contains(_searchQuery)) return false;
+    if (_modeFilter != 'ALL' && mode != _modeFilter.toUpperCase()) return false;
+    if (_dateFilter != 'ALL') {
+      final schedule = data['scheduledAt'];
+      if (schedule is! Timestamp) return false;
+      final days = int.tryParse(_dateFilter) ?? 0;
+      if (DateTime.now().difference(schedule.toDate()).inDays > days) return false;
+    }
+    return true;
+  }
+
   Future<void> _loadNextPage() async {
     if (_loading || !_hasMore) return;
     setState(() { _loading = true; _error = null; });
@@ -6359,7 +6381,11 @@ class AdminResultsList extends StatefulWidget {
 class _AdminResultsListState extends State<AdminResultsList> {
   static const int _pageSize = 10;
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = [];
+  final TextEditingController _searchCtrl = TextEditingController();
   QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  String _searchQuery = '';
+  String _modeFilter = 'ALL';
+  String _dateFilter = 'ALL';
   bool _loading = false;
   bool _hasMore = true;
   Object? _error;
@@ -6411,11 +6437,63 @@ class _AdminResultsListState extends State<AdminResultsList> {
       return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
     }
 
-    return ListView.builder(
+    final visibleDocs = _docs.where(_matchesFilters).toList();
+    final modes = ['ALL', ...kGameModes.map((mode) => mode.title.toUpperCase())];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: TextField(
+            controller: _searchCtrl,
+            decoration: InputDecoration(
+              hintText: 'Search Match ID or Title',
+              prefixIcon: const Icon(Icons.search, color: AppColors.cyan),
+              suffixIcon: _searchQuery.isEmpty ? null : IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: () => setState(() { _searchCtrl.clear(); _searchQuery = ''; }),
+              ),
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onChanged: (value) => setState(() => _searchQuery = value.trim().toLowerCase()),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Expanded(child: DropdownButtonFormField<String>(
+                initialValue: _modeFilter,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Mode', filled: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                items: modes.map((mode) => DropdownMenuItem(value: mode, child: Text(mode == 'ALL' ? 'ALL MODES' : mode, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (value) => setState(() => _modeFilter = value ?? 'ALL'),
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: DropdownButtonFormField<String>(
+                initialValue: _dateFilter,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Date', filled: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('ALL TIME')),
+                  DropdownMenuItem(value: '7', child: Text('LAST 7 DAYS')),
+                  DropdownMenuItem(value: '30', child: Text('LAST 30 DAYS')),
+                  DropdownMenuItem(value: '90', child: Text('LAST 90 DAYS')),
+                ],
+                onChanged: (value) => setState(() => _dateFilter = value ?? 'ALL'),
+              )),
+            ],
+          ),
+        ),
+        Expanded(child: visibleDocs.isEmpty
+          ? Center(child: Text(_docs.isEmpty ? 'No published results yet.' : 'No results match these filters.',
+              style: const TextStyle(color: AppColors.textSecondary)))
+          : ListView.builder(
       padding: const EdgeInsets.all(16),
-      itemCount: _docs.length + (_hasMore || _loading || _error != null ? 1 : 0),
+      itemCount: visibleDocs.length + (_hasMore || _loading || _error != null ? 1 : 0),
       itemBuilder: (ctx, i) {
-        if (i == _docs.length) {
+        if (i == visibleDocs.length) {
           if (_error != null) {
             return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING RESULTS'));
           }
@@ -6429,7 +6507,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
           ));
         }
 
-        final doc = _docs[i];
+        final doc = visibleDocs[i];
         final data = doc.data();
         final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
         final match = TournamentMatch(
@@ -6485,6 +6563,8 @@ class _AdminResultsListState extends State<AdminResultsList> {
           ),
         );
       },
+    )),
+      ],
     );
   }
 }
