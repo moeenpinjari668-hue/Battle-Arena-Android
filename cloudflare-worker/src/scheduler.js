@@ -195,5 +195,5 @@ export async function runScheduledBackendMaintenance(env) {
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const pushes = await dispatchPendingPushJobs(env)
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
-  return { resultTimeBackfill: result, scheduleBackfill, matches, roomReady, pushes };
+  return { resultTimeBackfill: result, scheduleBackfill, leaderboard, matches, roomReady, pushes };
 }
