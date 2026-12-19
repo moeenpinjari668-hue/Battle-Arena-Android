@@ -7,6 +7,7 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminGetMatchSecret", "/v1/adminSaveMatchSecrets", "/v1/adminCancelMatch",
   "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
   "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
+  "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
 ];
 
 const now = () => new Date();
@@ -683,6 +684,89 @@ export async function runScheduledResultTimeBackfill(env) {
   return backfillRelativeResultTimes(makeDb(env));
 }
 
+
+async function adminPublishAnnouncement(db, claims, input) {
+  admin(claims);
+  const title = text(input.title, "title", 70);
+  const body = text(input.body, "body", 500);
+  const operation = opId(input.operationId);
+  const id = "ANNOUNCEMENT-" + operation;
+  const notice = await db.get("notifications", id);
+  const job = await db.get("push_notifications", id);
+  const writes = [];
+  if (!notice.exists) writes.push(create(db, "notifications", id, {
+    userId: "ALL", title, desc: body, cat: "SYSTEM", color: "cyan",
+    read: false, createdAt: stamp(), createdBy: claims.sub,
+  }));
+  if (!job.exists) writes.push(create(db, "push_notifications", id, {
+    title, body, target: "ALL", userIds: [], matchId: null,
+    status: "PENDING", createdAt: stamp(), createdBy: claims.sub,
+    sourceEventId: id, category: "SYSTEM",
+  }));
+  if (writes.length) await db.commit(writes);
+  return { ok: true, announcementId: id };
+}
+
+async function adminNotifyMatchPlayers(db, claims, input) {
+  admin(claims);
+  const matchId = text(input.matchId, "matchId", 120);
+  const title = text(input.title, "title", 70);
+  const body = text(input.body, "body", 500);
+  const operation = opId(input.operationId);
+  const match = await db.get("matches", matchId);
+  if (!match.exists) fail(404, "Match not found.");
+  if (String(match.data.status || "").toUpperCase() === "CANCELLED") {
+    fail(412, "Cannot notify players of a cancelled match.");
+  }
+  const entries = await db.query("match_entries", queryEq("matchId", matchId, 201));
+  const userIds = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
+  if (!userIds.length) fail(412, "No joined players were found for this match.");
+  if (userIds.length > 200) fail(429, "This match has too many recipients for one announcement.");
+  const completeBody = body + "\n\nMatch: " + String(match.data.title || matchId) +
+    "\nOpen the match details in Battle Arena to view room details when unlocked.";
+  const writes = [];
+  for (const uid of userIds) {
+    const id = "ADMIN-MATCH-" + operation + "-" + uid;
+    const [notice, job] = await Promise.all([
+      db.get("notifications", id), db.get("push_notifications", id),
+    ]);
+    if (!notice.exists) writes.push(create(db, "notifications", id, {
+      userId: uid, title, desc: completeBody, cat: "MATCH", color: "gold",
+      matchId, read: false, createdAt: stamp(), createdBy: claims.sub,
+    }));
+    if (!job.exists) writes.push(create(db, "push_notifications", id, {
+      title, body: completeBody, target: "USERS", userIds: [uid], matchId,
+      status: "PENDING", createdAt: stamp(), createdBy: claims.sub, sourceEventId: id,
+    }));
+  }
+  for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
+  return { ok: true, recipientCount: userIds.length };
+}
+
+async function markNotificationRead(db, uid, input) {
+  const notificationId = text(input.notificationId, "notificationId", 180);
+  const [profile, notification] = await Promise.all([
+    db.get("users", uid), db.get("notifications", notificationId),
+  ]);
+  if (!profile.exists || !notification.exists) fail(404, "Notification not found.");
+  const data = notification.data;
+  if (data.userId !== uid && data.userId !== "ALL") {
+    fail(403, "This notification does not belong to your account.");
+  }
+  if (data.userId === "ALL") {
+    const createdAt = validDate(data.createdAt);
+    const joinedAt = validDate(profile.data.createdAt);
+    if (!createdAt || !joinedAt || createdAt.getTime() < joinedAt.getTime()) {
+      fail(403, "This announcement is not available to your account.");
+    }
+  }
+  const id = await hash(uid + "|" + notificationId);
+  await db.commit([setMerge(db, "notification_reads", id, {
+    userId: uid, notificationId, readAt: stamp(),
+  })]);
+  return { ok: true };
+}
+
 export async function dispatchProtectedOperation(env, path, claims, input) {
   const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
@@ -700,6 +784,9 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminAdjustWallet": return adminAdjustWallet(db, claims, input);
     case "/v1/adminSavePaymentMethod": return adminSavePaymentMethod(db, claims, input);
     case "/v1/adminDeactivatePaymentMethod": return adminDeactivatePaymentMethod(db, claims, input);
+    case "/v1/adminPublishAnnouncement": return adminPublishAnnouncement(db, claims, input);
+    case "/v1/adminNotifyMatchPlayers": return adminNotifyMatchPlayers(db, claims, input);
+    case "/v1/markNotificationRead": return markNotificationRead(db, uid, input);
     default: fail(404, "Unknown backend operation.");
   }
 }
