@@ -5401,6 +5401,14 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         backgroundColor: AppColors.surface,
         actions: [
           IconButton(
+            icon: const Icon(Icons.receipt_long, color: AppColors.gold),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const WalletRequestHistoryScreen()),
+            ),
+            tooltip: 'Deposit / Withdrawal Requests',
+          ),
+          IconButton(
             icon: const Icon(Icons.history, color: AppColors.cyan),
             onPressed: () => Navigator.push(
               context,
@@ -5931,6 +5939,104 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: c),
         ),
       ],
+    );
+  }
+}
+
+class WalletRequestHistoryScreen extends StatelessWidget {
+  const WalletRequestHistoryScreen({super.key});
+
+  Widget _requestList(String collection, bool isDeposit, String emptyText) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const Center(child: Text('Please sign in.'));
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection(collection)
+          .where('userId', isEqualTo: user.uid)
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text('Could not load request history.', style: TextStyle(color: AppColors.textSecondary)));
+        }
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        if (snapshot.data!.docs.isEmpty) return Center(child: Text(emptyText, style: const TextStyle(color: AppColors.textSecondary)));
+        return ListView.builder(
+          padding: const EdgeInsets.all(14),
+          itemCount: snapshot.data!.docs.length,
+          itemBuilder: (context, index) {
+            final doc = snapshot.data!.docs[index];
+            final data = doc.data();
+            final status = String(data['status'] ?? 'PENDING').toUpperCase();
+            final amount = (data['amount'] as num?)?.toStringAsFixed(0) ?? '0';
+            final rejected = status == 'REJECTED';
+            final complete = status == 'APPROVED' || status == 'COMPLETED';
+            final statusColor = rejected ? AppColors.red : (complete ? AppColors.green : AppColors.orange);
+            final dateValue = data['createdAt'] ?? data['timestamp'];
+            final dateText = dateValue is Timestamp ? dateValue.toDate().toString().substring(0, 16) : 'Date not available';
+            final reference = isDeposit ? String(data['utr'] ?? '') : String(data['upiId'] ?? '');
+            final reason = String(data['reviewReason'] ?? data['rejectReason'] ?? '').trim();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(child: Text(isDeposit ? 'DEPOSIT REQUEST' : 'WITHDRAWAL REQUEST',
+                      style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: statusColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                      child: Text(status, style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.w900)),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('$amount Coins', style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  Text('Request ID: ${doc.id}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                  Text('Date: $dateText', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                  if (reference.isNotEmpty) Text(isDeposit ? 'UTR: $reference' : 'UPI: $reference',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                  if (reason.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Admin Note: $reason', style: const TextStyle(color: AppColors.orange, fontSize: 11)),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('WALLET REQUEST HISTORY', style: TextStyle(fontWeight: FontWeight.w900)),
+          backgroundColor: AppColors.surface,
+          bottom: const TabBar(
+            indicatorColor: AppColors.cyan,
+            labelColor: AppColors.cyan,
+            unselectedLabelColor: AppColors.textSecondary,
+            tabs: [Tab(text: 'DEPOSITS'), Tab(text: 'WITHDRAWALS')],
+          ),
+        ),
+        body: TabBarView(children: [
+          _requestList('deposit_requests', true, 'No deposit requests yet.'),
+          _requestList('withdrawals', false, 'No withdrawal requests yet.'),
+        ]),
+      ),
     );
   }
 }
