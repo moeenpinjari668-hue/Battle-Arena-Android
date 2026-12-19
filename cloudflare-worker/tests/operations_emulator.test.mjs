@@ -272,7 +272,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("passbook", "BACKFILL_WIN_2", { userId: "player-2", type: "MATCH_WON", amount: 8, createdAt: new Date(now - 43200000) });
   const prizeBackfill = await dispatchProtectedOperation(env, "/v1/adminBackfillPrizeAnalytics", adminClaims, {});
   assert.equal(prizeBackfill.ok, true);
-  assert.equal(prizeBackfill.legacyPrizeDistributed, 18);
+  // Includes the 15 coins from the earlier settlement plus the 20 seeded legacy coins, less the 2 already tracked.
+  assert.equal(prizeBackfill.legacyPrizeDistributed, 33);
   assert.equal((await read("settings", "prize_analytics_backfill_v1")).data.status, "COMPLETED");
   const prizeRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillPrizeAnalytics", adminClaims, {});
   assert.equal(prizeRetry.alreadyCompleted, true);
