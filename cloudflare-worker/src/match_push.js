@@ -10,30 +10,6 @@ export function deriveJoinedRecipients(entries, matchId) {
     .filter((uid) => typeof uid === "string" && uid.length > 0))];
 }
 
-function cleanCredential(value, field) {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error("Published match secret is missing " + field + ".");
-  }
-  const cleaned = value.trim().replace(/[\r\n\u0000-\u001f\u007f]/g, " ").slice(0, 128);
-  if (!cleaned) throw new Error("Published match secret is invalid.");
-  return cleaned;
-}
-
-export function buildFcmMessage(token, matchId, matchTitle) {
-  return {
-    message: {
-      token,
-      notification: {
-        title: NOTIFICATION_TITLE,
-        body: `${String(matchTitle || "Battle Arena Match").trim().slice(0, 120)}\n\nRoom details are available. Open Battle Arena to view them securely.`,
-      },
-      // Room credentials are never included in notification previews or FCM data.
-      data: { type: "MATCH_ROOM_READY", matchId },
-      android: { priority: "high", ttl: "300s" },
-    },
-  };
-}
-
 function dbFor(env) {
   return new FirestoreRest({
     projectId: env.FIREBASE_PROJECT_ID,
