@@ -1,0 +1,43 @@
+name: Validate Battle Arena Feature Branch
+
+on:
+  push:
+    branches:
+      - feature/automated-notifications
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install backend dependencies
+        working-directory: functions
+        run: npm install --no-package-lock
+      - name: Backend syntax and unit tests
+        working-directory: functions
+        run: |
+          npm run lint
+          npm test
+
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.38.10'
+          channel: stable
+          cache: true
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+      - name: Analyze Flutter application
+        run: flutter analyze --no-pub
