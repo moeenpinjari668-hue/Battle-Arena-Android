@@ -135,10 +135,15 @@ export async function createPlayerProfile(env, uid, claims, input) {
           referredUid: uid, referrerUid, code: referralCode, bonus: 0,
           status: "PENDING", referredName: name, createdAt: new Date(),
         }));
+        const referralJoinBody = name + " joined Battle Arena using your referral code. Earn 5 Coins after their first match is completed.";
         writes.push(db.createWrite("notifications", "REF-JOIN-" + uid, {
           userId: referrerUid, title: "New Referral Joined!",
-          desc: name + " joined Battle Arena using your referral code. Earn 5 Coins after their first match is completed.",
-          cat: "REFERRAL", createdAt: new Date(),
+          desc: referralJoinBody, cat: "REFERRAL", createdAt: new Date(),
+        }));
+        writes.push(db.createWrite("push_notifications", "REF-JOIN-PUSH-" + uid, {
+          userIds: [referrerUid], target: "USERS", title: "New Referral Joined!",
+          body: referralJoinBody, matchId: null, status: "PENDING",
+          createdAt: new Date(), sourceEventId: "REF-JOIN-PUSH-" + uid,
         }));
         referralApplied = true;
         appliedReferrerUid = referrerUid;

@@ -334,6 +334,19 @@ async function adminReviewDeposit(db, claims, input) {
       writes.push(create(db, "passbook", "DEP-" + id, { userId: req.userId, type: "DEPOSIT", amount: value, title: "Deposit Approved", operationId: "DEP-" + id, createdAt: stamp() }));
       writes.push(create(db, "notifications", "DEP-" + id, { userId: req.userId, title: "Deposit Approved", desc: value + " Coins have been added to your wallet.", cat: "WALLET", createdAt: stamp() }));
     }
+    if (decision === "REJECT") writes.push(create(db, "notifications", "DEP-REJECT-" + id, {
+      userId: req.userId, title: "Deposit Rejected",
+      desc: "Your deposit request for " + amount(req.amount) + " Coins was rejected. " + reason,
+      cat: "WALLET", createdAt: stamp(),
+    }));
+    writes.push(create(db, "push_notifications", "DEP-PUSH-" + id, {
+      userIds: [req.userId], target: "USERS",
+      title: decision === "APPROVE" ? "Deposit Approved" : "Deposit Rejected",
+      body: decision === "APPROVE"
+        ? amount(req.amount) + " Coins have been added to your wallet."
+        : "Your deposit request for " + amount(req.amount) + " Coins was rejected. " + reason,
+      matchId: null, status: "PENDING", createdAt: stamp(), sourceEventId: "DEP-PUSH-" + id,
+    }));
     const status = decision === "APPROVE" ? "APPROVED" : "REJECTED";
     writes.push(update(db, "deposit_requests", id, { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
     const mirrorPatch = { status, reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" };
@@ -365,6 +378,14 @@ async function adminReviewWithdrawal(db, claims, input) {
     }
     writes.push(update(db, "withdrawals", id, { status: decision === "APPROVE" ? "COMPLETED" : "REJECTED", reviewedAt: stamp(), reviewReason: reason, rejectReason: decision === "REJECT" ? reason : "" }));
     writes.push(create(db, "notifications", "WDR-" + id, { userId: req.userId, title: decision === "APPROVE" ? "Withdrawal Approved" : "Withdrawal Rejected", desc: decision === "APPROVE" ? "Your withdrawal of " + value + " Coins has been processed." : "Your withdrawal was rejected and " + value + " Coins refunded. " + reason, cat: "WALLET", createdAt: stamp() }));
+    writes.push(create(db, "push_notifications", "WDR-PUSH-" + id, {
+      userIds: [req.userId], target: "USERS",
+      title: decision === "APPROVE" ? "Withdrawal Approved" : "Withdrawal Rejected",
+      body: decision === "APPROVE"
+        ? "Your withdrawal of " + value + " Coins has been processed."
+        : "Your withdrawal was rejected and " + value + " Coins refunded. " + reason,
+      matchId: null, status: "PENDING", createdAt: stamp(), sourceEventId: "WDR-PUSH-" + id,
+    }));
     writes.push(create(db, "wallet_operations", "WDR-REVIEW-" + id, { userId: req.userId, type: "WITHDRAWAL_" + decision, amount: value, createdAt: stamp() }));
     return { writes };
   });
@@ -567,6 +588,11 @@ async function adminCancelMatch(db, claims, input) {
             desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.",
             createdAt: stamp(),
           }),
+          create(db, "push_notifications", "CANCEL-PUSH-" + matchId + "-" + uid, {
+            userIds: [uid], target: "USERS", title: "Match Cancelled",
+            body: "Match " + matchId + " cancelled. " + total + " Coins refunded.",
+            matchId, status: "PENDING", createdAt: stamp(), sourceEventId: "CANCEL-PUSH-" + matchId + "-" + uid,
+          }),
         );
       }
       if (!writes.length) { committed = true; break; }
@@ -607,6 +633,7 @@ async function adminSettleMatch(db, claims, input) {
     results.set(uid, { kills, rank, prize });
   }
   let matchScheduleMs = 0;
+  const referralRewardRecipients = [];
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx);
     const settled = await db.get("result_settlements", matchId, tx);
@@ -714,6 +741,7 @@ async function adminSettleMatch(db, claims, input) {
     }
     for (const reward of pendingReferralRewards) {
       const claim = reward.claim.data;
+      referralRewardRecipients.push(reward.referrerUid);
       writes.push(update(db, "referral_claims", reward.referredUid, {
         status: "REWARDED", bonus: 5, rewardMatchId: matchId, rewardedAt: stamp(),
       }));
@@ -765,6 +793,15 @@ async function adminSettleMatch(db, claims, input) {
     return { writes };
   });
   await cancelPendingStartNotice(db, matchId, matchScheduleMs);
+  const prizeRecipients = [...results.entries()].filter(([, row]) => row.prize > 0).map(([uid]) => uid);
+  if (prizeRecipients.length) {
+    await queuePrivateMatchPush(db, "RESULT-PUSH-" + matchId, prizeRecipients,
+      "🏆 MATCH RESULT PUBLISHED", "Your match result and prize details are now available in Battle Arena.", matchId);
+  }
+  if (referralRewardRecipients.length) {
+    await queuePrivateMatchPush(db, "REF-PUSH-" + matchId, referralRewardRecipients,
+      "🎁 REFERRAL REWARD", "You earned 5 Coins because your referred player completed their first match.", matchId);
+  }
   // Trusted analytics projection is applied in bounded, idempotent batches.
   const settlement = await db.get("result_settlements", matchId);
   let projectionPending = false;
