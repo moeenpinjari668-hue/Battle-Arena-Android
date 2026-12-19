@@ -160,6 +160,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     matchId: "m-secret", roomId: "ROOM-2", roomPassword: "PASS-2",
   });
   assert.equal((await read("match_secrets", "m-secret")).data.roomId, "ROOM-2");
+  assert.equal((await read("room_ready_jobs", "m-secret")).data.status, "PENDING");
+  assert.equal((await read("room_ready_jobs", "m-secret")).data.scheduledAt.getTime(), now + 60000);
 
   await seed("matches", "m-cancel", { title: "Cancel Test", status: "UPCOMING", totalSlots: 2 });
   const debit = { system: 0, deposit: 5, winning: 0 };
