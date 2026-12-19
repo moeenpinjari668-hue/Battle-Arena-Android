@@ -6692,7 +6692,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 9, vsync: this);
+    _tabController = TabController(length: 11, vsync: this);
   }
 
   @override
@@ -7444,6 +7444,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             const Tab(icon: Icon(Icons.add_box), text: 'CREATE MATCH'),
             const Tab(icon: Icon(Icons.people), text: 'USERS'),
             const Tab(icon: Icon(Icons.qr_code), text: 'PAYMENT METHODS'),
+            const Tab(icon: Icon(Icons.analytics), text: 'ANALYTICS'),
+            const Tab(icon: Icon(Icons.card_giftcard), text: 'REFERRALS'),
           ],
         ),
       ),
@@ -8006,9 +8008,130 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
 
           // TAB 9: PAYMENT METHODS
           _buildPaymentMethodManager(),
+          // TAB 10: ANALYTICS
+          _buildAnalyticsDashboard(),
+          // TAB 11: REFERRAL MANAGEMENT
+          _buildReferralManagement(),
 
         ],
       ),
+    );
+  }
+
+  Widget _buildAnalyticsDashboard() {
+    final db=FirebaseFirestore.instance;
+    return ListView(padding:const EdgeInsets.all(16),children:[
+      const Text('LIVE PLATFORM FINANCIAL ANALYTICS',style:TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900)),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('deposit_requests').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Deposit analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now(); final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['timestamp']??d['createdAt'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final approved=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Deposits approved • lifetime','₹${sum(approved).toStringAsFixed(0)}'),
+            line('Approved deposit requests','${approved.length}'),
+            line('Pending deposit amount','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected deposit amount','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Deposits submitted today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('withdrawals').snapshots(),
+        builder:(context,snap){
+          if(snap.hasError)return Text('Withdrawal analytics unavailable: ${snap.error}');
+          if(!snap.hasData)return const LinearProgressIndicator();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final rows=snap.data!.docs.map((d)=>d.data()).toList();
+          DateTime? dateOf(Map<String,dynamic> d){final v=d['createdAt']??d['timestamp'];return v is Timestamp?v.toDate():null;}
+          double sum(Iterable<Map<String,dynamic>> list)=>list.fold<double>(0,(a,d)=>a+((d['amount'] is num)?(d['amount'] as num).toDouble():0));
+          final todayRows=rows.where((d){final t=dateOf(d);return t!=null&&!t.isBefore(today);}).toList();
+          final paid=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='COMPLETED'||(d['status']??'').toString().toUpperCase()=='APPROVED').toList();
+          final pending=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='PENDING').toList();
+          final rejected=rows.where((d)=>(d['status']??'').toString().toUpperCase()=='REJECTED').toList();
+          Widget line(String label,String value)=>Card(color:AppColors.surface,child:ListTile(title:Text(label),trailing:Text(value,style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+          return Column(children:[
+            line('Withdrawals paid • lifetime','₹${sum(paid).toStringAsFixed(0)}'),
+            line('Pending withdrawals','₹${sum(pending).toStringAsFixed(0)} • ${pending.length} requests'),
+            line('Rejected withdrawals','₹${sum(rejected).toStringAsFixed(0)} • ${rejected.length} requests'),
+            line('Withdrawal requests today','₹${sum(todayRows).toStringAsFixed(0)} • ${todayRows.length} requests'),
+          ]);
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('users').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final users=snap.data!.docs.map((d)=>d.data()).toList();
+          final fresh=users.where((u){final v=u['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Registered users • total / today'),trailing:Text('${users.length} / $fresh',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+        stream:db.collection('referral_claims').snapshots(),
+        builder:(context,snap){
+          if(!snap.hasData)return const SizedBox.shrink();
+          final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
+          final claims=snap.data!.docs.map((d)=>d.data()).toList();
+          final countToday=claims.where((d){final v=d['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
+          final bonus=claims.fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
+          return Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus • total / today count'),trailing:Text('${bonus.toStringAsFixed(0)} / $countToday',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
+        },
+      ),
+      const Text('Totals are calculated from the currently readable Firestore request documents. Historical data missing timestamps is excluded from today totals.',style:TextStyle(fontSize:11,color:AppColors.textSecondary)),
+    ]);
+  }
+
+  Widget _buildReferralManagement() {
+    return StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('referral_claims').snapshots(),
+      builder: (context, snap) {
+        if (snap.hasError) return Center(child: Text('Referral data unavailable: ${snap.error}'));
+        if (!snap.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        final docs = snap.data!.docs.toList()..sort((a,b) {
+          final av = a.data()['createdAt']; final bv = b.data()['createdAt'];
+          final at = av is Timestamp ? av.millisecondsSinceEpoch : 0;
+          final bt = bv is Timestamp ? bv.millisecondsSinceEpoch : 0;
+          return bt.compareTo(at);
+        });
+        if (docs.isEmpty) return const Center(child: Text('No referral records found.'));
+        return ListView.builder(padding: const EdgeInsets.all(12), itemCount: docs.length, itemBuilder: (context,index) {
+          final claim = docs[index].data();
+          final referrerUid = (claim['referrerUid'] ?? '').toString();
+          final referredUid = (claim['referredUid'] ?? docs[index].id).toString();
+          return FutureBuilder<List<DocumentSnapshot<Map<String,dynamic>>>>(
+            future: Future.wait([
+              FirebaseFirestore.instance.collection('users').doc(referrerUid).get(),
+              FirebaseFirestore.instance.collection('users').doc(referredUid).get(),
+            ]),
+            builder: (context, users) {
+              final referrer = users.data != null ? (users.data![0].data() ?? {}) : <String,dynamic>{};
+              final referred = users.data != null ? (users.data![1].data() ?? {}) : <String,dynamic>{};
+              return Card(color: AppColors.surface, child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('REFERRAL • ${claim['bonus'] ?? 0} BONUS COINS', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 6),
+                Text('Referrer: ${referrer['name'] ?? 'Loading…'}  •  UID: $referrerUid'),
+                Text('Phone: ${referrer['phone'] ?? '—'}  •  Email: ${referrer['email'] ?? '—'}'),
+                const Divider(),
+                Text('Joined user: ${referred['name'] ?? 'Loading…'}  •  UID: $referredUid'),
+                Text('Phone: ${referred['phone'] ?? '—'}  •  Email: ${referred['email'] ?? '—'}'),
+                Text('Referral code: ${claim['code'] ?? '—'}'),
+                Text('Registration: ${claim['createdAt'] is Timestamp ? (claim['createdAt'] as Timestamp).toDate().toLocal().toString() : '—'}', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+              ])));
+            },
+          );
+        });
+      },
     );
   }
 
