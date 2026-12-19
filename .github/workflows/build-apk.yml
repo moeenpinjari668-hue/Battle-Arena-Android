@@ -2,7 +2,11 @@ name: Build Battle Arena APK
 
 on:
   workflow_dispatch:
-  push:
+  workflow_run:
+    workflows:
+      - Deploy Battle Arena Cloudflare Worker
+    types:
+      - completed
     branches:
       - main
 
@@ -11,6 +15,7 @@ permissions:
   
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     name: Build Signed Battle Arena APK
     runs-on: ubuntu-latest
 

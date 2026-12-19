@@ -8430,12 +8430,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         title: Text('USER DETAILS', style: TextStyle(color: AppColors.gold)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Name: ${d['name']}'), Text('Email: ${d['email']}'),
+          SelectableText('UID: ${doc.id}', style: const TextStyle(color: AppColors.cyan, fontSize: 11)),
           Text('Deposit: ${d['depositBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.gold)),
           Text('Winning: ${d['winningBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.green)),
           Text('System: ${d['systemBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.orange)),
           Text('Matches: ${d['totalMatches'] ?? 0}'), Text('Kills: ${d['totalKills'] ?? 0}'),
         ]),
         actions: [
+          TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: doc.id)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('User UID copied.'))); }, child: const Text('COPY UID')),
           TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST COINS')),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
         ]

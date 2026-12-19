@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   workflow_run:
     workflows:
-      - Deploy Battle Arena Cloudflare Worker
+      - Build Battle Arena APK
     types:
       - completed
     branches:
