@@ -878,7 +878,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       tx.update(state.ref, {
         winningBalance: amount(user.winningBalance || 0) + row.prize,
         totalBalance: walletTotals(user) + row.prize,
-        totalWonCoins: amount(user.totalWonCoins ?? user.winningBalance ?? 0) + row.prize,
+        totalWonCoins: amount(user.totalWonCoins || 0) + row.prize,
         totalKills: Number(user.totalKills || 0) + row.kills,
         totalWins: Number(user.totalWins || 0) + (row.prize > 0 ? 1 : 0)
       });
