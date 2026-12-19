@@ -606,7 +606,9 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
   const requestId = text(request.data?.requestId, 'requestId', 120);
   const decision = text(request.data?.decision, 'decision', 20).toUpperCase();
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
+  const transactionReference = String(request.data?.transactionReference || '').trim().slice(0, 120);
   if (!['APPROVE', 'REJECT'].includes(decision)) throw new HttpsError('invalid-argument', 'Invalid withdrawal decision.');
+  if (decision === 'APPROVE' && !transactionReference) throw new HttpsError('invalid-argument', 'Payout transaction reference is required.');
   const reqRef = db.collection('withdrawals').doc(requestId);
   const opRef = db.collection('wallet_operations').doc(`WDR-REVIEW-${requestId}`);
   await db.runTransaction(async (tx) => {
@@ -626,7 +628,13 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
     } else {
       tx.update(userRef, { totalWithdrawn: amount(user.totalWithdrawn || 0) + value });
     }
-    tx.update(reqRef, { status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED', reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
+    tx.update(reqRef, {
+      status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED',
+      reviewedAt: serverTime(),
+      reviewReason: reason,
+      rejectReason: decision === 'REJECT' ? reason : '',
+      transactionReference: decision === 'APPROVE' ? transactionReference : '',
+    });
     const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
     const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`;
     tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: withdrawalTitle, desc: withdrawalBody, cat: 'WALLET', createdAt: serverTime() });
