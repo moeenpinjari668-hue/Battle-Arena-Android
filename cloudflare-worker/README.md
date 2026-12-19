@@ -2,9 +2,9 @@
 
 ## Purpose
 
-This Worker is the proposed Firebase Spark-compatible backend for Battle Arena. Flutter calls the Worker with a Firebase Authentication ID token. The Worker verifies the token, checks the Firebase Admin custom claim for privileged operations, and uses a Cloudflare Worker secret to access Firestore REST and Firebase Cloud Messaging HTTP v1.
+This Worker is the Firebase Spark-compatible backend for Battle Arena. Flutter calls the Worker with a Firebase Authentication ID token. The Worker verifies the token, checks the Firebase Admin custom claim for privileged operations, and uses a Cloudflare Worker secret to access Firestore REST and Firebase Cloud Messaging HTTP v1.
 
-Firebase Cloud Functions are not required by this architecture. The Worker and its one-minute Cron are intended to replace the existing Firestore-trigger behavior without enabling Firebase Blaze.
+Firebase Cloud Functions are not required by this architecture. The Worker and its one-minute Cron replace the Firestore-trigger behavior.
 
 ## Implemented API surface
 
@@ -19,54 +19,45 @@ Admin routes require the verified Firebase custom claim `admin: true`. Player ro
 
 ## Firestore-trigger replacement
 
-Cloudflare Workers cannot subscribe directly to Firestore document triggers. The current implementation replaces the five existing trigger behaviors as follows:
+The Worker Cron runs every minute and processes bounded batches:
 
-1. **Push job dispatch:** the Cron claims up to 15 single-recipient `push_notifications` jobs in one transaction, or one larger job page of up to 15 recipients. A durable recipient cursor continues larger jobs over later Cron cycles. Cancellation, reschedule and room-ready jobs keep the original per-player document IDs so legacy triggers can safely race on the same claim. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent. The Worker and any still-active legacy Firebase trigger use the same transactional `PENDING → PROCESSING` claim, so only one can claim a job. The Worker resumes only jobs tagged `processor: "cloudflare"`; it never takes over a legacy function's untagged `PROCESSING` job. A Cloudflare page left in the `SENDING` state for more than five minutes is quarantined for review instead of resent.
-2. **New match:** authenticated create/clone operations write the match, global in-app notification, pending push job and `match_start_jobs/{matchId}` outbox record together. Reschedules reset the start-job schedule. Cron creates the start-soon notice when the match enters its configured lead window.
-3. **Match updates:** join operations atomically create threshold-based low-slot notices. Reschedule operations cancel the old pending start alert and create global/private notices. Cancellation refunds are processed in batches of 100 with refund markers and Firestore update-time preconditions; private notifications are created with deterministic per-player push jobs. Live, cancellation, settlement and soft-delete transitions cancel pending start jobs.
-4. **Room secrets:** `/v1/adminSaveMatchSecrets` writes a `room_ready_jobs/{matchId}` outbox record in the same transaction as the secret. Cron creates private in-app notices and matching per-player push jobs in batches of 100 when the match enters its five-minute room-access window. Room ID/password are not placed in those jobs.
-5. **User projection:** profile creation, result settlement and block/unblock operations update or remove the public `leaderboard` projection as part of their trusted Worker operations. There is no client-side user deletion operation in this app; if one is introduced, it must also remove the projection.
+1. Push jobs use transactional claims and deterministic job IDs to reduce duplicate delivery. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent.
+2. Match creation and rescheduling write durable `match_start_jobs` outbox records. Cron creates start-soon notices when the match enters its configured lead window.
+3. Join operations create threshold-based low-slot notices. Cancellation refunds use refund markers and Firestore update-time preconditions.
+4. Room-secret updates create `room_ready_jobs`; Cron creates notices when the room-access window opens. Room ID/password are not placed in push payloads.
+5. Profile creation, result settlement and block/unblock operations maintain the public leaderboard projection.
 
-The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready batch of up to 100 users, and up to 15 single-recipient push jobs (or one 15-recipient page of a larger job). This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
-
-## Firestore security
-
-The migration-branch Firestore Rules permit the app to read its required documents but deny direct client writes to Worker-owned collections such as matches, match secrets, match entries, roster, leaderboard, passbook, notifications and push jobs. This is necessary so Admin UI writes cannot bypass the Worker and omit notification/outbox work.
-
-These Rules have **not** been deployed. The Worker service account accesses Firestore through Google OAuth and bypasses client security rules. Review the Rules and run the emulator security tests before any production cutover.
+Large notification fan-outs are processed over multiple Cron cycles to stay within bounded per-invocation work. See source and tests for exact limits and state transitions.
 
 ## Required Cloudflare configuration
 
-- `FIREBASE_PROJECT_ID` is set in `wrangler.toml`.
-- Add `FIREBASE_SERVICE_ACCOUNT` as a Cloudflare Worker secret. It must be a service-account JSON document for project `moeen-3fe9f` with Firestore access and the Firebase Cloud Messaging API Admin role (`roles/firebasecloudmessaging.admin`).
+- `FIREBASE_PROJECT_ID` is set in `wrangler.toml` to `moeen-3fe9f`.
+- `FIREBASE_SERVICE_ACCOUNT` must be configured as a Cloudflare Worker secret. It must be a service-account JSON document for project `moeen-3fe9f` with Firestore access and Firebase Cloud Messaging HTTP v1 permissions.
+- `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` must be configured as GitHub Actions repository secrets for automated deployment.
+- `FIREBASE_SERVICE_ACCOUNT` must also be configured as a GitHub Actions repository secret so the deployment workflow can sync it to the Worker.
 - Enable Firebase Cloud Messaging API (HTTP v1) in the associated Google Cloud project.
-- Never commit or print the service-account JSON or private key.
-- No Cloudflare Queue binding is required. Scheduled Cron is used instead. The Cron interval is one minute. `match_start_jobs` and `room_ready_jobs` are durable outboxes; push jobs store a recipient cursor so delivery continues across invocations.
+- Never commit or print service-account JSON or private keys.
 
 ## Deployment and cutover status
 
-This is a draft migration branch and draft PR. **The Worker has not been deployed, Firestore Rules have not been deployed, and production Firebase data has not been changed.** The existing deployed Worker endpoint may still be running older code.
+The deployment workflow is `.github/workflows/deploy-cloudflare-worker.yml`. It validates the GitHub secrets, syncs `FIREBASE_SERVICE_ACCOUNT` to the Worker, deploys with Wrangler, and checks `/ready` for Firestore reachability.
 
-The repository does not currently contain an automated Cloudflare deployment workflow. Deployment must be performed from an authenticated Wrangler session after verifying the Worker secret and account quotas:
+The latest recorded deployment attempt reached credential validation but failed while syncing the Firebase service-account secret because Cloudflare returned `Invalid access token` (error code `9109`). The Worker deploy and live readiness check were therefore skipped. A valid Cloudflare API token with permission to manage Workers and Worker secrets is required before retrying this workflow.
 
-```bash
-cd cloudflare-worker
-npx wrangler deploy
-```
+Firebase production rules/indexes deployment is handled separately by `.github/workflows/deploy-firebase-production.yml`. That workflow deploys Firestore rules and indexes only; it does not deploy Cloud Functions or modify application collections. It must run successfully before claiming production rules/indexes are deployed.
 
-Before switching production traffic:
+Do not switch production traffic or disable any legacy notification processor until the Worker is deployed, `/ready` reports Firestore reachable, Firebase rules/indexes are deployed, and controlled end-to-end tests confirm that only one notification processor is active. Passing CI alone does not prove live FCM delivery or production data integrity.
 
-1. Deploy and smoke-test the Worker in a controlled window.
-2. Confirm `FIREBASE_SERVICE_ACCOUNT` and FCM authorization without exposing the key.
-3. Disable the legacy GitHub scheduled workflow `.github/workflows/send-match-notifications.yml` at the same cutover; otherwise it may race the Worker and send duplicate notifications.
-4. Deploy Firestore Rules and indexes manually using the workflow-dispatch-only Firebase Rules workflow. It no longer deploys Cloud Functions.
-5. Verify match create/edit/clone/delete/live, reschedule, cancellation/refunds, low-slot alerts, room-ready notices, push-job status handling and leaderboard projection with test accounts.
-6. Only after backend validation, manually run the signed APK workflow. It creates an artifact only and does not publish a GitHub release.
+## Data preservation and safety
+
+The Worker migration is designed to preserve existing application records. Firestore rules deny client-side deletion for users, matches, match entries, passbook, leaderboard, notifications and push jobs. Match removal is implemented as a soft-delete operation. Wallet, deposit, withdrawal and referral state changes use trusted backend operations and idempotency/refund markers.
+
+These code-level protections do not prove that production data is unchanged or complete. A production preservation check requires read-only reconciliation of existing user counts, wallet balances, payment requests, match history, referrals and admin roles against a pre-deployment snapshot. No production data reset or bulk deletion should be run as part of this deployment.
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 15 recipients per minute; a 300-recipient job therefore takes approximately 20 Cron cycles. Room-ready notices and per-player push jobs are created in batches of 100, so 300 participants require approximately three cycles to enqueue. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
+This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is intentionally bounded per Cron invocation; large jobs take multiple cycles.
 
 ## Validation
 
-The migration workflow checks Flutter `SecureBackend`, JavaScript syntax, Worker unit/contract tests and Firestore Emulator parity tests. It also runs Firestore Rules security tests. Passing CI does not prove live FCM delivery or production Worker configuration; those require controlled deployment verification.
+The migration workflow checks Flutter `SecureBackend`, JavaScript syntax, Worker unit/contract tests and Firestore Emulator parity/security tests. Passing CI does not prove live FCM delivery, production Worker configuration, deployed Firestore rules/indexes, or production data preservation; those require controlled deployment and read-only reconciliation.
