@@ -575,13 +575,21 @@ bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
   final selected = _normalizeModeKey(mode.title);
   final matchMode = _normalizeModeKey(match.mode);
   final matchTitle = _normalizeModeKey(match.title);
+
+  // Lone Wolf must never absorb CS 1v1 / OneTap results through a loose
+  // banner or substring match. Match only explicit Lone Wolf identifiers.
+  if (selected == _normalizeModeKey('Lone Wolf 10₹ Tournament')) {
+    return matchMode == 'lw' ||
+        matchMode.contains('lonewolf') ||
+        matchTitle.contains('lonewolf');
+  }
+
   if (match.banner == mode.banner || matchMode == selected || matchTitle == selected) return true;
   if (matchTitle.contains(selected) || selected.contains(matchTitle)) return true;
 
   final aliases = <String, List<String>>{
     'Solo Survival Bermuda': ['solo', 'survival', 'solosurvival', 'bermuda'],
     'Duo BR Full Map Tournament': ['duo', 'duobr', 'brfullmap'],
-    'Lone Wolf 10₹ Tournament': ['lonewolf', 'lw'],
     'CS 1v1 OneTap Tournament': ['cs1v1onetap', 'onetap', 'onetap1v1'],
     'Clash Squad 1v1 Tournament': ['clashsquad1v1', 'cs1v1'],
     'LW Headshot Tournament': ['lwheadshot', 'headshot'],
@@ -3277,7 +3285,12 @@ class ModeContestsScreen extends StatelessWidget {
 
             final ongoing = myModeMatches.where((m) => m.status == 'ONGOING').toList();
             final upcoming = myModeMatches.where((m) => m.status == 'UPCOMING').toList();
-            final resulted = myModeMatches.where((m) => m.status == 'RESULTED').toList();
+            final resulted = myModeMatches.where((m) => m.status == 'RESULTED').toList()
+              ..sort((a, b) {
+                final aTime = _parseMatchTime(a.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                final bTime = _parseMatchTime(b.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                return bTime.compareTo(aTime);
+              });
 
             return TabBarView(
               children: [
@@ -5969,6 +5982,143 @@ class PassbookScreen extends StatelessWidget {
   }
 }
 
+class AdminResultsList extends StatefulWidget {
+  const AdminResultsList({super.key});
+
+  @override
+  State<AdminResultsList> createState() => _AdminResultsListState();
+}
+
+class _AdminResultsListState extends State<AdminResultsList> {
+  static const int _pageSize = 10;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = [];
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  bool _loading = false;
+  bool _hasMore = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNextPage();
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+          .collection('matches')
+          .where('status', whereIn: ['RESULTED', 'CANCELLED'])
+          .orderBy('scheduledAt', descending: true)
+          .limit(_pageSize);
+      if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+      final page = await query.get();
+      if (!mounted) return;
+      setState(() {
+        _docs.addAll(page.docs);
+        if (page.docs.isNotEmpty) _lastDocument = page.docs.last;
+        _hasMore = page.docs.length == _pageSize;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_docs.isEmpty && _loading) {
+      return const Center(child: PremiumLoadingView(compact: true));
+    }
+    if (_docs.isEmpty && _error != null) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text('Results could not be loaded: $_error', style: const TextStyle(color: AppColors.textSecondary)),
+      ));
+    }
+    if (_docs.isEmpty) {
+      return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
+    }
+
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _docs.length + (_hasMore || _loading || _error != null ? 1 : 0),
+      itemBuilder: (ctx, i) {
+        if (i == _docs.length) {
+          if (_error != null) {
+            return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING RESULTS'));
+          }
+          if (_loading) {
+            return const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator()));
+          }
+          return Center(child: TextButton.icon(
+            onPressed: _loadNextPage,
+            icon: const Icon(Icons.expand_more),
+            label: const Text('LOAD NEXT 10 RESULTS'),
+          ));
+        }
+
+        final doc = _docs[i];
+        final data = doc.data();
+        final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
+        final match = TournamentMatch(
+          id: doc.id,
+          title: data['title'] ?? '',
+          mode: data['mode'] ?? '',
+          map: data['map'] ?? '',
+          version: 'FF MAX',
+          banner: data['banner'] ?? modeData.banner,
+          prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+          perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+          entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+          totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
+          filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+          matchTime: data['matchTime'] ?? '',
+          status: data['status'] ?? 'UPCOMING',
+          roomId: data['roomId'] ?? 'TBD',
+          roomPassword: data['roomPassword'] ?? 'TBD',
+          rejectReason: data['cancelReason'],
+          resultTime: data['resultTime'],
+          resultNote: data['resultNote'],
+        );
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.gold.withOpacity(0.5)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${match.title} • ${match.id}', style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900, fontSize: 13)),
+                  Text(match.status == 'CANCELLED'
+                      ? 'CANCELLED • ${match.rejectReason ?? 'No reason saved'}'
+                      : 'Match time: ${match.matchTime}',
+                    style: const TextStyle(fontSize: 11, color: AppColors.gold)),
+                  Text('Prize Pool: ${match.prizePool} Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ],
+              )),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                icon: const Icon(Icons.visibility, size: 16),
+                label: const Text('VIEW RESULT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultDetailScreen(match: match))),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class AdminScreen extends StatefulWidget {
   const AdminScreen({super.key});
   @override
@@ -7061,44 +7211,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             ),
           ),
 
-          // TAB 5: RESULTS
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('matches').snapshots(),
-            builder: (context, snapshot) {
-              final pendingMatches = <TournamentMatch>[];
-              if (snapshot.hasData) {
-                for (var doc in snapshot.data!.docs) {
-                  final data = doc.data() as Map<String, dynamic>;
-                  if (data['status'] == 'RESULTED' || data['status'] == 'CANCELLED') {
-                    final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
-                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
-                  }
-                }
-              }
-
-              if (pendingMatches.isEmpty) return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: pendingMatches.length,
-                itemBuilder: (ctx, i) {
-                  final m = pendingMatches[i];
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gold.withOpacity(0.5))),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${m.title} • ${m.id}', style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900, fontSize: 13)), Text(m.status == 'CANCELLED' ? 'CANCELLED • ${m.rejectReason ?? 'No reason saved'}' : 'Published: ${m.resultTime ?? 'Time not recorded'}', style: const TextStyle(fontSize: 11, color: AppColors.gold)), Text('Prize Pool: ${m.prizePool} Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))])),
-                        ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black), icon: const Icon(Icons.visibility, size: 16), label: const Text('VIEW RESULT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultDetailScreen(match: m)))),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
-          ),
+          // TAB 5: RESULTS — cursor-paginated, ten records at a time.
+          const AdminResultsList(),
 
           // TAB 6: SUPPORT
           StreamBuilder<QuerySnapshot>(
@@ -7160,6 +7274,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
                   if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
                   try {
+                    final parsedSchedule = _parseMatchTime(_createTimeCtrl.text.trim());
+                    if (parsedSchedule == null) {
+                      throw Exception('Match time format is not recognized. Use e.g. Today, 09:00 PM or Tomorrow, 09:00 PM.');
+                    }
+                    if (!parsedSchedule.isAfter(DateTime.now())) {
+                      throw Exception('Match time must be in the future.');
+                    }
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
@@ -7168,7 +7289,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      'matchTime': _createTimeCtrl.text.trim(),
+                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                      'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD',
+                      'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -7540,7 +7665,11 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
+              stream: FirebaseFirestore.instance
+                  .collection('leaderboard')
+                  .orderBy(_selectedFilter == 0 ? 'totalKills' : 'totalWonCoins', descending: true)
+                  .limit(50)
+                  .snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
@@ -7952,10 +8081,19 @@ class MyMatchesScreen extends StatelessWidget {
                   }
                 }
 
+                final historyMatches = myMatches
+                    .where((m) => m.status == 'RESULTED' || m.status == 'CANCELLED')
+                    .toList()
+                  ..sort((a, b) {
+                    final aTime = _parseMatchTime(a.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    final bTime = _parseMatchTime(b.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    return bTime.compareTo(aTime);
+                  });
+
                 return TabBarView(children: [
                   _buildMatchList(myMatches.where((m) => m.status == 'UPCOMING').toList(), 'No upcoming matches.'),
                   _buildMatchList(myMatches.where((m) => m.status == 'ONGOING').toList(), 'No live matches currently.'),
-                  _buildMatchHistory(context, myMatches.where((m) => m.status == 'RESULTED' || m.status == 'CANCELLED').toList()),
+                  _buildMatchHistory(context, historyMatches),
                 ]);
               },
             );
