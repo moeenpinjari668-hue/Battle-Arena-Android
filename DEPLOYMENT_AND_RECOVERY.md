@@ -41,6 +41,13 @@ GOOGLE_APPLICATION_CREDENTIALS=/secure/path/service-account.json node scripts/pr
 
 The admin must refresh the ID token by signing out and signing back in. Never use an email address or a password embedded in the APK as proof of admin authorization.
 
+## Notification rollout notes
+
+- The updated admin ALERTS tab uses the trusted `adminPublishAnnouncement` and `adminNotifyMatchPlayers` callable functions in `asia-south1`. Deploy the matching Functions source before using these admin actions.
+- Announcement history uses a composite Firestore index on `notifications(userId, cat, createdAt DESC)`. Deploy `firestore.indexes.json` with explicit owner approval before relying on that history query.
+- Push delivery is queued through `push_notifications` and dispatched by `dispatchPushNotification`. The scheduled GitHub fallback also requires the repository secret `FIREBASE_SERVICE_ACCOUNT`; verify that secret exists before depending on scheduled delivery.
+- The admin ALERTS tab now displays the latest 30 push-job statuses. `PROCESSING` means a job is currently claimed; `PARTIAL` means at least one token failed. Do not blindly retry ambiguous failures because some devices may already have received the message.
+
 ## Data safety
 
 - No production data, Firestore Rules, Auth claims, Cloud Functions or Firebase configuration was deployed/changed by this local patch.
