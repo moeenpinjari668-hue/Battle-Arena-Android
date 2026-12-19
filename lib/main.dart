@@ -3250,6 +3250,7 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
   QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
   bool _loading = false;
   bool _hasMore = true;
+  bool _allResultsLoaded = false;
   Object? _error;
 
   @override
@@ -6451,6 +6452,37 @@ class _AdminResultsListState extends State<AdminResultsList> {
     }
   }
 
+  Future<void> _loadAllForFilters() async {
+    if (_allResultsLoaded) return;
+    // Wait for the initial 10-item page to finish before replacing it with
+    // the complete admin result set used by global search and filters.
+    while (_loading && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+    }
+    if (!mounted || _allResultsLoaded) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      final snapshot = await FirebaseFirestore.instance
+          .collection('matches')
+          .where('status', whereIn: ['RESULTED', 'CANCELLED'])
+          .orderBy('scheduledAt', descending: true)
+          .get();
+      if (!mounted) return;
+      setState(() {
+        _docs
+          ..clear()
+          ..addAll(snapshot.docs);
+        _lastDocument = snapshot.docs.isEmpty ? null : snapshot.docs.last;
+        _hasMore = false;
+        _allResultsLoaded = true;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e; _loading = false; });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_docs.isEmpty && _loading) {
@@ -6475,7 +6507,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
           child: TextField(
             controller: _searchCtrl,
             decoration: InputDecoration(
-              hintText: 'Search Match ID or Title',
+              hintText: 'Search Match ID or Title (press enter for all results)',
               prefixIcon: const Icon(Icons.search, color: AppColors.cyan),
               suffixIcon: _searchQuery.isEmpty ? null : IconButton(
                 icon: const Icon(Icons.clear),
@@ -6486,6 +6518,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
             ),
             onChanged: (value) => setState(() => _searchQuery = value.trim().toLowerCase()),
+            onSubmitted: (_) => _loadAllForFilters(),
           ),
         ),
         Padding(
@@ -6497,7 +6530,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Mode', filled: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                 items: modes.map((mode) => DropdownMenuItem(value: mode, child: Text(mode == 'ALL' ? 'ALL MODES' : mode, overflow: TextOverflow.ellipsis))).toList(),
-                onChanged: (value) => setState(() => _modeFilter = value ?? 'ALL'),
+                onChanged: (value) { setState(() => _modeFilter = value ?? 'ALL'); _loadAllForFilters(); },
               )),
               const SizedBox(width: 8),
               Expanded(child: DropdownButtonFormField<String>(
@@ -6510,7 +6543,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
                   DropdownMenuItem(value: '30', child: Text('LAST 30 DAYS')),
                   DropdownMenuItem(value: '90', child: Text('LAST 90 DAYS')),
                 ],
-                onChanged: (value) => setState(() => _dateFilter = value ?? 'ALL'),
+                onChanged: (value) { setState(() => _dateFilter = value ?? 'ALL'); _loadAllForFilters(); },
               )),
             ],
           ),
