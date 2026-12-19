@@ -625,18 +625,25 @@ exports.adminNotifyMatchPlayers = onCall({ region: REGION }, async (request) => 
     if (!userIds.length) throw new HttpsError('failed-precondition', 'No joined players were found for this match.');
     if (userIds.length > 200) throw new HttpsError('resource-exhausted', 'This match has too many recipients for one announcement.');
     recipientCount = userIds.length;
-    for (const uid of userIds) {
+    const refs = userIds.map((uid) => {
       const id = `ADMIN-MATCH-${operationId}-${uid}`;
-      const noticeRef = allNotificationRef(id);
-      const jobRef = pushJobRef(id);
-      tx.create(noticeRef, {
-        userId: uid, title, desc: completeBody, cat: 'MATCH', color: 'gold',
+      return {
+        uid, id,
+        noticeRef: allNotificationRef(id),
+        jobRef: pushJobRef(id),
+      };
+    });
+    const existing = await Promise.all(refs.flatMap((item) => [tx.get(item.noticeRef), tx.get(item.jobRef)]));
+    for (let index = 0; index < refs.length; index += 1) {
+      const item = refs[index];
+      if (!existing[index * 2].exists) tx.create(item.noticeRef, {
+        userId: item.uid, title, desc: completeBody, cat: 'MATCH', color: 'gold',
         matchId, read: false, createdAt: serverTime(), createdBy: adminUid,
       });
-      tx.create(jobRef, {
-        title, body: completeBody, target: 'USERS', userIds: [uid], matchId,
+      if (!existing[index * 2 + 1].exists) tx.create(item.jobRef, {
+        title, body: completeBody, target: 'USERS', userIds: [item.uid], matchId,
         status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
-        sourceEventId: id,
+        sourceEventId: item.id,
       });
     }
   });
