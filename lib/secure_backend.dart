@@ -61,8 +61,18 @@ class SecureBackend {
     await _call('adminReviewDeposit', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
   }
 
-  Future<void> adminReviewWithdrawal({required String requestId, required bool approve, String reason = ''}) async {
-    await _call('adminReviewWithdrawal', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
+  Future<void> adminReviewWithdrawal({
+    required String requestId,
+    required bool approve,
+    String reason = '',
+    String transactionReference = '',
+  }) async {
+    await _call('adminReviewWithdrawal', {
+      'requestId': requestId,
+      'decision': approve ? 'APPROVE' : 'REJECT',
+      'reason': reason,
+      'transactionReference': transactionReference,
+    });
   }
 
   Future<void> adminSetUserBlocked({required String userId, required bool blocked, String reason = ''}) async {
