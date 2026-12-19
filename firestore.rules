@@ -95,6 +95,10 @@ service cloud.firestore {
       allow get, list: if admin() || notificationAllowed();
       allow create, update, delete: if admin();
     }
+    match /notification_reads/{id} {
+      allow get, list: if admin() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
     match /push_notifications/{id} { allow read, write: if admin(); }
     match /admin_logs/{id} { allow read, write: if admin(); }
     match /settings/{id} {

@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -72,6 +72,314 @@ function rateWindow(snapshot, limit, label) {
 
 // Creates a private player profile and unique referral-code index. Referral bonus,
 // passbook and notification are part of the same transaction and can only be granted once.
+
+function pushJobRef(id) {
+  return db.collection('push_notifications').doc(String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180));
+}
+function allNotificationRef(id) {
+  return db.collection('notifications').doc(String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180));
+}
+async function queueGlobalNotice(id, title, body, matchId = '') {
+  const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180);
+  await db.runTransaction(async (tx) => {
+    const noticeRef = allNotificationRef(safeId);
+    const jobRef = pushJobRef(safeId);
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId: 'ALL', title, desc: body, cat: 'MATCH', color: 'cyan',
+      matchId: matchId || null, read: false, createdAt: serverTime(),
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'ALL', userIds: [], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: safeId,
+    });
+  });
+}
+async function queuePrivateNotice(id, userId, title, body, matchId = '') {
+  const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180);
+  await db.runTransaction(async (tx) => {
+    const noticeRef = allNotificationRef(safeId);
+    const jobRef = pushJobRef(safeId);
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId, title, desc: body, cat: 'MATCH', color: 'gold',
+      matchId: matchId || null, read: false, createdAt: serverTime(),
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'USERS', userIds: [userId], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: safeId,
+    });
+  });
+}
+async function queuePrivatePush(id, userId, title, body, matchId = '') {
+  const jobRef = pushJobRef(id);
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(jobRef);
+    if (existing.exists) return;
+    tx.create(jobRef, {
+      title, body, target: 'USERS', userIds: [userId], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: String(id),
+    });
+  });
+}
+function parseLegacyMatchSchedule(matchTime, createdAt) {
+  const value = String(matchTime || '').trim();
+  const time = /(\d{1,2})[:.](\d{2})\s*([ap]m)?/i.exec(value);
+  if (!time) return null;
+  let hour = Number(time[1]);
+  const minute = Number(time[2]);
+  const period = String(time[3] || '').toUpperCase();
+  if (period === 'PM' && hour !== 12) hour += 12;
+  if (period === 'AM' && hour === 12) hour = 0;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+  const explicit = /(20\d{2})[-/](\d{1,2})[-/](\d{1,2})/.exec(value);
+  let year, month, day;
+  if (explicit) {
+    year = Number(explicit[1]); month = Number(explicit[2]); day = Number(explicit[3]);
+  } else {
+    const base = createdAt && typeof createdAt.toDate === 'function' ? createdAt.toDate() : new Date();
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(base);
+    const part = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+    year = part('year'); month = part('month'); day = part('day');
+    const lower = value.toLowerCase();
+    let daysToAdd = lower.includes('tomorrow') ? 1 : 0;
+    if (!lower.includes('today') && !lower.includes('tonight') && !lower.includes('tomorrow')) {
+      const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+      const target = weekdays.findIndex((name) => lower.includes(name));
+      if (target >= 0) {
+        const baseWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+        daysToAdd = (target - baseWeekday + 7) % 7;
+        if (daysToAdd === 0) {
+          const baseDate = new Date(Date.UTC(year, month - 1, day, hour, minute));
+          const baseTime = createdAt && typeof createdAt.toMillis === 'function' ? createdAt.toMillis() : Date.now();
+          if (baseDate.getTime() - 330 * 60000 < baseTime) daysToAdd = 7;
+        }
+      }
+    }
+    const next = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+    year = next.getUTCFullYear(); month = next.getUTCMonth() + 1; day = next.getUTCDate();
+  }
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  // Convert India wall-clock time to UTC milliseconds.
+  return TS.fromMillis(Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000);
+}
+
+async function cancelPendingPushJob(id) {
+  const ref = pushJobRef(id);
+  const noticeRef = allNotificationRef(id);
+  await db.runTransaction(async (tx) => {
+    const [snap, noticeSnap] = await Promise.all([tx.get(ref), tx.get(noticeRef)]);
+    if (snap.exists && snap.data().status === 'PENDING') {
+      tx.update(ref, { status: 'CANCELLED', cancelledAt: serverTime() });
+      if (noticeSnap.exists) tx.delete(noticeRef);
+    }
+  });
+}
+async function participantIds(matchId) {
+  const snap = await db.collection('match_entries').where('matchId', '==', matchId).limit(300).get();
+  return [...new Set(snap.docs.map((doc) => doc.data().userId).filter(Boolean))];
+}
+async function deliverPushJob(event) {
+  const snap = event.data;
+  if (!snap) return;
+  const ref = snap.ref;
+  let job;
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists || fresh.data().status !== 'PENDING') return;
+    job = fresh.data();
+    tx.update(ref, { status: 'PROCESSING', processingAt: serverTime(), attempts: Number(job.attempts || 0) + 1 });
+  });
+  if (!job) return;
+
+  try {
+    let userDocs = [];
+    if (job.target === 'ALL') {
+      const users = await db.collection('users').where('fcmToken', '!=', '').get();
+      userDocs = users.docs;
+    } else {
+      let ids = [...new Set(Array.isArray(job.userIds) ? job.userIds.filter((v) => typeof v === 'string' && v) : [])];
+      if (typeof job.matchId === 'string' && job.matchId.trim()) {
+        const joined = new Set(await participantIds(job.matchId));
+        ids = ids.filter((uid) => joined.has(uid));
+      }
+      for (let i = 0; i < ids.length; i += 100) {
+        const refs = ids.slice(i, i + 100).map((uid) => db.collection('users').doc(uid));
+        if (refs.length) userDocs.push(...await db.getAll(...refs));
+      }
+    }
+    const tokenOwners = new Map();
+    for (const userDoc of userDocs) {
+      if (!userDoc.exists) continue;
+      const token = String(userDoc.data().fcmToken || '').trim();
+      if (token) tokenOwners.set(token, userDoc.ref);
+    }
+    const tokens = [...tokenOwners.keys()];
+    if (!tokens.length) {
+      await ref.update({ status: 'NO_TOKENS', sentAt: serverTime(), sentCount: 0 });
+      return;
+    }
+
+    let sentCount = 0;
+    let failureCount = 0;
+    const invalidRefs = [];
+    for (let i = 0; i < tokens.length; i += 500) {
+      const chunk = tokens.slice(i, i + 500);
+      const result = await admin.messaging().sendEachForMulticast({
+        tokens: chunk,
+        notification: { title: String(job.title || 'Battle Arena'), body: String(job.body || '') },
+        data: { matchId: String(job.matchId || ''), type: 'BATTLE_ARENA' },
+        android: { priority: 'high', notification: { channelId: 'high_importance_channel' } },
+      });
+      result.responses.forEach((response, index) => {
+        if (response.success) sentCount += 1;
+        else {
+          failureCount += 1;
+          const code = response.error?.code || '';
+          if (code.includes('registration-token-not-registered') || code.includes('invalid-registration-token')) {
+            const owner = tokenOwners.get(chunk[index]);
+            if (owner) invalidRefs.push(owner);
+          }
+        }
+      });
+    }
+    await Promise.all(invalidRefs.map((owner) => owner.update({
+      fcmToken: FV.delete(), fcmTokenUpdatedAt: serverTime(),
+    }).catch(() => {})));
+    await ref.update({
+      status: failureCount === 0 ? 'SENT' : 'PARTIAL',
+      sentCount, failureCount, sentAt: serverTime(),
+    });
+  } catch (error) {
+    // Do not auto-retry an ambiguous FCM send: it may have reached some
+    // devices before the network failed, and retrying could duplicate alerts.
+    await ref.update({
+      status: 'FAILED',
+      error: String(error?.message || error).slice(0, 500),
+      failedAt: serverTime(),
+    }).catch(() => {});
+    throw error;
+  }
+}
+
+exports.dispatchPushNotification = onDocumentCreated({
+  document: 'push_notifications/{jobId}', region: REGION, retry: true,
+}, deliverPushJob);
+
+exports.onMatchCreated = onDocumentCreated({
+  document: 'matches/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  const match = event.data?.data();
+  if (!match || String(match.status || '').toUpperCase() !== 'UPCOMING') return;
+  const id = event.params.matchId;
+  const title = String(match.title || 'New Match');
+  const body = `🔥 NEW MATCH AVAILABLE!\n\n⚔️ ${title}\n🎯 ${match.mode || 'Tournament Match'} • ${match.map || 'Map TBA'}\n🆔 MATCH #${id}\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!`;
+  await queueGlobalNotice(`MATCH-NEW-${id}`, '🔥 NEW MATCH AVAILABLE!', body, id);
+  const scheduled = match.scheduledAt?.toMillis?.();
+  if (scheduled) {
+    const mode = String(match.mode || '').toLowerCase();
+    const titleLower = title.toLowerCase();
+    const capacity = Number(match.totalSlots || 0);
+    const leadMinutes = mode.includes('bermuda') || titleLower.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
+    if (scheduled - Date.now() <= leadMinutes * 60000) {
+      await queueGlobalNotice(`MATCH-START-${id}-${scheduled}`, '⏳ MATCH STARTING SOON!',
+        `${title} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, id);
+    }
+  }
+});
+
+exports.onMatchUpdated = onDocumentWritten({
+  document: 'matches/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  if (!event.data?.before?.exists || !event.data?.after?.exists) return;
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  const id = event.params.matchId;
+  const oldStatus = String(before.status || '').toUpperCase();
+  const newStatus = String(after.status || '').toUpperCase();
+
+  if (newStatus === 'CANCELLED' && oldStatus !== 'CANCELLED') {
+    const cancelledSchedule = before.scheduledAt?.toMillis?.()
+      || parseLegacyMatchSchedule(before.matchTime, before.createdAt)?.toMillis?.() || 0;
+    if (cancelledSchedule) await cancelPendingPushJob(`MATCH-START-${id}-${cancelledSchedule}`);
+    await queueGlobalNotice(`MATCH-CANCELLED-${id}`, '❌ MATCH CANCELLED',
+      `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
+    const ids = await participantIds(id);
+    for (const uid of ids) {
+      await queuePrivatePush(`MATCH-CANCELLED-PUSH-${id}-${uid}`, uid, '❌ MATCH CANCELLED — REFUND UPDATE',
+        `Match ${after.title || id} was cancelled. Check your wallet history for the entry fee refund.`, id);
+    }
+    return;
+  }
+
+  const oldSchedule = before.scheduledAt?.toMillis?.()
+    || parseLegacyMatchSchedule(before.matchTime, before.createdAt)?.toMillis?.() || 0;
+  const newSchedule = after.scheduledAt?.toMillis?.()
+    || parseLegacyMatchSchedule(after.matchTime, after.createdAt)?.toMillis?.() || 0;
+  if (oldStatus === 'UPCOMING' && newStatus !== 'UPCOMING' && oldSchedule) {
+    await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
+  }
+  if (oldSchedule && newSchedule && oldSchedule !== newSchedule && newStatus === 'UPCOMING') {
+    await cancelPendingPushJob(`MATCH-START-${id}-${oldSchedule}`);
+    const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    await queueGlobalNotice(`MATCH-RESCHEDULED-${id}-${newSchedule}`, '📢 MATCH RESCHEDULED',
+      `${after.title || id} has a new match time: ${when}. Please check the app for details.`, id);
+    const joinedIds = await participantIds(id);
+    for (const uid of joinedIds) {
+      await queuePrivatePush(`MATCH-RESCHEDULED-PUSH-${id}-${newSchedule}-${uid}`, uid,
+        '📢 YOUR MATCH HAS BEEN RESCHEDULED',
+        `${after.title || id} has a new match time: ${when}. Please check Battle Arena for the updated schedule.`, id);
+    }
+    const mode = String(after.mode || '').toLowerCase();
+    const title = String(after.title || '').toLowerCase();
+    const capacity = Number(after.totalSlots || 0);
+    const leadMinutes = mode.includes('bermuda') || title.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
+    if (newSchedule - Date.now() <= leadMinutes * 60000) {
+      await queueGlobalNotice(`MATCH-START-${id}-${newSchedule}`, '⏳ MATCH STARTING SOON!',
+        `${after.title || id} starts soon. Map: ${after.map || 'TBA'}. Open Battle Arena and get ready!`, id);
+    }
+  }
+
+  if (newStatus !== 'UPCOMING' || oldStatus === 'CANCELLED' || newStatus === 'CANCELLED') return;
+  const capacity = Number(after.totalSlots || 0);
+  const oldFilled = Number(before.filledSlots || 0);
+  const newFilled = Number(after.filledSlots || 0);
+  if (newFilled <= oldFilled || capacity <= 0) return;
+  const remainingBefore = Math.max(0, capacity - oldFilled);
+  const remainingNow = Math.max(0, capacity - newFilled);
+  let thresholds = [];
+  if (capacity === 48) thresholds = [40, 25, 12, 5, 2, 1];
+  else if (capacity === 20) thresholds = [15, 10, 5, 2, 1];
+  else if (capacity === 10) thresholds = [7, 5, 3, 2, 1];
+  else if (capacity === 2) thresholds = [1];
+  for (const threshold of thresholds) {
+    if (remainingBefore > threshold && remainingNow <= threshold) {
+      await queueGlobalNotice(`MATCH-SLOTS-${id}-${threshold}`, '⚠️ SLOTS RUNNING OUT',
+        `Only ${remainingNow} slot(s) left in ${after.title || id}. Join before registration closes!`, id);
+    }
+  }
+});
+
+exports.onMatchSecretsWritten = onDocumentWritten({
+  document: 'match_secrets/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  if (!event.data?.after?.exists) return;
+  const id = event.params.matchId;
+  const matchSnap = await db.collection('matches').doc(id).get();
+  const scheduled = matchSnap.data()?.scheduledAt?.toMillis?.();
+  // Admin may configure credentials early; notify only when the app's
+  // five-minute room-access window has opened.
+  if (!scheduled || scheduled - Date.now() > 5 * 60000) return;
+  const ids = await participantIds(id);
+  for (const uid of ids) {
+    await queuePrivateNotice(`ROOM-READY-${id}-${uid}`, uid, '🔐 ROOM DETAILS RELEASED',
+      `Room details for ${id} are available. Open Battle Arena to view them securely.`, id);
+  }
+});
+
 exports.ensureProfile = onCall({ region: REGION }, async (request) => {
   const uid = requireAuth(request);
   const authUser = await admin.auth().getUser(uid);
@@ -114,7 +422,8 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
     tx.create(profileRef, {
       uid, name, username: name.toUpperCase(), email: authUser.email || '', phone,
       myReferralCode: ownCode, depositBalance: 0, winningBalance: 0, totalWonCoins: 0,
-      systemBalance: 0, totalBalance: 0, totalMatches: 0, totalWins: 0, totalKills: 0,
+      totalDeposited: 0, totalWithdrawn: 0,
+      systemBalance: 0, totalBalance: 0, totalMatches: 0, totalMatchesPlayed: 0, totalWins: 0, totalKills: 0,
       joinedMatches: [], role: authUser.customClaims?.admin === true ? 'admin' : 'player', isAdmin: authUser.customClaims?.admin === true, isBlocked: false,
       hasSeenTutorial: false, lastBonusDate: '', createdAt: serverTime()
     });
@@ -133,7 +442,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
       });
       tx.create(db.collection('notifications').doc(`REF-${uid}`), {
         userId: referrerRef.id, title: 'Referral Bonus! 🎁',
-        desc: `You earned 5 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
+        desc: `You earned 5 🪙 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
       });
       result.referralApplied = true;
     }
@@ -275,6 +584,75 @@ exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
   return { ok: true, requestId: resolvedRequestId };
 });
 
+exports.adminPublishAnnouncement = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const title = text(request.data?.title, 'title', 70);
+  const body = text(request.data?.body, 'body', 500);
+  const operationId = opId(request.data?.operationId);
+  const id = `ANNOUNCEMENT-${operationId}`;
+  const noticeRef = allNotificationRef(id);
+  const jobRef = pushJobRef(id);
+  await db.runTransaction(async (tx) => {
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId: 'ALL', title, desc: body, cat: 'SYSTEM', color: 'cyan',
+      read: false, createdAt: serverTime(), createdBy: adminUid,
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'ALL', userIds: [], matchId: null,
+      status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
+      sourceEventId: id, category: 'SYSTEM',
+    });
+  });
+  return { ok: true, announcementId: id };
+});
+
+exports.adminNotifyMatchPlayers = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const matchId = text(request.data?.matchId, 'matchId', 120);
+  const title = text(request.data?.title, 'title', 70);
+  const body = text(request.data?.body, 'body', 500);
+  const operationId = opId(request.data?.operationId);
+  const matchRef = db.collection('matches').doc(matchId);
+  const entriesQuery = db.collection('match_entries').where('matchId', '==', matchId).limit(201);
+  let recipientCount = 0;
+  await db.runTransaction(async (tx) => {
+    const [matchSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(entriesQuery)]);
+    if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
+    if (String(matchSnap.data().status || '').toUpperCase() === 'CANCELLED') {
+      throw new HttpsError('failed-precondition', 'Cannot notify players of a cancelled match.');
+    }
+    const matchTitle = String(matchSnap.data().title || matchId);
+    const completeBody = `${body}\n\nMatch: ${matchTitle}\nOpen the match details in Battle Arena to view room details when unlocked.`;
+    const userIds = [...new Set(entriesSnap.docs.map((doc) => doc.data().userId).filter((uid) => typeof uid === 'string' && uid))];
+    if (!userIds.length) throw new HttpsError('failed-precondition', 'No joined players were found for this match.');
+    if (userIds.length > 200) throw new HttpsError('resource-exhausted', 'This match has too many recipients for one announcement.');
+    recipientCount = userIds.length;
+    const refs = userIds.map((uid) => {
+      const id = `ADMIN-MATCH-${operationId}-${uid}`;
+      return {
+        uid, id,
+        noticeRef: allNotificationRef(id),
+        jobRef: pushJobRef(id),
+      };
+    });
+    const existing = await Promise.all(refs.flatMap((item) => [tx.get(item.noticeRef), tx.get(item.jobRef)]));
+    for (let index = 0; index < refs.length; index += 1) {
+      const item = refs[index];
+      if (!existing[index * 2].exists) tx.create(item.noticeRef, {
+        userId: item.uid, title, desc: completeBody, cat: 'MATCH', color: 'gold',
+        matchId, read: false, createdAt: serverTime(), createdBy: adminUid,
+      });
+      if (!existing[index * 2 + 1].exists) tx.create(item.jobRef, {
+        title, body: completeBody, target: 'USERS', userIds: [item.uid], matchId,
+        status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
+        sourceEventId: item.id,
+      });
+    }
+  });
+  return { ok: true, recipientCount };
+});
+
 exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
   requireAdmin(request);
   const requestId = text(request.data?.requestId, 'requestId', 120);
@@ -293,12 +671,27 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
     const userRef = db.collection('users').doc(req.userId);
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists) throw new HttpsError('not-found', 'Player profile not found.');
+    const value = amount(req.amount);
+    let depositTitle;
+    let depositBody;
     if (decision === 'APPROVE') {
-      const user = userSnap.data(); const value = amount(req.amount);
-      tx.update(userRef, { depositBalance: amount(user.depositBalance || 0) + value, totalBalance: walletTotals(user) + value });
+      const user = userSnap.data();
+      tx.update(userRef, {
+        depositBalance: amount(user.depositBalance || 0) + value,
+        totalBalance: walletTotals(user) + value,
+        totalDeposited: amount(user.totalDeposited || 0) + value,
+      });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
-      tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: 'Deposit Approved', desc: `${value} Coins have been added to your wallet.`, cat: 'WALLET', createdAt: serverTime() });
+      depositTitle = 'Deposit Approved';
+      depositBody = `${value} 🪙 Coins have been added to your Battle Arena wallet.`;
+    } else {
+      depositTitle = 'Deposit Rejected';
+      depositBody = reason
+        ? `Your deposit of ${value} 🪙 Coins was rejected. Reason: ${reason}`
+        : `Your deposit of ${value} 🪙 Coins was rejected. Please contact support if you need help.`;
     }
+    tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: depositTitle, desc: depositBody, cat: 'WALLET', createdAt: serverTime() });
+    tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: depositTitle, body: depositBody, status: 'PENDING', createdAt: serverTime() });
     const status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     tx.update(reqRef, { status, reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
     tx.set(mirrorRef, { status, reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' }, { merge: true });
@@ -312,7 +705,9 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
   const requestId = text(request.data?.requestId, 'requestId', 120);
   const decision = text(request.data?.decision, 'decision', 20).toUpperCase();
   const reason = String(request.data?.reason || '').trim().slice(0, 500);
+  const transactionReference = String(request.data?.transactionReference || '').trim().slice(0, 120);
   if (!['APPROVE', 'REJECT'].includes(decision)) throw new HttpsError('invalid-argument', 'Invalid withdrawal decision.');
+  if (decision === 'APPROVE' && !transactionReference) throw new HttpsError('invalid-argument', 'Payout transaction reference is required.');
   const reqRef = db.collection('withdrawals').doc(requestId);
   const opRef = db.collection('wallet_operations').doc(`WDR-REVIEW-${requestId}`);
   await db.runTransaction(async (tx) => {
@@ -325,13 +720,24 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
     const userSnap = await tx.get(userRef);
     if (!userSnap.exists) throw new HttpsError('not-found', 'Player profile not found.');
     const value = amount(req.amount);
+    const user = userSnap.data();
     if (decision === 'REJECT') {
-      const user = userSnap.data();
       tx.update(userRef, { winningBalance: amount(user.winningBalance || 0) + value, totalBalance: walletTotals(user) + value });
       tx.create(db.collection('passbook').doc(`WDR-REFUND-${requestId}`), { userId: req.userId, type: 'WITHDRAWAL_REFUND', amount: value, title: 'Withdrawal Rejected - Refund', operationId: `WDR-REFUND-${requestId}`, createdAt: serverTime() });
+    } else {
+      tx.update(userRef, { totalWithdrawn: amount(user.totalWithdrawn || 0) + value });
     }
-    tx.update(reqRef, { status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED', reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
-    tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: decision === 'APPROVE' ? 'Withdrawal Approved 💸' : 'Withdrawal Rejected', desc: decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`, cat: 'WALLET', createdAt: serverTime() });
+    tx.update(reqRef, {
+      status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED',
+      reviewedAt: serverTime(),
+      reviewReason: reason,
+      rejectReason: decision === 'REJECT' ? reason : '',
+      transactionReference: decision === 'APPROVE' ? transactionReference : '',
+    });
+    const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
+    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} 🪙 Coins has been processed.` : `Your withdrawal was rejected and ${value} 🪙 Coins refunded. ${reason}`;
+    tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: withdrawalTitle, desc: withdrawalBody, cat: 'WALLET', createdAt: serverTime() });
+    tx.create(pushJobRef(`WDR-${requestId}`), { userIds: [req.userId], target: 'USERS', title: withdrawalTitle, body: withdrawalBody, status: 'PENDING', createdAt: serverTime() });
     tx.create(opRef, { userId: req.userId, type: `WITHDRAWAL_${decision}`, amount: value, createdAt: serverTime() });
   });
   return { ok: true };
@@ -481,7 +887,7 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
       });
       tx.create(notificationRef, {
         userId: uid, title: 'Match Cancelled',
-        desc: `Match ${matchId} cancelled. ${value} Coins refunded.`, createdAt: serverTime(),
+        desc: `Match ${matchId} cancelled. ${value} 🪙 Coins refunded.`, createdAt: serverTime(),
       });
     });
   }
@@ -496,6 +902,119 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
     tx.update(matchRef, { status: 'CANCELLED', cancelReason: reason, cancelledAt: serverTime() });
   });
   return { ok: true, refundedParticipants: participants.size };
+});
+
+exports.adminBackfillPrizeAnalytics = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  const markerRef = db.collection('settings').doc('prize_analytics_backfill_v1');
+  const analyticsRef = db.collection('settings').doc('battle_arena_analytics');
+  const lock = await db.runTransaction(async (tx) => {
+    const [markerSnap, analyticsSnap] = await Promise.all([tx.get(markerRef), tx.get(analyticsRef)]);
+    const marker = markerSnap.data() || {};
+    if (marker.status === 'COMPLETED') return { skip: true, completed: true };
+    if (marker.status === 'RUNNING' && marker.startedAt?.toMillis?.() > Date.now() - 10 * 60000) {
+      return { skip: true, running: true };
+    }
+    const startedAt = TS.now();
+    const baseTracked = amount(analyticsSnap.data()?.totalPrizeDistributed || 0);
+    tx.set(markerRef, { status: 'RUNNING', startedAt, baseTracked }, { merge: true });
+    return { skip: false, startedAt, baseTracked };
+  });
+  if (lock.skip) return { ok: true, alreadyCompleted: !!lock.completed, alreadyRunning: !!lock.running };
+
+  let cursor = null;
+  let scanned = 0;
+  let historicalTotal = 0;
+  try {
+    for (let pageNumber = 0; pageNumber < 50; pageNumber += 1) {
+      let query = db.collection('passbook')
+        .where('type', '==', 'MATCH_WON')
+        .where('createdAt', '<', lock.startedAt)
+        .orderBy('createdAt', 'asc')
+        .limit(400);
+      if (cursor) query = query.startAfter(cursor);
+      const page = await query.get();
+      if (page.empty) break;
+      for (const doc of page.docs) {
+        scanned += 1;
+        historicalTotal += amount(doc.data().amount || 0);
+      }
+      cursor = page.docs[page.docs.length - 1];
+      if (page.size < 400) break;
+    }
+    const legacyPrizeDistributed = Math.max(0, historicalTotal - Number(lock.baseTracked || 0));
+    await analyticsRef.set({
+      legacyPrizeDistributed,
+      legacyPrizeBackfilledAt: serverTime(),
+    }, { merge: true });
+    await markerRef.set({
+      status: 'COMPLETED', scanned, historicalTotal, legacyPrizeDistributed,
+      completedAt: serverTime(),
+    }, { merge: true });
+    return { ok: true, scanned, legacyPrizeDistributed };
+  } catch (error) {
+    await markerRef.set({ status: 'FAILED', error: String(error?.message || error).slice(0, 500) }, { merge: true }).catch(() => {});
+    throw error;
+  }
+});
+
+exports.markNotificationRead = onCall({ region: REGION }, async (request) => {
+  const uid = requireAuth(request);
+  const notificationId = text(request.data?.notificationId, 'notificationId', 180);
+  const [profileSnap, notificationSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    db.collection('notifications').doc(notificationId).get(),
+  ]);
+  if (!profileSnap.exists || !notificationSnap.exists) throw new HttpsError('not-found', 'Notification not found.');
+  const notification = notificationSnap.data();
+  if (notification.userId !== uid && notification.userId !== 'ALL') {
+    throw new HttpsError('permission-denied', 'This notification does not belong to your account.');
+  }
+  if (notification.userId === 'ALL') {
+    const createdAt = notification.createdAt;
+    const joinedAt = profileSnap.data().createdAt;
+    if (!createdAt || !joinedAt || createdAt.toMillis() < joinedAt.toMillis()) {
+      throw new HttpsError('permission-denied', 'This announcement is not available to your account.');
+    }
+  }
+  const readRef = db.collection('notification_reads').doc(hash(`${uid}|${notificationId}`));
+  await readRef.set({ userId: uid, notificationId, readAt: serverTime() }, { merge: true });
+  return { ok: true };
+});
+
+exports.adminBackfillMatchSchedules = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  const markerRef = db.collection('settings').doc('match_schedule_backfill_v1');
+  const marker = await markerRef.get();
+  if (marker.exists && marker.data().completed === true) return { ok: true, updated: 0, alreadyCompleted: true };
+
+  let cursor = null;
+  let scanned = 0;
+  let updated = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber += 1) {
+    let query = db.collection('matches').where('status', 'in', ['RESULTED', 'CANCELLED']).limit(400);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    const batch = db.batch();
+    let pageUpdates = 0;
+    for (const doc of page.docs) {
+      scanned += 1;
+      const data = doc.data();
+      if (data.scheduledAt && typeof data.scheduledAt.toMillis === 'function') continue;
+      const schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt) || data.createdAt || data.resultPublishedAt;
+      if (schedule && typeof schedule.toMillis === 'function') {
+        batch.update(doc.ref, { scheduledAt: schedule, scheduleBackfilledAt: serverTime() });
+        pageUpdates += 1;
+      }
+    }
+    if (pageUpdates > 0) await batch.commit();
+    updated += pageUpdates;
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 400) break;
+  }
+  await markerRef.set({ completed: true, scanned, updated, completedAt: serverTime() }, { merge: true });
+  return { ok: true, scanned, updated };
 });
 
 exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
@@ -513,9 +1032,12 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
   }
   const matchRef = db.collection('matches').doc(matchId);
   const settlementRef = db.collection('result_settlements').doc(matchId);
+  const analyticsRef = db.collection('settings').doc('battle_arena_analytics');
   const query = db.collection('match_entries').where('matchId', '==', matchId).limit(300);
   await db.runTransaction(async (tx) => {
-    const [matchSnap, settledSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(settlementRef), tx.get(query)]);
+    const [matchSnap, settledSnap, entriesSnap, analyticsSnap] = await Promise.all([
+      tx.get(matchRef), tx.get(settlementRef), tx.get(query), tx.get(analyticsRef),
+    ]);
     if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
     if (settledSnap.exists) return;
     if (String(matchSnap.data().status || '').toUpperCase() === 'RESULTED') throw new HttpsError('failed-precondition', 'This is a legacy RESULTED match without a settlement marker; reconcile before retrying.');
@@ -544,8 +1066,9 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       tx.update(state.ref, {
         winningBalance: amount(user.winningBalance || 0) + row.prize,
         totalBalance: walletTotals(user) + row.prize,
-        totalWonCoins: amount(user.totalWonCoins ?? user.winningBalance ?? 0) + row.prize,
+        totalWonCoins: amount(user.totalWonCoins || 0) + row.prize,
         totalKills: Number(user.totalKills || 0) + row.kills,
+        totalMatchesPlayed: Number(user.totalMatchesPlayed ?? user.totalMatches ?? 0) + 1,
         totalWins: Number(user.totalWins || 0) + (row.prize > 0 ? 1 : 0)
       });
       for (const doc of docs) tx.update(doc.ref, { kills: row.kills, prizeWon: row.prize, result: row.prize > 0 ? 'WIN' : 'LOSS', rank: row.rank, resultPublishedAt: serverTime() });
@@ -557,10 +1080,25 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       }, { merge: true });
       if (row.prize > 0) {
         tx.create(db.collection('passbook').doc(`WIN-${matchId}-${uid}`), { userId: uid, type: 'MATCH_WON', amount: row.prize, title: `Prize Won: ${title}`, operationId: `WIN-${matchId}-${uid}`, createdAt: serverTime() });
-        tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: 'Match Result Published!', desc: `You won ${row.prize} Coins in ${title}.`, cat: 'RESULT', color: 'green', createdAt: serverTime() });
+        const resultTitle = '🏆 CONGRATULATIONS, CHAMPION!';
+        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} 🪙 Coins. Your victory has been recorded in Battle Arena. 🦅`;
+        tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: resultTitle, desc: resultBody, cat: 'RESULT', color: 'green', createdAt: serverTime() });
+        tx.create(pushJobRef(`RESULT-${matchId}-${uid}`), { userIds: [uid], target: 'USERS', title: resultTitle, body: resultBody, matchId, status: 'PENDING', createdAt: serverTime() });
       }
     }
-    tx.update(matchRef, { status: 'RESULTED', resultTime: new Date().toISOString(), resultNote: note, updatedAt: serverTime() });
+    tx.update(matchRef, {
+      status: 'RESULTED',
+      resultTime: new Date().toISOString(),
+      resultPublishedAt: serverTime(),
+      resultNote: note,
+      updatedAt: serverTime(),
+    });
+    const prizeDistributed = [...results.values()].reduce((sum, row) => sum + row.prize, 0);
+    tx.set(analyticsRef, {
+      totalPrizeDistributed: amount(analyticsSnap.data()?.totalPrizeDistributed || 0) + prizeDistributed,
+      totalSettledMatches: Number(analyticsSnap.data()?.totalSettledMatches || 0) + 1,
+      updatedAt: serverTime(),
+    }, { merge: true });
     tx.create(settlementRef, { matchId, status: 'SETTLED', resultCount: results.size, settledAt: serverTime(), settledBy: request.auth.uid });
   });
   return { ok: true };

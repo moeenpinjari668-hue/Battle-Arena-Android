@@ -446,6 +446,7 @@ class TournamentMatch {
   bool isRoomRevealed;
   String? resultTime;
   String? resultNote;
+  DateTime? scheduledAt;
 
   TournamentMatch({
     required this.id,
@@ -468,6 +469,7 @@ class TournamentMatch {
     this.isRoomRevealed = false,
     this.resultTime,
     this.resultNote,
+    this.scheduledAt,
   }) : banner = normalizeTournamentBannerPath(banner);
 
   TournamentMatch copyWith({
@@ -490,6 +492,7 @@ class TournamentMatch {
     bool? isRoomRevealed,
     String? resultTime,
     String? resultNote,
+    DateTime? scheduledAt,
   }) {
     return TournamentMatch(
       id: id,
@@ -512,6 +515,7 @@ class TournamentMatch {
       isRoomRevealed: isRoomRevealed ?? this.isRoomRevealed,
       resultTime: resultTime ?? this.resultTime,
       resultNote: resultNote ?? this.resultNote,
+      scheduledAt: scheduledAt ?? this.scheduledAt,
     );
   }
 }
@@ -530,6 +534,7 @@ TournamentMatch applyMatchOverrides(TournamentMatch base, Map<String, dynamic>? 
     totalSlots: (data['totalSlots'] as num?)?.toInt() ?? base.totalSlots,
     filledSlots: (data['filledSlots'] as num?)?.toInt() ?? base.filledSlots,
     matchTime: (data['matchTime'] as String?) ?? base.matchTime,
+    scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : base.scheduledAt,
     status: (data['status'] as String?) ?? base.status,
     winner: (data['winner'] as String?) ?? base.winner,
     roomId: (data['roomId'] as String?) ?? base.roomId,
@@ -575,13 +580,21 @@ bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
   final selected = _normalizeModeKey(mode.title);
   final matchMode = _normalizeModeKey(match.mode);
   final matchTitle = _normalizeModeKey(match.title);
+
+  // Lone Wolf must never absorb CS 1v1 / OneTap results through a loose
+  // banner or substring match. Match only explicit Lone Wolf identifiers.
+  if (selected == _normalizeModeKey('Lone Wolf 10₹ Tournament')) {
+    return matchMode == 'lw' ||
+        matchMode.contains('lonewolf') ||
+        matchTitle.contains('lonewolf');
+  }
+
   if (match.banner == mode.banner || matchMode == selected || matchTitle == selected) return true;
   if (matchTitle.contains(selected) || selected.contains(matchTitle)) return true;
 
   final aliases = <String, List<String>>{
     'Solo Survival Bermuda': ['solo', 'survival', 'solosurvival', 'bermuda'],
     'Duo BR Full Map Tournament': ['duo', 'duobr', 'brfullmap'],
-    'Lone Wolf 10₹ Tournament': ['lonewolf', 'lw'],
     'CS 1v1 OneTap Tournament': ['cs1v1onetap', 'onetap', 'onetap1v1'],
     'Clash Squad 1v1 Tournament': ['clashsquad1v1', 'cs1v1'],
     'LW Headshot Tournament': ['lwheadshot', 'headshot'],
@@ -1896,9 +1909,9 @@ class _MainShellState extends State<MainShell> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _buildTutorialStep('1', 'Add Coins', 'Go to Wallet and add coins using UPI.'),
+                  _buildTutorialStep('1', 'Add 🪙 Coins', 'Go to Wallet and add 🪙 Coins using UPI.'),
                   _buildTutorialStep('2', 'Join Match', 'Select a match, pick your slot, and enter your IGN.'),
-                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win coins!'),
+                  _buildTutorialStep('3', 'Play & Win', 'Room ID & Pass unlock exactly 5 minutes before match. Play and win 🪙 Coins!'),
                   const SizedBox(height: 20),
                   SizedBox(
                     width: double.infinity,
@@ -2456,6 +2469,10 @@ DateTime? _parseMatchTime(String timeStr) {
   }
 }
 
+DateTime? _matchScheduleDate(TournamentMatch match) {
+  return match.scheduledAt ?? _parseMatchTime(match.matchTime);
+}
+
 bool _isMatchStarted(TournamentMatch match) {
   final matchTime = _parseMatchTime(match.matchTime);
   if (matchTime == null) return false;
@@ -2679,7 +2696,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final user = FirebaseAuth.instance.currentUser;
 
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+      stream: FirebaseFirestore.instance.collection('matches')
+          .where('status', whereIn: ['ONGOING', 'UPCOMING']).snapshots(),
       builder: (context, matchSnapshots) {
         final List<TournamentMatch> dynamicMatches = [];
 
@@ -2714,6 +2732,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
               filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
               matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+              scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
               status: currentStatus,
               roomId: data['roomId'] ?? 'TBD',
               roomPassword: data['roomPassword'] ?? 'TBD',
@@ -3159,8 +3178,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     String filter = 'UPCOMING';
                     if (_tabController.index == 0) filter = 'ONGOING';
                     if (_tabController.index == 2) filter = 'RESULTED';
+                    if (filter == 'RESULTED') {
+                      return PagedResultedMatchesList(
+                        freeOnly: _showOnlyFree,
+                        shrinkWrap: true,
+                      );
+                    }
 
                     var matches = dynamicMatches.where((m) => m.status == filter).toList();
+                    if (filter == 'RESULTED') {
+                      matches.sort((a, b) {
+                        final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                        final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                        return bTime.compareTo(aTime);
+                      });
+                    }
                     if (_showOnlyFree) {
                       matches = matches.where((m) => m.entryFee == 0).toList();
                     }
@@ -3196,6 +3228,145 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 }
 
+class PagedResultedMatchesList extends StatefulWidget {
+  final GameModeItem? mode;
+  final bool freeOnly;
+  final bool shrinkWrap;
+
+  const PagedResultedMatchesList({
+    super.key,
+    this.mode,
+    this.freeOnly = false,
+    this.shrinkWrap = false,
+  });
+
+  @override
+  State<PagedResultedMatchesList> createState() => _PagedResultedMatchesListState();
+}
+
+class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
+  static const int _pageSize = 10;
+  final List<TournamentMatch> _matches = [];
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  bool _loading = false;
+  bool _hasMore = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNextPage();
+  }
+
+  @override
+  void didUpdateWidget(covariant PagedResultedMatchesList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode?.title != widget.mode?.title || oldWidget.freeOnly != widget.freeOnly) {
+      _matches.clear();
+      _lastDocument = null;
+      _hasMore = true;
+      _error = null;
+      _loadNextPage();
+    }
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      while (_matches.length < _pageSize && _hasMore) {
+        Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+            .collection('matches')
+            .where('status', isEqualTo: 'RESULTED')
+            .orderBy('scheduledAt', descending: true)
+            .limit(_pageSize);
+        if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+        final page = await query.get();
+        if (page.docs.isEmpty) {
+          _hasMore = false;
+          break;
+        }
+        _lastDocument = page.docs.last;
+        if (page.docs.length < _pageSize) _hasMore = false;
+
+        for (final doc in page.docs) {
+          final data = doc.data();
+          final modeData = kGameModes.firstWhere(
+            (item) => item.title.toUpperCase() == (data['mode'] ?? '').toString().toUpperCase(),
+            orElse: () => kGameModes.first,
+          );
+          final match = TournamentMatch(
+            id: doc.id,
+            title: data['title'] ?? '',
+            mode: data['mode'] ?? '',
+            map: data['map'] ?? '',
+            version: data['version'] ?? 'FF MAX',
+            banner: data['banner'] ?? modeData.banner,
+            prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+            perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+            entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+            totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
+            filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+            matchTime: data['matchTime'] ?? '',
+            scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
+            status: data['status'] ?? 'RESULTED',
+            roomId: 'TBD',
+            roomPassword: 'TBD',
+            resultTime: data['resultTime'],
+            resultNote: data['resultNote'],
+          );
+          if (widget.freeOnly && match.entryFee != 0) continue;
+          if (widget.mode != null && !_matchBelongsToGameMode(match, widget.mode!)) continue;
+          _matches.add(match);
+          if (_matches.length >= _pageSize) break;
+        }
+      }
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_matches.isEmpty && _loading) {
+      return const Center(child: PremiumLoadingView(compact: true));
+    }
+    if (_matches.isEmpty && _error != null) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text('Results could not be loaded: $_error', style: const TextStyle(color: AppColors.textSecondary)),
+      ));
+    }
+    if (_matches.isEmpty) {
+      return const Center(child: Text('No resulted matches yet.', style: TextStyle(color: AppColors.textSecondary)));
+    }
+
+    return ListView.builder(
+      shrinkWrap: widget.shrinkWrap,
+      physics: widget.shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      itemCount: _matches.length + (_hasMore || _loading || _error != null ? 1 : 0),
+      itemBuilder: (context, index) {
+        if (index == _matches.length) {
+          if (_error != null) {
+            return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING RESULTS'));
+          }
+          if (_loading) {
+            return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+          }
+          return Center(child: TextButton.icon(
+            onPressed: _loadNextPage,
+            icon: const Icon(Icons.expand_more),
+            label: const Text('LOAD NEXT 10 RESULTS'),
+          ));
+        }
+        return TournamentMatchCard(match: _matches[index]);
+      },
+    );
+  }
+}
+
 class ModeContestsScreen extends StatelessWidget {
   final GameModeItem mode;
   const ModeContestsScreen({super.key, required this.mode});
@@ -3224,7 +3395,8 @@ class ModeContestsScreen extends StatelessWidget {
           ),
         ),
         body: StreamBuilder<QuerySnapshot>(
-          stream: FirebaseFirestore.instance.collection('matches').snapshots(),
+          stream: FirebaseFirestore.instance.collection('matches')
+            .where('status', whereIn: ['ONGOING', 'UPCOMING']).snapshots(),
           builder: (context, matchSnapshots) {
             final List<TournamentMatch> allDynamicMatches = [];
 
@@ -3251,6 +3423,7 @@ class ModeContestsScreen extends StatelessWidget {
                   totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
                   filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
                   matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+                  scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
                   status: data['status'] ?? 'UPCOMING',
                   roomId: data['roomId'] ?? 'TBD',
                   roomPassword: data['roomPassword'] ?? 'TBD',
@@ -3277,13 +3450,12 @@ class ModeContestsScreen extends StatelessWidget {
 
             final ongoing = myModeMatches.where((m) => m.status == 'ONGOING').toList();
             final upcoming = myModeMatches.where((m) => m.status == 'UPCOMING').toList();
-            final resulted = myModeMatches.where((m) => m.status == 'RESULTED').toList();
 
             return TabBarView(
               children: [
                 _buildMatchList(ongoing, 'No ongoing matches for this mode.'),
                 _buildMatchList(upcoming, 'No upcoming matches for this mode.'),
-                _buildMatchList(resulted, 'No resulted matches for this mode.'),
+                PagedResultedMatchesList(mode: mode),
               ],
             );
           },
@@ -3424,9 +3596,9 @@ class TournamentMatchCard extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            _buildStatPill('PRIZE POOL', '${match.prizePool} Coins', AppColors.gold),
-                            _buildStatPill('PER KILL', '${match.perKill} Coins', AppColors.cyan),
-                            _buildStatPill('ENTRY FEE', match.entryFee == 0 ? 'FREE' : '${match.entryFee} Coins', AppColors.green),
+                            _buildStatPill('PRIZE POOL', '${match.prizePool} 🪙 Coins', AppColors.gold),
+                            _buildStatPill('PER KILL', '${match.perKill} 🪙 Coins', AppColors.cyan),
+                            _buildStatPill('ENTRY FEE', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙 Coins', AppColors.green),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -3526,7 +3698,7 @@ class TournamentMatchCard extends StatelessWidget {
                                 SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    'Match Cancelled. Coins Refunded.',
+                                    'Match Cancelled. 🪙 Coins Refunded.',
                                     style: TextStyle(color: AppColors.red, fontWeight: FontWeight.bold, fontSize: 13),
                                   ),
                                 ),
@@ -3618,20 +3790,6 @@ class TournamentMatchCard extends StatelessWidget {
           ),
         );
       },
-      ),
-    );
-  }
-
-  Widget _buildBadge(String text, Color bg, {Color textColor = Colors.black}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(color: textColor, fontWeight: FontWeight.w900, fontSize: 10),
       ),
     );
   }
@@ -3947,7 +4105,7 @@ ROOM SETTINGS
 • Gun Attributes: ON/OFF (As Announced)
 • Limited Ammo: OFF
 • Rounds: 7
-• Coins: 9950
+• 🪙 Coins: 9950
 
 STRICTLY PROHIBITED
 • Hacks/Panels/Third-Party Tools
@@ -4069,7 +4227,7 @@ ROOM SETTINGS
 • Gun Attributes: ON/OFF (As Announced)
 • Limited Ammo: OFF
 • Rounds: 7
-• Coins: 9950
+• 🪙 Coins: 9950
 
 STRICTLY PROHIBITED
 • Hacks/Panels/Third-Party Tools
@@ -4233,7 +4391,7 @@ class MatchDetailScreen extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text('Map: ${currentMatch.map} • Mode: ${currentMatch.mode} • Version: ${currentMatch.version}', style: const TextStyle(color: AppColors.textSecondary)),
                       const SizedBox(height: 16),
-                      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildCol('Prize Pool', '${currentMatch.prizePool} Coins', AppColors.gold), _buildCol('Per Kill', '${currentMatch.perKill} Coins', AppColors.cyan), _buildCol('Entry Fee', currentMatch.entryFee == 0 ? 'FREE' : '${currentMatch.entryFee} Coins', AppColors.green)])),
+                      Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)), child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildCol('Prize Pool', '${currentMatch.prizePool} 🪙 Coins', AppColors.gold), _buildCol('Per Kill', '${currentMatch.perKill} 🪙 Coins', AppColors.cyan), _buildCol('Entry Fee', currentMatch.entryFee == 0 ? 'FREE' : '${currentMatch.entryFee} 🪙 Coins', AppColors.green)])),
                       const SizedBox(height: 16),
                       Container(
                         padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
@@ -4333,7 +4491,7 @@ class MatchDetailScreen extends StatelessWidget {
                             child: ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: (slotsLeft <= 0 || isStarted) ? Colors.grey : AppColors.cyan, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
                               onPressed: (slotsLeft <= 0 || isStarted) ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => SelectPositionScreen(match: currentMatch))),
-                              child: Text(slotsLeft <= 0 ? 'JOINING FULL' : (isStarted ? 'ENTRY CLOSED' : 'JOIN TOURNAMENT (${currentMatch.entryFee} Coins)'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
+                              child: Text(slotsLeft <= 0 ? 'JOINING FULL' : (isStarted ? 'ENTRY CLOSED' : 'JOIN TOURNAMENT (${currentMatch.entryFee} 🪙 Coins)'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
                             ),
                           );
                         },
@@ -4352,16 +4510,6 @@ class MatchDetailScreen extends StatelessWidget {
 
   Widget _buildCol(String title, String val, Color c) { return Column(children: [Text(title, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)), const SizedBox(height: 4), Text(val, style: TextStyle(color: c, fontSize: 16, fontWeight: FontWeight.w900))]); }
 
-  Widget _buildRuleCard(String title, IconData icon, Color color, List<String> rules) {
-    return Container(
-      width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withOpacity(0.5)), boxShadow: [BoxShadow(color: color.withOpacity(0.08), blurRadius: 10, spreadRadius: 1)]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(icon, color: color, size: 20), const SizedBox(width: 8), Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 1))]),
-        const SizedBox(height: 10),
-        ...rules.map((r) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(r, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.45)))),
-      ]),
-    );
-  }
 }
 
 void _showAllJoinings(BuildContext context, TournamentMatch match) {
@@ -4723,7 +4871,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                           style: TextStyle(color: AppColors.textSecondary),
                         ),
                         Text(
-                          '${widget.match.entryFee} Coins',
+                          '${widget.match.entryFee} 🪙 Coins',
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w900,
@@ -4785,7 +4933,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             showCustomDialog(
                               context: popupContext,
                               title: 'POSITION CONFIRMED! ⚔️',
-                              message: 'Slot $positionLabel locked for $ign. Fee ${widget.match.entryFee} Coins deducted.',
+                              message: 'Slot $positionLabel locked for $ign. Fee ${widget.match.entryFee} 🪙 Coins deducted.',
                               icon: Icons.check_circle,
                               color: AppColors.green,
                             );
@@ -4799,11 +4947,11 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             Navigator.pop(ctx);
                             showCustomDialog(
                               context: context,
-                              title: 'INSUFFICIENT COINS',
-                              message: 'You need ${parts.length > 1 ? parts[1] : 'more'} more Coins. Current Balance: ${parts.length > 2 ? parts[2] : '0'} Coins',
+                              title: 'INSUFFICIENT 🪙 COINS',
+                              message: 'You need ${parts.length > 1 ? parts[1] : 'more'} more 🪙 Coins. Current Balance: ${parts.length > 2 ? parts[2] : '0'} 🪙 Coins',
                               icon: Icons.account_balance_wallet,
                               color: AppColors.red,
-                              btnText: 'ADD COINS',
+                              btnText: 'ADD 🪙 COINS',
                               onBtnPressed: () {
                                 Navigator.pop(context);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
@@ -4855,7 +5003,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1.1),
             ),
             Text(
-              '${widget.match.title} • ${widget.match.entryFee} Coins Fee',
+              '${widget.match.title} • ${widget.match.entryFee} 🪙 Coins Fee',
               style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
             ),
           ],
@@ -5228,7 +5376,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
       showCustomDialog(
         context: context,
         title: 'INVALID AMOUNT',
-        message: 'Enter a valid deposit amount between 11 and 1,000 Coins.',
+        message: 'Enter a valid deposit amount between 11 and 1,000 🪙 Coins.',
         icon: Icons.error_outline,
         color: AppColors.red,
       );
@@ -5285,7 +5433,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           context: context,
           title: 'DEPOSIT DISPATCHED! 🚀',
           message:
-              'Your deposit request of $amount Coins with UTR: $utr has been sent to Admin.',
+              'Your deposit request of $amount 🪙 Coins with UTR: $utr has been sent to Admin.',
           icon: Icons.verified,
           color: AppColors.green,
           btnText: 'OK',
@@ -5316,7 +5464,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
       showCustomDialog(
         context: context,
         title: 'INVALID AMOUNT',
-        message: 'Withdrawal amount must be between 11 and 1,000 Coins only.',
+        message: 'Withdrawal amount must be between 11 and 1,000 🪙 Coins only.',
         icon: Icons.error_outline,
         color: AppColors.red,
       );
@@ -5327,7 +5475,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         context: context,
         title: 'INSUFFICIENT WINNINGS',
         message:
-            'You can only withdraw from your Winning Coins. Current: ${winningBalance.toStringAsFixed(0)} Coins',
+            'You can only withdraw from your Winning 🪙 Coins. Current: ${winningBalance.toStringAsFixed(0)} 🪙 Coins',
         icon: Icons.account_balance_wallet,
         color: AppColors.orange,
       );
@@ -5355,7 +5503,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         showCustomDialog(
           context: context,
           title: 'WITHDRAWAL INITIATED 💸',
-          message: '$amount Coins payout request submitted to $upi.',
+          message: '$amount 🪙 Coins payout request submitted to $upi.',
           icon: Icons.account_balance,
           color: AppColors.green,
         );
@@ -5388,12 +5536,20 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
         backgroundColor: AppColors.surface,
         actions: [
           IconButton(
+            icon: const Icon(Icons.receipt_long, color: AppColors.gold),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const WalletRequestHistoryScreen()),
+            ),
+            tooltip: 'Deposit / Withdrawal Requests',
+          ),
+          IconButton(
             icon: const Icon(Icons.history, color: AppColors.cyan),
             onPressed: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const PassbookScreen()),
             ),
-            tooltip: 'Coin History',
+            tooltip: '🪙 Coin History',
           ),
         ],
       ),
@@ -5405,12 +5561,18 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           double deposit = 0.0;
           double winning = 0.0;
           double system = 0.0;
-          
+          double totalDeposited = 0.0;
+          double totalWon = 0.0;
+          double totalWithdrawn = 0.0;
+
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
             deposit = ((data['depositBalance'] ?? 0) as num).toDouble();
             winning = ((data['winningBalance'] ?? 0) as num).toDouble();
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
+            totalDeposited = ((data['totalDeposited'] ?? 0) as num).toDouble();
+            totalWon = ((data['totalWonCoins'] ?? 0) as num).toDouble();
+            totalWithdrawn = ((data['totalWithdrawn'] ?? 0) as num).toDouble();
           }
           final total = deposit + winning + system;
 
@@ -5445,7 +5607,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${total.toStringAsFixed(2)} Coins',
+                        '${total.toStringAsFixed(2)} 🪙 Coins',
                         style: GoogleFonts.orbitron(
                           fontSize: 28,
                           fontWeight: FontWeight.w900,
@@ -5468,6 +5630,16 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                     ],
                   ),
                 ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: _buildWalletMetric('TOTAL DEPOSITED', totalDeposited, AppColors.gold)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildWalletMetric('TOTAL WON', totalWon, AppColors.green)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildWalletMetric('TOTAL WITHDRAWN', totalWithdrawn, AppColors.orange)),
+                  ],
+                ),
                 const SizedBox(height: 20),
                 Container(
                   decoration: BoxDecoration(
@@ -5483,7 +5655,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                     labelColor: Colors.black,
                     unselectedLabelColor: AppColors.textSecondary,
                     tabs: const [
-                      Tab(text: 'ADD COINS'),
+                      Tab(text: 'ADD 🪙 COINS'),
                       Tab(text: 'WITHDRAW'),
                     ],
                   ),
@@ -5500,7 +5672,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           const Text(
-                            'Select Deposit Amount (Min 11 - Max 1000 Coins):',
+                            'Select Deposit Amount (Min 11 - Max 1000 🪙 Coins):',
                             style: TextStyle(fontWeight: FontWeight.bold),
                           ),
                           const SizedBox(height: 10),
@@ -5537,7 +5709,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                             ],
                             style: const TextStyle(color: AppColors.textPrimary),
                             decoration: InputDecoration(
-                              labelText: 'Or Enter Custom Amount (11 - 1,000 Coins)',
+                              labelText: 'Or Enter Custom Amount (11 - 1,000 🪙 Coins)',
                               labelStyle: const TextStyle(color: AppColors.textMuted),
                               filled: true,
                               fillColor: AppColors.surfaceLight,
@@ -5803,7 +5975,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                                   style: TextStyle(color: AppColors.textSecondary),
                                 ),
                                 Text(
-                                  '${winning.toStringAsFixed(2)} Coins',
+                                  '${winning.toStringAsFixed(2)} 🪙 Coins',
                                   style: const TextStyle(
                                     fontSize: 16,
                                     fontWeight: FontWeight.bold,
@@ -5831,7 +6003,7 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                             keyboardType: TextInputType.number,
                             style: const TextStyle(color: AppColors.textPrimary),
                             decoration: InputDecoration(
-                              labelText: 'Withdrawal Amount (11 - 1000 Coins)',
+                              labelText: 'Withdrawal Amount (11 - 1000 🪙 Coins)',
                               labelStyle: const TextStyle(color: AppColors.textMuted),
                               filled: true,
                               fillColor: AppColors.surfaceLight,
@@ -5868,6 +6040,27 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
     );
   }
 
+  Widget _buildWalletMetric(String label, double value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          Text(label, textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 5),
+          Text(value.toStringAsFixed(0), maxLines: 1,
+            style: TextStyle(fontSize: 15, color: color, fontWeight: FontWeight.w900)),
+          const Text('🪙 COINS', style: TextStyle(fontSize: 8, color: AppColors.textMuted)),
+        ],
+      ),
+    );
+  }
+
   Widget _buildSubBal(String title, String val, Color c) {
     return Column(
       children: [
@@ -5885,6 +6078,106 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
   }
 }
 
+class WalletRequestHistoryScreen extends StatelessWidget {
+  const WalletRequestHistoryScreen({super.key});
+
+  Widget _requestList(String collection, bool isDeposit, String emptyText) {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const Center(child: Text('Please sign in.'));
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection(collection)
+          .where('userId', isEqualTo: user.uid)
+          .orderBy('createdAt', descending: true)
+          .limit(50)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(child: Text('Could not load request history.', style: TextStyle(color: AppColors.textSecondary)));
+        }
+        if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
+        if (snapshot.data!.docs.isEmpty) return Center(child: Text(emptyText, style: const TextStyle(color: AppColors.textSecondary)));
+        return ListView.builder(
+          padding: const EdgeInsets.all(14),
+          itemCount: snapshot.data!.docs.length,
+          itemBuilder: (context, index) {
+            final doc = snapshot.data!.docs[index];
+            final data = doc.data();
+            final status = (data['status'] ?? 'PENDING').toString().toUpperCase();
+            final amount = (data['amount'] as num?)?.toStringAsFixed(0) ?? '0';
+            final rejected = status == 'REJECTED';
+            final complete = status == 'APPROVED' || status == 'COMPLETED';
+            final statusColor = rejected ? AppColors.red : (complete ? AppColors.green : AppColors.orange);
+            final dateValue = data['createdAt'] ?? data['timestamp'];
+            final dateText = dateValue is Timestamp ? dateValue.toDate().toString().substring(0, 16) : 'Date not available';
+            final reference = isDeposit
+                ? (data['utr'] ?? '').toString()
+                : (data['transactionReference'] ?? data['upiId'] ?? '').toString();
+            final reason = (data['reviewReason'] ?? data['rejectReason'] ?? '').toString().trim();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.cardBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(child: Text(isDeposit ? 'DEPOSIT REQUEST' : 'WITHDRAWAL REQUEST',
+                      style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900))),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: statusColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                      child: Text(status, style: TextStyle(color: statusColor, fontSize: 10, fontWeight: FontWeight.w900)),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text('$amount 🪙 Coins', style: const TextStyle(color: AppColors.textPrimary, fontSize: 20, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  Text('Request ID: ${doc.id}', style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                  Text('Date: $dateText', style: const TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                  if (reference.isNotEmpty) Text(isDeposit ? 'UTR: $reference' : 'UPI: $reference',
+                    style: const TextStyle(color: AppColors.textSecondary, fontSize: 11)),
+                  if (reason.isNotEmpty) Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text('Admin Note: $reason', style: const TextStyle(color: AppColors.orange, fontSize: 11)),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          title: const Text('WALLET REQUEST HISTORY', style: TextStyle(fontWeight: FontWeight.w900)),
+          backgroundColor: AppColors.surface,
+          bottom: const TabBar(
+            indicatorColor: AppColors.cyan,
+            labelColor: AppColors.cyan,
+            unselectedLabelColor: AppColors.textSecondary,
+            tabs: [Tab(text: 'DEPOSITS'), Tab(text: 'WITHDRAWALS')],
+          ),
+        ),
+        body: TabBarView(children: [
+          _requestList('deposit_requests', true, 'No deposit requests yet.'),
+          _requestList('withdrawals', false, 'No withdrawal requests yet.'),
+        ]),
+      ),
+    );
+  }
+}
+
 class PassbookScreen extends StatelessWidget {
   const PassbookScreen({super.key});
   @override
@@ -5893,7 +6186,7 @@ class PassbookScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('COIN HISTORY'),
+        title: const Text('🪙 COIN HISTORY'),
         backgroundColor: AppColors.surface,
       ),
       body: StreamBuilder<QuerySnapshot>(
@@ -5952,7 +6245,7 @@ class PassbookScreen extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      '${isDebit ? '-' : '+'}${amount.toStringAsFixed(0)} Coins',
+                      '${isDebit ? '-' : '+'}${amount.toStringAsFixed(0)} 🪙 Coins',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
                         color: isDebit ? AppColors.red : AppColors.green,
@@ -5965,6 +6258,360 @@ class PassbookScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class AdminAnalyticsCard extends StatelessWidget {
+  const AdminAnalyticsCard({super.key});
+
+  Future<List<int>> _loadCounts() async {
+    await SecureBackend.instance.adminBackfillPrizeAnalytics();
+    final matches = FirebaseFirestore.instance.collection('matches');
+    final results = await Future.wait([
+      matches.count().get(),
+      matches.where('status', isEqualTo: 'UPCOMING').count().get(),
+      matches.where('status', isEqualTo: 'ONGOING').count().get(),
+      matches.where('status', isEqualTo: 'RESULTED').count().get(),
+      matches.where('status', isEqualTo: 'CANCELLED').count().get(),
+    ]);
+    final players = await FirebaseFirestore.instance.collection('users').count().get();
+    final analytics = await FirebaseFirestore.instance.collection('settings').doc('battle_arena_analytics').get();
+    final prize = ((analytics.data()?['legacyPrizeDistributed'] as num?)?.toInt() ?? 0) +
+        ((analytics.data()?['totalPrizeDistributed'] as num?)?.toInt() ?? 0);
+    return [...results.map((item) => item.count ?? 0), players.count ?? 0, prize];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<int>>(
+      future: _loadCounts(),
+      builder: (context, snapshot) {
+        final counts = snapshot.data ?? const [0, 0, 0, 0, 0, 0, 0];
+        const labels = ['TOTAL MATCHES', 'UPCOMING', 'LIVE', 'RESULTED', 'CANCELLED', 'PLAYERS', 'PRIZE DISTRIBUTED'];
+        const colors = [AppColors.cyan, AppColors.gold, AppColors.green, AppColors.cyan, AppColors.red, AppColors.cyan, AppColors.gold];
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('TOURNAMENT ANALYTICS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 14)),
+              const SizedBox(height: 12),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const LinearProgressIndicator(minHeight: 2),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: List.generate(labels.length, (i) => Container(
+                  width: 104,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                  decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)),
+                  child: Column(
+                    children: [
+                      Text(snapshot.hasError ? '—' : '${counts[i]}',
+                        style: TextStyle(color: colors[i], fontSize: 20, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 3),
+                      Text(labels[i], textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                )),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class AdminResultsList extends StatefulWidget {
+  const AdminResultsList({super.key});
+
+  @override
+  State<AdminResultsList> createState() => _AdminResultsListState();
+}
+
+class _AdminResultsListState extends State<AdminResultsList> {
+  static const int _pageSize = 10;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = [];
+  final TextEditingController _searchCtrl = TextEditingController();
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  String _searchQuery = '';
+  String _modeFilter = 'ALL';
+  String _dateFilter = 'ALL';
+  bool _loading = false;
+  bool _hasMore = true;
+  bool _allResultsLoaded = false;
+  bool _loadingAllResults = false;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    SecureBackend.instance.adminBackfillMatchSchedules().catchError((error) {
+      debugPrint('Legacy match schedule migration failed: $error');
+    }).whenComplete(_loadNextPage);
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _matchesFilters(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    final title = (data['title'] ?? '').toString().toLowerCase();
+    final id = doc.id.toLowerCase();
+    if (_searchQuery.isNotEmpty && !title.contains(_searchQuery) && !id.contains(_searchQuery)) return false;
+    if (_modeFilter != 'ALL') {
+      final selectedMode = kGameModes.firstWhere(
+        (item) => item.title.toUpperCase() == _modeFilter,
+        orElse: () => kGameModes.first,
+      );
+      final match = TournamentMatch(
+        id: doc.id,
+        title: (data['title'] ?? '').toString(),
+        mode: (data['mode'] ?? '').toString(),
+        map: (data['map'] ?? '').toString(),
+        version: (data['version'] ?? 'FF MAX').toString(),
+        banner: (data['banner'] ?? '').toString(),
+        prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+        perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+        entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+        totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 0,
+        filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+        matchTime: (data['matchTime'] ?? '').toString(),
+        status: (data['status'] ?? '').toString(),
+        roomId: '',
+        roomPassword: '',
+      );
+      if (!_matchBelongsToGameMode(match, selectedMode)) return false;
+    }
+    if (_dateFilter != 'ALL') {
+      final schedule = data['scheduledAt'];
+      if (schedule is! Timestamp) return false;
+      final days = int.tryParse(_dateFilter) ?? 0;
+      final scheduledAt = schedule.toDate();
+      final now = DateTime.now();
+      if (scheduledAt.isAfter(now) || scheduledAt.isBefore(now.subtract(Duration(days: days)))) return false;
+    }
+    return true;
+  }
+
+  Future<void> _loadNextPage() async {
+    if (_loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+          .collection('matches')
+          .where('status', whereIn: ['RESULTED', 'CANCELLED'])
+          .orderBy('scheduledAt', descending: true)
+          .limit(_pageSize);
+      if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+      final page = await query.get();
+      if (!mounted) return;
+      setState(() {
+        _docs.addAll(page.docs);
+        if (page.docs.isNotEmpty) _lastDocument = page.docs.last;
+        _hasMore = page.docs.length == _pageSize;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _error = e; _loading = false; });
+    }
+  }
+
+  Future<void> _loadAllForFilters() async {
+    if (_allResultsLoaded || _loadingAllResults) return;
+    _loadingAllResults = true;
+    try {
+      // Wait for the initial 10-item page to finish before replacing it with
+      // the complete admin result set used by global search and filters.
+      while (_loading && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      if (!mounted || _allResultsLoaded) return;
+      setState(() { _loading = true; _error = null; });
+      final snapshot = await FirebaseFirestore.instance
+          .collection('matches')
+          .where('status', whereIn: ['RESULTED', 'CANCELLED'])
+          .orderBy('scheduledAt', descending: true)
+          .get();
+      if (!mounted) return;
+      setState(() {
+        _docs
+          ..clear()
+          ..addAll(snapshot.docs);
+        _lastDocument = snapshot.docs.isEmpty ? null : snapshot.docs.last;
+        _hasMore = false;
+        _allResultsLoaded = true;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) setState(() { _error = e; _loading = false; });
+    } finally {
+      _loadingAllResults = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_docs.isEmpty && _loading) {
+      return const Center(child: PremiumLoadingView(compact: true));
+    }
+    if (_docs.isEmpty && _error != null) {
+      return Center(child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text('Results could not be loaded: $_error', style: const TextStyle(color: AppColors.textSecondary)),
+      ));
+    }
+    if (_docs.isEmpty) {
+      return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
+    }
+
+    final visibleDocs = _docs.where(_matchesFilters).toList();
+    final modes = ['ALL', ...kGameModes.map((mode) => mode.title.toUpperCase())];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: TextField(
+            controller: _searchCtrl,
+            decoration: InputDecoration(
+              hintText: 'Search Match ID or Title (press enter for all results)',
+              prefixIcon: const Icon(Icons.search, color: AppColors.cyan),
+              suffixIcon: _searchQuery.isEmpty ? null : IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: () => setState(() { _searchCtrl.clear(); _searchQuery = ''; }),
+              ),
+              filled: true,
+              fillColor: AppColors.surface,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onChanged: (value) => setState(() => _searchQuery = value.trim().toLowerCase()),
+            onSubmitted: (_) => _loadAllForFilters(),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Row(
+            children: [
+              Expanded(child: DropdownButtonFormField<String>(
+                initialValue: _modeFilter,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Mode', filled: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                items: modes.map((mode) => DropdownMenuItem(value: mode, child: Text(mode == 'ALL' ? 'ALL MODES' : mode, overflow: TextOverflow.ellipsis))).toList(),
+                onChanged: (value) { setState(() => _modeFilter = value ?? 'ALL'); _loadAllForFilters(); },
+              )),
+              const SizedBox(width: 8),
+              Expanded(child: DropdownButtonFormField<String>(
+                initialValue: _dateFilter,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Date', filled: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                items: const [
+                  DropdownMenuItem(value: 'ALL', child: Text('ALL TIME')),
+                  DropdownMenuItem(value: '7', child: Text('LAST 7 DAYS')),
+                  DropdownMenuItem(value: '30', child: Text('LAST 30 DAYS')),
+                  DropdownMenuItem(value: '90', child: Text('LAST 90 DAYS')),
+                ],
+                onChanged: (value) { setState(() => _dateFilter = value ?? 'ALL'); _loadAllForFilters(); },
+              )),
+            ],
+          ),
+        ),
+        Expanded(child: visibleDocs.isEmpty
+          ? Center(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_docs.isEmpty ? 'No published results yet.' : 'No results match these filters.',
+                  style: const TextStyle(color: AppColors.textSecondary)),
+                if (_hasMore) TextButton(onPressed: _loadNextPage, child: const Text('LOAD NEXT 10 RESULTS')),
+              ],
+            ))
+          : ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: visibleDocs.length + (_hasMore || _loading || _error != null ? 1 : 0),
+      itemBuilder: (ctx, i) {
+        if (i == visibleDocs.length) {
+          if (_error != null) {
+            return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING RESULTS'));
+          }
+          if (_loading) {
+            return const Padding(padding: EdgeInsets.all(18), child: Center(child: CircularProgressIndicator()));
+          }
+          return Center(child: TextButton.icon(
+            onPressed: _loadNextPage,
+            icon: const Icon(Icons.expand_more),
+            label: const Text('LOAD NEXT 10 RESULTS'),
+          ));
+        }
+
+        final doc = visibleDocs[i];
+        final data = doc.data();
+        final modeData = kGameModes.firstWhere((m) => m.title.toUpperCase() == (data['mode'] ?? '').toString().toUpperCase(), orElse: () => kGameModes.first);
+        final match = TournamentMatch(
+          id: doc.id,
+          title: data['title'] ?? '',
+          mode: data['mode'] ?? '',
+          map: data['map'] ?? '',
+          version: 'FF MAX',
+          banner: data['banner'] ?? modeData.banner,
+          prizePool: (data['prizePool'] as num?)?.toInt() ?? 0,
+          perKill: (data['perKill'] as num?)?.toInt() ?? 0,
+          entryFee: (data['entryFee'] as num?)?.toInt() ?? 0,
+          totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
+          filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
+          matchTime: data['matchTime'] ?? '',
+          scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
+          status: data['status'] ?? 'UPCOMING',
+          roomId: data['roomId'] ?? 'TBD',
+          roomPassword: data['roomPassword'] ?? 'TBD',
+          rejectReason: data['cancelReason'],
+          resultTime: data['resultTime'],
+          resultNote: data['resultNote'],
+        );
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.gold.withOpacity(0.5)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${match.title} • ${match.id}', style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900, fontSize: 13)),
+                  Text(match.status == 'CANCELLED'
+                      ? 'CANCELLED • ${match.rejectReason ?? 'No reason saved'}'
+                      : 'Match time: ${match.matchTime}',
+                    style: const TextStyle(fontSize: 11, color: AppColors.gold)),
+                  Text('Prize Pool: ${match.prizePool} 🪙 Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+                ],
+              )),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black),
+                icon: const Icon(Icons.visibility, size: 16),
+                label: const Text('VIEW RESULT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
+                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultDetailScreen(match: match))),
+              ),
+            ],
+          ),
+        );
+      },
+    )),
+      ],
     );
   }
 }
@@ -6019,70 +6666,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     });
   }
 
-  Future<void> _writeNotificationAndPushQueue({
-    required String title,
-    required String message,
-    List<String>? targetUserIds,
-    String? matchId,
-  }) async {
-    final batch = FirebaseFirestore.instance.batch();
-    final uniqueUserIds = targetUserIds == null
-        ? <String>[]
-        : targetUserIds.toSet().where((id) => id.trim().isNotEmpty).toList();
-
-    if (targetUserIds == null) {
-      final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
-      batch.set(notificationRef, {
-        'title': title,
-        'desc': message,
-        'userId': 'ALL',
-        'read': false,
-        'cat': 'SYSTEM',
-        'color': 'cyan',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    } else {
-      if (uniqueUserIds.isEmpty) {
-        throw Exception('No joined players were found for this match.');
-      }
-      for (final userId in uniqueUserIds) {
-        final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
-        batch.set(notificationRef, {
-          'title': title,
-          'desc': message,
-          'userId': userId,
-          'read': false,
-          'cat': 'MATCH',
-          'color': 'gold',
-          'matchId': matchId,
-          'createdAt': FieldValue.serverTimestamp(),
-        });
-      }
-    }
-
-    // Secure FCM delivery must be performed by a trusted Cloud Function using
-    // Firebase Admin SDK. This document is the server-side push outbox request;
-    // never put an FCM server key/service-account credential in this client app.
-    final pushJobRef = FirebaseFirestore.instance.collection('push_notifications').doc();
-    batch.set(pushJobRef, {
-      'title': title,
-      'body': message,
-      'target': targetUserIds == null ? 'ALL' : 'USERS',
-      'userIds': uniqueUserIds,
-      'matchId': matchId,
-      'status': 'PENDING',
-      'createdAt': FieldValue.serverTimestamp(),
-      'createdBy': FirebaseAuth.instance.currentUser?.uid,
-    });
-
-    await batch.commit();
-  }
-
   Future<void> _sendNotify(String title, String desc) async {
-    await _writeNotificationAndPushQueue(title: title, message: desc);
+    await SecureBackend.instance.adminPublishAnnouncement(title: title, body: desc);
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('All-user notification saved and push job queued.')),
+        const SnackBar(content: Text('Announcement saved and push delivery queued.')),
       );
     }
   }
@@ -6143,33 +6731,15 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     required String title,
     required String message,
   }) async {
-    final matchSnapshot = await FirebaseFirestore.instance.collection('matches').doc(matchId).get();
-    if (!matchSnapshot.exists) throw Exception('Selected match no longer exists.');
-    final matchData = matchSnapshot.data() as Map<String, dynamic>;
-    // Never include room credentials in push notifications. Players retrieve them
-    // through getMatchSecret, which enforces membership and the five-minute window.
-    final entries = await FirebaseFirestore.instance
-        .collection('match_entries')
-        .where('matchId', isEqualTo: matchId)
-        .get();
-    final userIds = entries.docs
-        .map((doc) => (doc.data()['userId'] ?? '').toString())
-        .where((id) => id.isNotEmpty)
-        .toSet()
-        .toList();
-    if (userIds.isEmpty) throw Exception('No joined players were found for this match.');
-
-    final matchTitle = (matchData['title'] ?? matchId).toString();
-    final completeMessage = '$message\n\nMatch: $matchTitle\nOpen the match details in Battle Arena to view room details when unlocked.';
-    await _writeNotificationAndPushQueue(
-      title: title,
-      message: completeMessage,
-      targetUserIds: userIds,
+    final result = await SecureBackend.instance.adminNotifyMatchPlayers(
       matchId: matchId,
+      title: title,
+      body: message,
     );
+    final recipientCount = (result['recipientCount'] as num?)?.toInt() ?? 0;
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: AppColors.green, content: Text('Notification saved and push job queued for ${userIds.length} joined players.')),
+        SnackBar(backgroundColor: AppColors.green, content: Text('Notification queued for $recipientCount joined players.')),
       );
     }
   }
@@ -6260,7 +6830,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
-        title: const Text('ADJUST COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+        title: const Text('ADJUST 🪙 COINS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -6273,9 +6843,9 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 border: const OutlineInputBorder(),
               ),
               items: const [
-                DropdownMenuItem(value: 'depositBalance', child: Text('Deposit Coins')),
-                DropdownMenuItem(value: 'winningBalance', child: Text('Winning Coins')),
-                DropdownMenuItem(value: 'systemBalance', child: Text('System Coins')),
+                DropdownMenuItem(value: 'depositBalance', child: Text('Deposit 🪙 Coins')),
+                DropdownMenuItem(value: 'winningBalance', child: Text('Winning 🪙 Coins')),
+                DropdownMenuItem(value: 'systemBalance', child: Text('System 🪙 Coins')),
               ],
               onChanged: (v) => selectedBal = v!,
             ),
@@ -6315,7 +6885,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   builder: (c) => AlertDialog(
                     backgroundColor: AppColors.surface,
                     title: const Text('Are you sure?'),
-                    content: Text('Do you want to ${amt > 0 ? "ADD" : "DEDUCT"} $amt Coins to this user?'),
+                    content: Text('Do you want to ${amt > 0 ? "ADD" : "DEDUCT"} $amt 🪙 Coins to this user?'),
                     actions: [
                       TextButton(onPressed: () => Navigator.pop(c), child: const Text('NO')),
                       ElevatedButton(
@@ -6330,7 +6900,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           if (context.mounted) {
                             Navigator.pop(ctx);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(backgroundColor: AppColors.green, content: Text('Coins Adjusted!')),
+                              const SnackBar(backgroundColor: AppColors.green, content: Text('🪙 Coins Adjusted!')),
                             );
                           }
                         },
@@ -6398,15 +6968,15 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 const SizedBox(height: 10),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: entryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: entryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Entry Fee (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                     const SizedBox(width: 12),
-                    Expanded(child: TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Prize Pool (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
-                    Expanded(child: TextField(controller: perKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: perKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Per Kill (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                     const SizedBox(width: 12),
                     Expanded(child: TextField(controller: timeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Match Time', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                   ],
@@ -6527,7 +7097,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   child: Text('No screenshot uploaded by user', style: TextStyle(color: AppColors.textSecondary)),
                 ),
               const SizedBox(height: 12),
-              Text('UTR: $utr • $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 14)),
+              Text('UTR: $utr • $amount 🪙 Coins', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 14)),
               Text('Sender: $userName', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(height: 16),
               
@@ -6544,8 +7114,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () {
                       // Browser/Phone mein image download karne ka tareeka
-                      final bytes = base64Decode(base64String);
-                      // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
+                                            // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
                       // par hum yahan simple prompt de rahe hain.
                       showCustomDialog(
                         context: context, 
@@ -6657,10 +7226,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       }
       return;
     }
-    final userId = data['userId'] as String;
-    final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
-    final exactAmountText = amount == amount.truncateToDouble()
+        final amount = (data['amount'] as num).toDouble();
+        final exactAmountText = amount == amount.truncateToDouble()
         ? amount.toInt().toString()
         : amount.toString();
     final amountConfirmed = await _showExactAmountConfirmation(
@@ -6679,7 +7246,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       );
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount Coins approved!')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor: AppColors.green, content: Text('✅ Deposit of $amount 🪙 Coins approved!')));
       }
     } catch (e) {
       if (context.mounted) {
@@ -6689,11 +7256,55 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   void _approveWithdrawal(BuildContext context, DocumentSnapshot doc) async {
+    final referenceCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('CONFIRM WITHDRAWAL PAYMENT', style: TextStyle(color: AppColors.gold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Enter the bank / UPI transaction reference after sending the payout.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: referenceCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Payout UTR / Transaction ID',
+                hintText: 'Enter payment reference',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('CANCEL')),
+          ElevatedButton(
+            onPressed: () {
+              if (referenceCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(content: Text('Payout reference is required.')),
+                );
+                return;
+              }
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('MARK AS PAID'),
+          ),
+        ],
+      ),
+    );
+    final reference = referenceCtrl.text.trim();
+    referenceCtrl.dispose();
+    if (confirmed != true || !context.mounted) return;
+
     try {
       await SecureBackend.instance.adminReviewWithdrawal(
         requestId: doc.id,
         approve: true,
         reason: 'Payout marked as paid by admin',
+        transactionReference: reference,
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -6953,7 +7564,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                                       Navigator.pop(c);
                                       await SecureBackend.instance.adminCancelMatch(matchId: doc.id, reason: reason);
                                       
-                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & Coins Refunded!')));
+                                      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Cancelled & 🪙 Coins Refunded!')));
                                     }, child: const Text('CANCEL & REFUND'))
                                   ]
                                 ));
@@ -6968,7 +7579,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', scheduledAt: d['scheduledAt'] is Timestamp ? (d['scheduledAt'] as Timestamp).toDate() : null, status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultEntryScreen(match: m)));
                               }, 
                               child: const Text('RESULT', style: TextStyle(fontSize: 11))
@@ -6976,7 +7587,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', scheduledAt: d['scheduledAt'] is Timestamp ? (d['scheduledAt'] as Timestamp).toDate() : null, status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 _editMatchDialog(context, m);
                               }, 
                               child: const Text('EDIT', style: TextStyle(fontSize: 11))
@@ -6998,6 +7609,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              const AdminAnalyticsCard(),
+              const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
@@ -7020,9 +7633,149 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       label: const Text('NOTIFY SPECIFIC MATCH PLAYERS'),
                     ),
                     const SizedBox(height: 6),
-                    const Text('In-app alerts are saved now. Phone push delivery requires the trusted Cloud Function dispatcher for push_notifications.', style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                    const Text('Announcements are saved in the app and queued for secure server-side push delivery.', style: TextStyle(color: AppColors.textMuted, fontSize: 10)),
                   ],
                 ),
+              ),
+              const SizedBox(height: 16),
+              const Text('ANNOUNCEMENT HISTORY', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold, fontSize: 16)),
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('notifications')
+                    .where('userId', isEqualTo: 'ALL')
+                    .where('cat', isEqualTo: 'SYSTEM')
+                    .orderBy('createdAt', descending: true)
+                    .limit(30)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Announcement history is unavailable. Check the notification index and permissions.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  if (!snapshot.hasData) return const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: PremiumLoadingView(compact: true)),
+                  );
+                  if (snapshot.data!.docs.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No announcements published yet.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  return Column(
+                    children: snapshot.data!.docs.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final createdAt = data['createdAt'];
+                      final dateText = createdAt is Timestamp
+                          ? createdAt.toDate().toLocal().toString().substring(0, 16)
+                          : 'Recently published';
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text((data['title'] ?? 'Announcement').toString(),
+                                style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.textPrimary)),
+                            const SizedBox(height: 4),
+                            Text((data['desc'] ?? '').toString(),
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                            const SizedBox(height: 6),
+                            Text(dateText, style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
+              const Text('PUSH DELIVERY STATUS', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold, fontSize: 16)),
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('push_notifications')
+                    .orderBy('createdAt', descending: true)
+                    .limit(30)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Push delivery history is unavailable.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  if (!snapshot.hasData) return const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: PremiumLoadingView(compact: true)),
+                  );
+                  if (snapshot.data!.docs.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No push jobs have been created yet.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  return Column(
+                    children: snapshot.data!.docs.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final status = (data['status'] ?? 'UNKNOWN').toString().toUpperCase();
+                      final statusColor = status == 'SENT'
+                          ? AppColors.green
+                          : (status == 'FAILED' || status == 'PARTIAL' || status == 'FAILED_REVIEW'
+                              ? AppColors.red
+                              : AppColors.orange);
+                      final sent = (data['sentCount'] ?? data['successCount'] ?? 0).toString();
+                      final failed = (data['failureCount'] ?? 0).toString();
+                      final createdAt = data['createdAt'];
+                      final dateText = createdAt is Timestamp
+                          ? createdAt.toDate().toLocal().toString().substring(0, 16)
+                          : 'Recently queued';
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text((data['title'] ?? 'Battle Arena Push').toString(),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.textPrimary))),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: statusColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                                  child: Text(status, style: TextStyle(color: statusColor, fontSize: 9, fontWeight: FontWeight.w900)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Text('Sent: $sent  •  Failed: $failed  •  $dateText',
+                                style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
               ),
               const SizedBox(height: 16),
               const Text('PENDING OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold, fontSize: 16)),
@@ -7061,44 +7814,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             ),
           ),
 
-          // TAB 5: RESULTS
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('matches').snapshots(),
-            builder: (context, snapshot) {
-              final pendingMatches = <TournamentMatch>[];
-              if (snapshot.hasData) {
-                for (var doc in snapshot.data!.docs) {
-                  final data = doc.data() as Map<String, dynamic>;
-                  if (data['status'] == 'RESULTED' || data['status'] == 'CANCELLED') {
-                    final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
-                    pendingMatches.add(TournamentMatch(id: doc.id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? modeData.banner, prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']));
-                  }
-                }
-              }
-
-              if (pendingMatches.isEmpty) return const Center(child: Text('No published results yet.', style: TextStyle(color: AppColors.textSecondary)));
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: pendingMatches.length,
-                itemBuilder: (ctx, i) {
-                  final m = pendingMatches[i];
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 12),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.gold.withOpacity(0.5))),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('${m.title} • ${m.id}', style: const TextStyle(color: AppColors.cyan, fontWeight: FontWeight.w900, fontSize: 13)), Text(m.status == 'CANCELLED' ? 'CANCELLED • ${m.rejectReason ?? 'No reason saved'}' : 'Published: ${m.resultTime ?? 'Time not recorded'}', style: const TextStyle(fontSize: 11, color: AppColors.gold)), Text('Prize Pool: ${m.prizePool} Coins', style: const TextStyle(fontSize: 11, color: AppColors.textSecondary))])),
-                        ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.gold, foregroundColor: Colors.black), icon: const Icon(Icons.visibility, size: 16), label: const Text('VIEW RESULT', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11)), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultDetailScreen(match: m)))),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
-          ),
+          // TAB 5: RESULTS — cursor-paginated, ten records at a time.
+          const AdminResultsList(),
 
           // TAB 6: SUPPORT
           StreamBuilder<QuerySnapshot>(
@@ -7153,13 +7870,20 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 const SizedBox(height: 12),
                 TextField(controller: _createMapCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Map (e.g. Bermuda Full Map, CS Kalahari)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
                 const SizedBox(height: 12),
-                Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                Row(children: [Expanded(child: TextField(controller: _createEntryCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Entry Fee (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createPrizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Prize Pool (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
                 const SizedBox(height: 12),
-                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
+                Row(children: [Expanded(child: TextField(controller: _createPerKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Per Kill (🪙 Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder()))), const SizedBox(width: 12), Expanded(child: TextField(controller: _createSlotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Total Slots (e.g. 48)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())))]),
                 const SizedBox(height: 24),
                 SizedBox(height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), onPressed: () async {
                   if (_selectedCreateMode == null || _createTimeCtrl.text.isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please fill Mode and Time'))); return; }
                   try {
+                    final parsedSchedule = _parseMatchTime(_createTimeCtrl.text.trim());
+                    if (parsedSchedule == null) {
+                      throw Exception('Match time format is not recognized. Use e.g. Today, 09:00 PM or Tomorrow, 09:00 PM.');
+                    }
+                    if (!parsedSchedule.isAfter(DateTime.now())) {
+                      throw Exception('Match time must be in the future.');
+                    }
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
                     await FirebaseFirestore.instance.collection('matches').doc(newId).set({
@@ -7168,7 +7892,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
                       'version': 'FF MAX', 'banner': modeData.banner,
                       'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48, 'matchTime': _createTimeCtrl.text.trim(), 'status': 'UPCOMING', 'roomId': 'TBD', 'roomPassword': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
+                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      'matchTime': _createTimeCtrl.text.trim(),
+                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
+                      'status': 'UPCOMING',
+                      'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
                     });
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
@@ -7263,7 +7991,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
                   const SizedBox(height: 4),
-                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
+                  Text('Phone: $userPhone • Amount: $amount 🪙 Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
                   Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
                   const SizedBox(height: 10),
                   Row(children: [
@@ -7311,7 +8039,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount 🪙 Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
                   const SizedBox(height: 4),
                   Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                   const SizedBox(height: 6),
@@ -7357,13 +8085,13 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
         title: Text('USER DETAILS', style: TextStyle(color: AppColors.gold)),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Name: ${d['name']}'), Text('Email: ${d['email']}'),
-          Text('Deposit: ${d['depositBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.gold)),
-          Text('Winning: ${d['winningBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.green)),
-          Text('System: ${d['systemBalance'] ?? 0} Coins', style: const TextStyle(color: AppColors.orange)),
+          Text('Deposit: ${d['depositBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.gold)),
+          Text('Winning: ${d['winningBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.green)),
+          Text('System: ${d['systemBalance'] ?? 0} 🪙 Coins', style: const TextStyle(color: AppColors.orange)),
           Text('Matches: ${d['totalMatches'] ?? 0}'), Text('Kills: ${d['totalKills'] ?? 0}'),
         ]),
         actions: [
-          TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST COINS')),
+          TextButton(onPressed: () => _showAdjustCoinsDialog(doc), child: const Text('ADJUST 🪙 COINS')),
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE')),
         ]
       )
@@ -7456,7 +8184,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
           final Map<String, TextEditingController> rankCtrl = {};
           for (var doc in entries) { 
             if (!killsCtrl.containsKey(doc.id)) { 
-              final data = doc.data() as Map<String, dynamic>; 
+              final data = doc.data(); 
               killsCtrl[doc.id] = TextEditingController(text: (data['kills'] ?? 0).toString()); 
               prizeCtrl[doc.id] = TextEditingController(text: (data['prizeWon'] ?? 0).toString()); 
               rankCtrl[doc.id] = TextEditingController(text: (data['rank'] ?? 0).toString());
@@ -7465,7 +8193,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
 
           return Column(
             children: [
-              Container(padding: const EdgeInsets.all(16), color: AppColors.surfaceLight, child: const Row(children: [Icon(Icons.info_outline, color: AppColors.gold), SizedBox(width: 8), Expanded(child: Text('Enter Kills, Prize Coins, and Rank for players. Add an optional note for this match result below.', style: TextStyle(fontSize: 12)))])),
+              Container(padding: const EdgeInsets.all(16), color: AppColors.surfaceLight, child: const Row(children: [Icon(Icons.info_outline, color: AppColors.gold), SizedBox(width: 8), Expanded(child: Text('Enter Kills, Prize 🪙 Coins, and Rank for players. Add an optional note for this match result below.', style: TextStyle(fontSize: 12)))])),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: TextField(
@@ -7487,7 +8215,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                 child: ListView.builder(
                   padding: const EdgeInsets.all(16), itemCount: entries.length,
                   itemBuilder: (ctx, i) {
-                    final doc = entries[i]; final d = doc.data() as Map<String, dynamic>;
+                    final doc = entries[i]; final d = doc.data();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
                       child: Column(children: [
@@ -7498,7 +8226,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                           const SizedBox(width: 8),
                           Expanded(child: TextField(controller: killsCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Kills', isDense: true, border: OutlineInputBorder()))),
                           const SizedBox(width: 8),
-                          Expanded(child: TextField(controller: prizeCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Prize Coins', isDense: true, border: OutlineInputBorder()))),
+                          Expanded(child: TextField(controller: prizeCtrl[doc.id], keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Prize 🪙 Coins', isDense: true, border: OutlineInputBorder()))),
                         ]),
                       ]),
                     );
@@ -7507,7 +8235,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
               ),
               Padding(
                 padding: const EdgeInsets.all(16),
-                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('FINALIZE & DISTRIBUTE COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
+                child: SizedBox(width: double.infinity, height: 50, child: ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: _isProcessing ? null : () => _submitResults(entries, killsCtrl, prizeCtrl, rankCtrl), child: _isProcessing ? const SizedBox(width: 92, height: 5, child: PremiumShimmer(borderRadius: BorderRadius.all(Radius.circular(8)))) : const Text('FINALIZE & DISTRIBUTE 🪙 COINS', style: TextStyle(fontWeight: FontWeight.w900)))),
               ),
             ],
           );
@@ -7524,8 +8252,6 @@ class LeaderboardScreen extends StatefulWidget {
 }
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
-  int _selectedFilter = 1;
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -7533,14 +8259,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
       appBar: AppBar(title: const Text('TOP PLAYERS LEADERBOARD', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)), backgroundColor: AppColors.surface),
       body: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            color: AppColors.surface,
-            child: Row(children: [_buildFilterPill('MOST KILLS', 0), const SizedBox(width: 8), _buildFilterPill('TOP EARNERS', 1)]),
-          ),
           Expanded(
             child: StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
+              stream: FirebaseFirestore.instance
+                  .collection('leaderboard')
+                  .orderBy('totalWonCoins', descending: true)
+                  .limit(50)
+                  .snapshots(),
               builder: (context, snapshot) {
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
                 
@@ -7551,7 +8276,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   final won = ((data['totalWonCoins'] as num?)?.toDouble() ?? 0).toInt();
                   // TOP EARNERS should contain actual prize earners, not every
                   // registered account with a zero balance.
-                  if (_selectedFilter == 1 && won <= 0) continue;
+                  if (won <= 0) continue;
                   realList.add(LeaderboardEntry(
                     rank: 0,
                     name: data['displayName'] ?? 'Warrior',
@@ -7561,14 +8286,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   ));
                 }
 
-                if (_selectedFilter == 0) {
-                  realList.sort((a, b) => b.kills.compareTo(a.kills));
-                } else {
-                  realList.sort((a, b) {
-                    final earningsOrder = b.won.compareTo(a.won);
-                    return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
-                  });
-                }
+                realList.sort((a, b) {
+                  final earningsOrder = b.won.compareTo(a.won);
+                  return earningsOrder != 0 ? earningsOrder : b.kills.compareTo(a.kills);
+                });
 
                 realList = realList.take(10).toList();
 
@@ -7594,9 +8315,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         margin: const EdgeInsets.only(bottom: 20), 
                         decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.cardBorder)),
                         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          _buildPodiumItem(top2!, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
-                          _buildPodiumItem(top1!, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
-                          _buildPodiumItem(top3!, '🥉 Rank 3', const Color(0xFFD97706), 75),
+                          _buildPodiumItem(top2, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
+                          _buildPodiumItem(top1, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
+                          _buildPodiumItem(top3, '🥉 Rank 3', const Color(0xFFD97706), 75),
                         ]),
                       ),
                     ...rowsToShow.map((p) => Container(
@@ -7612,7 +8333,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                           Text(p.name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)), 
                           Text('${p.kills} Kills', style: const TextStyle(color: AppColors.textMuted, fontSize: 11))
                         ])),
-                        Text('${p.won} Coins Won', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 13)),
+                        Text('${p.won} 🪙 Coins Won', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 13)),
                       ]),
                     )),
                   ],
@@ -7625,18 +8346,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     );
   }
 
-  Widget _buildFilterPill(String title, int idx) { 
-    final sel = _selectedFilter == idx; 
-    return Expanded(child: GestureDetector(onTap: () => setState(() => _selectedFilter = idx), child: Container(padding: const EdgeInsets.symmetric(vertical: 8), decoration: BoxDecoration(color: sel ? AppColors.cyan : AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)), child: Center(child: Text(title, style: TextStyle(color: sel ? Colors.black : AppColors.textSecondary, fontWeight: FontWeight.bold, fontSize: 12)))))); 
-  }
-
   Widget _buildPodiumItem(LeaderboardEntry p, String rankLabel, Color color, double height, {bool isFirst = false}) {
     return Column(children: [
       if (isFirst) const Icon(Icons.military_tech, color: AppColors.gold, size: 28), 
       Text(p.avatar, style: TextStyle(fontSize: isFirst ? 36 : 28)), 
       const SizedBox(height: 4), 
       Text(p.name, style: TextStyle(fontWeight: FontWeight.w900, fontSize: isFirst ? 14 : 12, color: isFirst ? AppColors.gold : AppColors.textPrimary), maxLines: 1, overflow: TextOverflow.ellipsis), 
-      Text('${p.won} C Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
+      Text('${p.won} 🪙 Coins Won', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)), 
       const SizedBox(height: 8), 
       Container(width: isFirst ? 90 : 75, height: height, decoration: BoxDecoration(color: color.withOpacity(0.15), borderRadius: const BorderRadius.vertical(top: Radius.circular(8)), border: Border.all(color: color)), child: Center(child: Text(rankLabel, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 11))))
     ]);
@@ -7838,18 +8554,19 @@ class ProfileScreen extends StatelessWidget {
         builder: (context, snapshot) {
           String name = 'Warrior', phone = 'Not provided', referralCode = '';
           int totalMatches = 0, totalWins = 0;
-          double system = 0, deposit = 0, winning = 0;
+          double system = 0, deposit = 0, winning = 0, totalWonCoins = 0;
 
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
             name = data['name'] ?? user?.email?.split('@').first ?? 'Warrior';
             phone = data['phone'] ?? 'Not provided';
             referralCode = (data['myReferralCode'] ?? data['username'] ?? name).toString().toUpperCase();
-            totalMatches = ((data['totalMatches'] ?? 0) as num).toInt();
+            totalMatches = ((data['totalMatchesPlayed'] ?? data['totalMatches'] ?? 0) as num).toInt();
             totalWins = ((data['totalWins'] ?? 0) as num).toInt();
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
             deposit = ((data['depositBalance'] ?? 0) as num).toDouble();
             winning = ((data['winningBalance'] ?? 0) as num).toDouble();
+            totalWonCoins = ((data['totalWonCoins'] ?? 0) as num).toDouble();
           }
           final winRate = totalMatches > 0 ? ((totalWins / totalMatches) * 100).toStringAsFixed(1) : '0.0';
 
@@ -7890,7 +8607,15 @@ class ProfileScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 Align(alignment: Alignment.centerLeft, child: Text('CAREER HIGHLIGHTS', style: GoogleFonts.orbitron(fontSize: 14, fontWeight: FontWeight.bold))),
                 const SizedBox(height: 10),
-                Row(children: [_buildMiniStat(totalMatches.toString(), 'Matches Played', AppColors.cyan), const SizedBox(width: 10), _buildMiniStat(totalWins.toString(), 'Wins', AppColors.gold), const SizedBox(width: 10), _buildMiniStat('$winRate%', 'Win Rate', AppColors.green)]),
+                Row(children: [
+                  Expanded(child: _buildMiniStat(totalMatches.toString(), 'Matches Played', AppColors.cyan)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMiniStat(totalWins.toString(), 'Wins', AppColors.gold)),
+                  const SizedBox(width: 8),
+                  Expanded(child: _buildMiniStat('$winRate%', 'Win Rate', AppColors.green)),
+                ]),
+                const SizedBox(height: 10),
+                _buildMiniStat(totalWonCoins.toStringAsFixed(0), 'Total 🪙 Coins Earned', AppColors.gold),
               ],
             ),
           );
@@ -7946,16 +8671,26 @@ class MyMatchesScreen extends StatelessWidget {
                     myMatches.add(TournamentMatch(
                       id: id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? mData.banner, 
                       prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, 
-                      totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', 
+                      totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '',
+                      scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
                       status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']
                     ));
                   }
                 }
 
+                final historyMatches = myMatches
+                    .where((m) => m.status == 'RESULTED' || m.status == 'CANCELLED')
+                    .toList()
+                  ..sort((a, b) {
+                    final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    return bTime.compareTo(aTime);
+                  });
+
                 return TabBarView(children: [
                   _buildMatchList(myMatches.where((m) => m.status == 'UPCOMING').toList(), 'No upcoming matches.'),
                   _buildMatchList(myMatches.where((m) => m.status == 'ONGOING').toList(), 'No live matches currently.'),
-                  _buildMatchHistory(context, myMatches.where((m) => m.status == 'RESULTED' || m.status == 'CANCELLED').toList()),
+                  _buildMatchHistory(context, historyMatches),
                 ]);
               },
             );
@@ -8009,7 +8744,7 @@ class _MatchHistoryCard extends StatelessWidget {
                   padding: const EdgeInsets.all(12),
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
                     Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(match.status == 'RESULTED' ? (match.resultTime ?? match.matchTime) : match.matchTime, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)), const SizedBox(height: 4), Row(children: [const Icon(Icons.gps_fixed, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('${kills > 0 ? kills : "-"} Kills', style: const TextStyle(fontSize: 11, color: AppColors.gold)), const SizedBox(width: 12), const Icon(Icons.emoji_events, size: 12, color: AppColors.textMuted), const SizedBox(width: 4), Text('Rank ${rank > 0 ? rank : "-"}', style: const TextStyle(fontSize: 11, color: AppColors.cyan))])]),
-                    Row(children: [Column(children: [const Text('Paid', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${match.entryFee} C', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary))]), const SizedBox(width: 20), Column(children: [const Text('Won', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${prizeWon > 0 ? prizeWon.toStringAsFixed(0) : 0} C', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isWin ? AppColors.green : AppColors.textSecondary))])]),
+                    Row(children: [Column(children: [const Text('Paid', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${match.entryFee} C', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.textPrimary))]), const SizedBox(width: 20), Column(children: [const Text('Won', style: TextStyle(fontSize: 10, color: AppColors.textMuted)), Text('${prizeWon > 0 ? prizeWon.toStringAsFixed(0) : 0} 🪙', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: isWin ? AppColors.green : AppColors.textSecondary))])]),
                   ]),
                 ),
               ],
@@ -8069,9 +8804,9 @@ class MatchResultDetailScreen extends StatelessWidget {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildMatchStat('Prize Pool', '${match.prizePool}', AppColors.gold),
-                    _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee}', AppColors.green),
-                    _buildMatchStat('Per Kill', '${match.perKill}', AppColors.cyan),
+                    _buildMatchStat('Prize Pool', '${match.prizePool} 🪙', AppColors.gold),
+                    _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙', AppColors.green),
+                    _buildMatchStat('Per Kill', '${match.perKill} 🪙', AppColors.cyan),
                   ],
                 ),
               ),
@@ -8176,9 +8911,9 @@ class MatchResultDetailScreen extends StatelessWidget {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                               children: [
-                                _buildMatchStat('Prize Pool', '${match.prizePool}', AppColors.gold),
-                                _buildMatchStat('Per Kill', '${match.perKill}', AppColors.cyan),
-                                _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee}', AppColors.green),
+                                _buildMatchStat('Prize Pool', '${match.prizePool} 🪙', AppColors.gold),
+                                _buildMatchStat('Per Kill', '${match.perKill} 🪙', AppColors.cyan),
+                                _buildMatchStat('Entry Fee', match.entryFee == 0 ? 'FREE' : '${match.entryFee} 🪙', AppColors.green),
                               ],
                             ),
                           ],
@@ -8406,7 +9141,7 @@ class _TransactionStatementScreenState extends State<TransactionStatementScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(txnId, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 12)), const SizedBox(height: 4), Text(collection == 'deposit_requests' ? 'Deposit' : 'Withdrawal', style: const TextStyle(fontWeight: FontWeight.bold)), Text('${amount.toStringAsFixed(0)} Coins', style: const TextStyle(fontSize: 16, color: AppColors.gold, fontWeight: FontWeight.w900))]),
+                    Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(txnId, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan, fontSize: 12)), const SizedBox(height: 4), Text(collection == 'deposit_requests' ? 'Deposit' : 'Withdrawal', style: const TextStyle(fontWeight: FontWeight.bold)), Text('${amount.toStringAsFixed(0)} 🪙 Coins', style: const TextStyle(fontSize: 16, color: AppColors.gold, fontWeight: FontWeight.w900))]),
                     Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: status == 'APPROVED' || status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.orange), borderRadius: BorderRadius.circular(20)), child: Text(status == 'APPROVED' || status == 'COMPLETED' ? 'SUCCESS' : status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
                   ]),
                   if (status == 'REJECTED' && rejectReason != null && rejectReason.isNotEmpty)
@@ -8521,7 +9256,7 @@ class StatisticsScreen extends StatelessWidget {
         stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
         builder: (context, snapshot) {
           int matches = 0; int wins = 0; int kills = 0; double wonPrize = 0.0;
-          if (snapshot.hasData && snapshot.data!.exists) { final data = snapshot.data!.data() as Map<String, dynamic>; matches = ((data['totalMatches'] ?? 0) as num).toInt(); wins = ((data['totalWins'] ?? 0) as num).toInt(); kills = ((data['totalKills'] ?? 0) as num).toInt(); wonPrize = ((data['winningBalance'] ?? 0) as num).toDouble(); }
+          if (snapshot.hasData && snapshot.data!.exists) { final data = snapshot.data!.data() as Map<String, dynamic>; matches = ((data['totalMatchesPlayed'] ?? data['totalMatches'] ?? 0) as num).toInt(); wins = ((data['totalWins'] ?? 0) as num).toInt(); kills = ((data['totalKills'] ?? 0) as num).toInt(); wonPrize = ((data['totalWonCoins'] ?? 0) as num).toDouble(); }
           final avgKills = matches > 0 ? (kills / matches).toStringAsFixed(2) : '0.00';
           final winRate = matches > 0 ? ((wins / matches) * 100).toStringAsFixed(1) : '0.0';
           
@@ -8533,7 +9268,7 @@ class StatisticsScreen extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(18), decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(14), border: Border.all(color: AppColors.cyan.withOpacity(0.4))),
                   child: Column(children: [
-                    const Text('TOTAL PRIZE WON', style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)), const SizedBox(height: 6), Text('${wonPrize.toStringAsFixed(2)} Coins', style: GoogleFonts.orbitron(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.gold)), const SizedBox(height: 14),
+                    const Text('TOTAL PRIZE WON', style: TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold)), const SizedBox(height: 6), Text('${wonPrize.toStringAsFixed(2)} 🪙 Coins', style: GoogleFonts.orbitron(fontSize: 28, fontWeight: FontWeight.w900, color: AppColors.gold)), const SizedBox(height: 14),
                     Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [_buildHeaderCol('Matches', matches.toString()), _buildHeaderCol('Victories', wins.toString()), _buildHeaderCol('Total Kills', kills.toString())]),
                   ]),
                 ),
@@ -8559,165 +9294,196 @@ class StatisticsScreen extends StatelessWidget {
   }
 }
 
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  static const int _pageSize = 10;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = [];
+  final Set<String> _readIds = {};
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _readSubscription;
+  bool _loading = false;
+  bool _hasMore = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      _readSubscription = FirebaseFirestore.instance.collection('notification_reads')
+          .where('userId', isEqualTo: user.uid)
+          .orderBy('readAt', descending: true)
+          .limit(1000)
+          .snapshots()
+          .listen((snapshot) {
+        if (!mounted) return;
+        setState(() {
+          _readIds
+            ..clear()
+            ..addAll(snapshot.docs.map((doc) => (doc.data()['notificationId'] ?? '').toString()));
+        });
+      }, onError: (error) {
+        debugPrint('Notification read markers failed: $error');
+      });
+      _loadNextPage();
+    }
+  }
+
+  @override
+  void dispose() {
+    _readSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNextPage() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || _loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('notifications')
+          .where('userId', whereIn: [user.uid, 'ALL'])
+          .orderBy('createdAt', descending: true)
+          .limit(_pageSize);
+      if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+      final page = await query.get();
+      if (!mounted) return;
+      setState(() {
+        _docs.addAll(page.docs);
+        if (page.docs.isNotEmpty) _lastDocument = page.docs.last;
+        _hasMore = page.docs.length == _pageSize;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _error = error; _loading = false; });
+    }
+  }
+
+  Future<void> _markRead(String notificationId) async {
+    if (_readIds.contains(notificationId)) return;
+    try {
+      await SecureBackend.instance.markNotificationRead(notificationId);
+      if (mounted) setState(() => _readIds.add(notificationId));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update notification: $error')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(child: Text('Please sign in to view notifications.', style: TextStyle(color: AppColors.textSecondary))),
+      );
+    }
+    if (_docs.isEmpty && _loading) {
+      return const Scaffold(backgroundColor: AppColors.background, body: Center(child: PremiumLoadingView(compact: true)));
+    }
+    if (_docs.isEmpty && _error != null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('NOTIFICATIONS'), backgroundColor: AppColors.surface),
+        body: Center(child: Text('Notifications could not be loaded: $_error', textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.textSecondary))),
+      );
+    }
+    if (_docs.isEmpty && !_hasMore) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('NOTIFICATIONS'), backgroundColor: AppColors.surface),
+        body: const Center(child: Text('No notifications yet.', style: TextStyle(color: AppColors.textSecondary))),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'NOTIFICATIONS',
-          style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2),
-        ),
+        title: const Text('NOTIFICATIONS', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)),
         backgroundColor: AppColors.surface,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(child: Text('${_readIds.length} READ', style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold))),
+          ),
+        ],
       ),
-      body: user == null
-          ? const Center(
-              child: Text(
-                'Please sign in to view notifications.',
-                style: TextStyle(color: AppColors.textSecondary),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _docs.length + (_hasMore || _loading || _error != null ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index == _docs.length) {
+            if (_error != null) return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING NOTIFICATIONS'));
+            if (_loading) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+            return Center(child: TextButton.icon(
+              onPressed: _loadNextPage,
+              icon: const Icon(Icons.expand_more),
+              label: const Text('LOAD MORE NOTIFICATIONS'),
+            ));
+          }
+          final doc = _docs[index];
+          final data = doc.data();
+          final isRead = _readIds.contains(doc.id);
+          final catColor = data['color'] == 'gold'
+              ? AppColors.gold
+              : (data['color'] == 'green' ? AppColors.green : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
+          final createdAt = data['createdAt'];
+          final time = createdAt is Timestamp ? createdAt.toDate() : null;
+          final category = (data['cat'] ?? 'SYSTEM').toString();
+          final title = (data['title'] ?? '').toString();
+          final description = (data['desc'] ?? '').toString();
+
+          return InkWell(
+            onTap: () => _markRead(doc.id),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: isRead ? AppColors.cardBorder : catColor.withOpacity(0.65)),
               ),
-            )
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              // Do not read the entire collection and filter it on the device.
-              // Player security rules commonly allow only their own notifications
-              // plus documents addressed to ALL; the unrestricted query is denied.
-              stream: FirebaseFirestore.instance
-                  .collection('notifications')
-                  .where('userId', whereIn: [user.uid, 'ALL'])
-                  .snapshots(),
-              builder: (ctx, snap) {
-                if (snap.hasError) {
-                  debugPrint('Notifications stream error: ${snap.error}');
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Notifications could not be loaded. Please check your connection or try again later.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textSecondary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Row(children: [
+                      if (!isRead) Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 6),
+                        decoration: const BoxDecoration(color: AppColors.cyan, shape: BoxShape.circle)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: catColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                        child: Text(category, style: TextStyle(color: catColor, fontWeight: FontWeight.w900, fontSize: 10)),
                       ),
-                    ),
-                  );
-                }
-
-                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
-                  return const Center(child: PremiumLoadingView(compact: true));
-                }
-
-                if (!snap.hasData) {
-                  return const Center(
-                    child: Text(
-                      'No notifications yet.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  );
-                }
-
-                final docs = snap.data!.docs.toList();
-                docs.sort((a, b) {
-                  final aValue = a.data()['createdAt'];
-                  final bValue = b.data()['createdAt'];
-                  final aTime = aValue is Timestamp
-                      ? aValue.toDate()
-                      : DateTime.fromMillisecondsSinceEpoch(0);
-                  final bTime = bValue is Timestamp
-                      ? bValue.toDate()
-                      : DateTime.fromMillisecondsSinceEpoch(0);
-                  return bTime.compareTo(aTime);
-                });
-
-                final latestNotifications = docs.take(10).toList();
-                if (latestNotifications.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'No notifications yet.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: latestNotifications.length,
-                  itemBuilder: (ctx, i) {
-                    final data = latestNotifications[i].data();
-                    final catColor = data['color'] == 'gold'
-                        ? AppColors.gold
-                        : (data['color'] == 'green'
-                            ? AppColors.green
-                            : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
-                    final createdAt = data['createdAt'];
-                    final time = createdAt is Timestamp ? createdAt.toDate() : null;
-                    final category = (data['cat'] ?? 'SYSTEM').toString();
-                    final title = (data['title'] ?? '').toString();
-                    final description = (data['desc'] ?? '').toString();
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: catColor.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  category,
-                                  style: TextStyle(
-                                    color: catColor,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                time != null
-                                    ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}'
-                                    : 'Just now',
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            title,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            description,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
+                    ]),
+                    Text(time != null ? '${time.day}/${time.month}/${time.year}  ${time.hour}:${time.minute.toString().padLeft(2, '0')}' : 'Just now',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(title, style: TextStyle(fontWeight: isRead ? FontWeight.w600 : FontWeight.w900, fontSize: 14)),
+                  const SizedBox(height: 4),
+                  Text(description, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.4)),
+                  const SizedBox(height: 6),
+                  Text(isRead ? 'READ' : 'TAP TO MARK AS READ',
+                    style: TextStyle(color: isRead ? AppColors.textMuted : AppColors.cyan, fontSize: 9, fontWeight: FontWeight.bold)),
+                ],
+              ),
             ),
+          );
+        },
+      ),
     );
   }
 }
@@ -8869,16 +9635,16 @@ class FaqScreen extends StatelessWidget {
       {'icon': Icons.emoji_events, 'color': Colors.amber, 'title': 'Why didn\'t I receive my prizes?', 'tag': 'Prizes', 'tagColor': Colors.green, 'ans': 'If you didn\'t receive your prize, it might be due to pending verification. Please ensure you submitted valid POV/screen recording. Contact support if the issue persists.'},
       {'icon': Icons.gamepad, 'color': Colors.blue, 'title': 'When Should I Start Recording?', 'tag': 'Gameplay', 'tagColor': Colors.blue, 'ans': 'You must start recording from the lobby/spawn island until the match ends (Booyah or elimination).'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'Can I know the custom room settings of matches?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Custom room settings vary by match mode. You can check the "Match Rules" section on the match details page.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How can I earn and use bonus coins?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'You can earn bonus coins through referrals, special events, and daily rewards. They can be used to join matches or withdraw as per rules.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How can I earn and use bonus 🪙 Coins?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': 'You can earn bonus 🪙 Coins through referrals, special events, and daily rewards. They can be used to join matches or withdraw as per rules.'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'Can I know when matches are added?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Matches are usually added 24 hours in advance. Keep an eye on the Upcoming tab or turn on notifications.'},
       {'icon': Icons.sos, 'color': Colors.red, 'title': 'What should I do if my prizes are not credited to my account within the given time?', 'tag': 'Support', 'tagColor': Colors.red, 'ans': 'Please raise a support ticket from the app menu. Our team will resolve it within 24 hours.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'When will I receive my purchased coins?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Coins are credited within 10-15 minutes after admin verifies your UTR and payment screenshot.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'When will I receive my purchased 🪙 Coins?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': '🪙 Coins are credited within 10-15 minutes after admin verifies your UTR and payment screenshot.'},
       {'icon': Icons.shuffle, 'color': Colors.purple, 'title': 'How do I join a match?', 'tag': 'Matches', 'tagColor': Colors.purple, 'ans': 'Go to Home, select a match, click Join, select an empty slot, enter your IGN & UID, and pay the entry fee.'},
-      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How do I withdraw my earnings?', 'tag': 'Coins', 'tagColor': Colors.amber, 'ans': 'Go to Wallet -> Withdraw Coins. Enter your UPI ID and amount (Min 11, Max 1000). It will be processed within 2-4 hours.'},
+      {'icon': Icons.monetization_on, 'color': Colors.amber, 'title': 'How do I withdraw my earnings?', 'tag': '🪙 Coins', 'tagColor': Colors.amber, 'ans': 'Go to Wallet -> Withdraw 🪙 Coins. Enter your UPI ID and amount (Min 11, Max 1000). It will be processed within 2-4 hours.'},
       {'icon': Icons.person_outline, 'color': Colors.teal, 'title': 'How can I update my profile details?', 'tag': 'Account', 'tagColor': Colors.teal, 'ans': 'Open My Profile from the app menu. Review the available profile fields and save any changes shown there. If a detail cannot be edited, contact support with your registered account information.'},
       {'icon': Icons.lock_outline, 'color': Colors.blueGrey, 'title': 'What should I do if I forget my password?', 'tag': 'Account', 'tagColor': Colors.blueGrey, 'ans': 'On the login screen, choose Forgot Password and enter your registered email address. Follow the password reset link sent to your inbox.'},
       {'icon': Icons.notifications_active_outlined, 'color': Colors.deepPurple, 'title': 'How do I receive match and result alerts?', 'tag': 'Notifications', 'tagColor': Colors.deepPurple, 'ans': 'Allow Battle Arena notifications in your phone settings and keep notifications enabled inside the app, where available. Check the Notifications screen for in-app updates.'},
-      {'icon': Icons.receipt_long, 'color': Colors.cyan, 'title': 'Where can I check my deposit or withdrawal status?', 'tag': 'Coins', 'tagColor': Colors.cyan, 'ans': 'Open Wallet and view the transaction history or statement section. A transaction may show a pending, processing, approved, or completed status.'},
+      {'icon': Icons.receipt_long, 'color': Colors.cyan, 'title': 'Where can I check my deposit or withdrawal status?', 'tag': '🪙 Coins', 'tagColor': Colors.cyan, 'ans': 'Open Wallet and view the transaction history or statement section. A transaction may show a pending, processing, approved, or completed status.'},
       {'icon': Icons.confirmation_number_outlined, 'color': Colors.orange, 'title': 'How can I report a match or payment issue?', 'tag': 'Support', 'tagColor': Colors.orange, 'ans': 'Open Issue & Support Tickets, submit the issue with accurate details, and keep the ticket ID so you can refer to the same request later.'},
       {'icon': Icons.videogame_asset_outlined, 'color': Colors.pink, 'title': 'Where can I find my previous match results?', 'tag': 'Matches', 'tagColor': Colors.pink, 'ans': 'Open My Matches and check the Resulted section. Select a completed match to view the result details available for that match.'},
     ];
@@ -8895,7 +9661,7 @@ class FaqScreen extends StatelessWidget {
               _buildFilterChip('All', true), const SizedBox(width: 8),
               _buildFilterChip('🏆 Prizes', false), const SizedBox(width: 8),
               _buildFilterChip('🎮 Gameplay', false), const SizedBox(width: 8),
-              _buildFilterChip('💰 Coins', false), const SizedBox(width: 8),
+              _buildFilterChip('💰 🪙 Coins', false), const SizedBox(width: 8),
               _buildFilterChip('⚔️ Matches', false), const SizedBox(width: 8),
               _buildFilterChip('🆘 Support', false),
             ]),

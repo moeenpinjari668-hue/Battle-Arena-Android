@@ -57,12 +57,41 @@ class SecureBackend {
     await _call('submitWithdrawal', {'amount': amount, 'upiId': upiId, 'operationId': newOperationId('WDR')});
   }
 
+  Future<void> adminPublishAnnouncement({required String title, required String body}) async {
+    await _call('adminPublishAnnouncement', {
+      'title': title,
+      'body': body,
+      'operationId': newOperationId('ANN'),
+    });
+  }
+
+  Future<Map<String, dynamic>> adminNotifyMatchPlayers({
+    required String matchId,
+    required String title,
+    required String body,
+  }) => _call('adminNotifyMatchPlayers', {
+    'matchId': matchId,
+    'title': title,
+    'body': body,
+    'operationId': newOperationId('MATCH_NOTICE'),
+  });
+
   Future<void> adminReviewDeposit({required String requestId, required bool approve, String reason = ''}) async {
     await _call('adminReviewDeposit', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
   }
 
-  Future<void> adminReviewWithdrawal({required String requestId, required bool approve, String reason = ''}) async {
-    await _call('adminReviewWithdrawal', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
+  Future<void> adminReviewWithdrawal({
+    required String requestId,
+    required bool approve,
+    String reason = '',
+    String transactionReference = '',
+  }) async {
+    await _call('adminReviewWithdrawal', {
+      'requestId': requestId,
+      'decision': approve ? 'APPROVE' : 'REJECT',
+      'reason': reason,
+      'transactionReference': transactionReference,
+    });
   }
 
   Future<void> adminSetUserBlocked({required String userId, required bool blocked, String reason = ''}) async {
@@ -87,6 +116,18 @@ class SecureBackend {
 
   Future<void> adminCancelMatch({required String matchId, required String reason}) async {
     await _call('adminCancelMatch', {'matchId': matchId, 'reason': reason});
+  }
+
+  Future<void> adminBackfillPrizeAnalytics() async {
+    await _call('adminBackfillPrizeAnalytics', {});
+  }
+
+  Future<void> markNotificationRead(String notificationId) async {
+    await _call('markNotificationRead', {'notificationId': notificationId});
+  }
+
+  Future<void> adminBackfillMatchSchedules() async {
+    await _call('adminBackfillMatchSchedules', {});
   }
 
   Future<void> adminSettleMatch({required String matchId, required String resultNote, required List<Map<String, dynamic>> results}) async {

@@ -1,10 +1,9 @@
-
-name: Send Specific Match Push Notifications
+name: Send Battle Arena Push Notifications
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read
@@ -14,10 +13,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  send-match-push:
+  send-push:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-
+    timeout-minutes: 8
     steps:
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,7 +25,7 @@ jobs:
       - name: Install Firebase Admin SDK
         run: npm install --no-save --no-package-lock firebase-admin
 
-      - name: Send specific match notifications
+      - name: Dispatch pending push jobs
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -38,191 +36,211 @@ jobs:
             if (!process.env.FIREBASE_SERVICE_ACCOUNT) {
               throw new Error('Firebase service account secret is missing.');
             }
-
-            const serviceAccount = JSON.parse(
-              process.env.FIREBASE_SERVICE_ACCOUNT
-            );
-
-            admin.initializeApp({
-              credential: admin.credential.cert(serviceAccount)
-            });
-
+            const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+            admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
             const db = admin.firestore();
             const messaging = admin.messaging();
-            const FieldValue = admin.firestore.FieldValue;
+            const FV = admin.firestore.FieldValue;
 
-            const jobs = await db.collection('push_notifications')
-              .where('status', '==', 'PENDING')
-              .limit(20)
-              .get();
+            // GitHub's free scheduled runner supplies the five-minute timer
+            // without requiring Firebase Scheduler billing.
+            const now = Date.now();
+            const upcoming = await db.collection('matches')
+              .where('status', '==', 'UPCOMING')
+              .where('scheduledAt', '>=', admin.firestore.Timestamp.fromMillis(now - 30 * 60000))
+              .where('scheduledAt', '<=', admin.firestore.Timestamp.fromMillis(now + 10 * 60000))
+              .orderBy('scheduledAt', 'asc')
+              .limit(300).get();
+            for (const matchDoc of upcoming.docs) {
+              const match = matchDoc.data();
+              const scheduled = match.scheduledAt && typeof match.scheduledAt.toMillis === 'function'
+                ? match.scheduledAt.toMillis() : 0;
+              if (!scheduled) continue;
+              const mode = String(match.mode || '').toLowerCase();
+              const titleText = String(match.title || '').toLowerCase();
+              const capacity = Number(match.totalSlots || 0);
+              const lead = mode.includes('bermuda') || titleText.includes('bermuda') ||
+                capacity === 20 || capacity === 48 ? 10 : 5;
+              if (scheduled - now > lead * 60000) continue;
 
-            console.log(`Found ${jobs.size} pending jobs.`);
-
-            for (const jobDoc of jobs.docs) {
-              const jobRef = jobDoc.ref;
-              let claimed = false;
-
-              try {
-                await db.runTransaction(async (tx) => {
-                  const fresh = await tx.get(jobRef);
-
-                  if (!fresh.exists ||
-                      fresh.data().status !== 'PENDING') {
-                    return;
-                  }
-
-                  tx.update(jobRef, {
-                    status: 'PROCESSING',
-                    processingAt: FieldValue.serverTimestamp()
-                  });
-
-                  claimed = true;
+              const matchId = matchDoc.id;
+              const startId = `MATCH-START-${matchId}-${scheduled}`;
+              const startNotice = db.collection('notifications').doc(startId);
+              const startJob = db.collection('push_notifications').doc(startId);
+              await db.runTransaction(async tx => {
+                const [noticeSnap, jobSnap] = await Promise.all([tx.get(startNotice), tx.get(startJob)]);
+                if (!noticeSnap.exists) tx.create(startNotice, {
+                  userId: 'ALL', title: '⏳ MATCH STARTING SOON!',
+                  desc: `${match.title || matchId} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
+                  cat: 'MATCH', read: false, createdAt: FV.serverTimestamp()
                 });
+                if (!jobSnap.exists) tx.create(startJob, {
+                  target: 'ALL', userIds: [], title: '⏳ MATCH STARTING SOON!',
+                  body: `${match.title || matchId} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
+                  matchId, status: 'PENDING', createdAt: FV.serverTimestamp()
+                });
+              });
 
-                if (!claimed) continue;
-
-                const job = (await jobRef.get()).data();
-
-                if (job.target !== 'USERS' ||
-                    typeof job.matchId !== 'string' ||
-                    !job.matchId.trim()) {
-                  throw new Error(
-                    'Only valid specific-match USER jobs are supported.'
-                  );
-                }
-
-                // Verify recipients from actual match entries.
-                const entries = await db.collection('match_entries')
-                  .where('matchId', '==', job.matchId)
-                  .get();
-
-                const joinedIds = [...new Set(
-                  entries.docs
-                    .map(doc => String(doc.data().userId || '').trim())
-                    .filter(Boolean)
-                )];
-
-                const requestedIds = Array.isArray(job.userIds)
-                  ? new Set(job.userIds.map(String))
-                  : new Set();
-
-                const recipientIds = joinedIds.filter(
-                  uid => requestedIds.has(uid)
-                );
-
-                if (recipientIds.length === 0) {
-                  throw new Error(
-                    'No verified joined players found for this match.'
-                  );
-                }
-
-                const userRefs = recipientIds.map(
-                  uid => db.collection('users').doc(uid)
-                );
-
-                const userDocs = await db.getAll(...userRefs);
-
-                const tokenOwners = [];
-
-                for (const userDoc of userDocs) {
-                  if (!userDoc.exists) continue;
-
-                  const token = String(
-                    userDoc.data().fcmToken || ''
-                  ).trim();
-
-                  if (token) {
-                    tokenOwners.push({
-                      uid: userDoc.id,
-                      token
+              if (scheduled - now <= 5 * 60000) {
+                const secret = await db.collection('match_secrets').doc(matchId).get();
+                if (secret.exists) {
+                  const entries = await db.collection('match_entries')
+                    .where('matchId', '==', matchId).get();
+                  const joinedIds = [...new Set(entries.docs
+                    .map(d => String(d.data().userId || '')).filter(Boolean))];
+                  for (const uid of joinedIds) {
+                    const roomId = `ROOM-READY-${matchId}-${uid}`;
+                    const noticeRef = db.collection('notifications').doc(roomId);
+                    const pushRef = db.collection('push_notifications').doc(roomId);
+                    await db.runTransaction(async tx => {
+                      const [noticeSnap, pushSnap] = await Promise.all([tx.get(noticeRef), tx.get(pushRef)]);
+                      if (!noticeSnap.exists) tx.create(noticeRef, {
+                        userId: uid, title: '🔐 ROOM DETAILS RELEASED',
+                        desc: `Room details for ${matchId} are available. Open Battle Arena to view them securely.`,
+                        cat: 'MATCH', read: false, matchId, createdAt: FV.serverTimestamp()
+                      });
+                      if (!pushSnap.exists) tx.create(pushRef, {
+                        target: 'USERS', userIds: [uid], title: '🔐 ROOM DETAILS RELEASED',
+                        body: `Room details for ${matchId} are available. Open Battle Arena to view them securely.`,
+                        matchId, status: 'PENDING', createdAt: FV.serverTimestamp()
+                      });
                     });
                   }
-                }
-
-                if (tokenOwners.length === 0) {
-                  throw new Error(
-                    'No FCM tokens found for joined players.'
-                  );
-                }
-
-                let successCount = 0;
-                let failureCount = recipientIds.length -
-                  tokenOwners.length;
-
-                for (let i = 0; i < tokenOwners.length; i += 500) {
-                  const chunk = tokenOwners.slice(i, i + 500);
-
-                  const response = await messaging.sendEachForMulticast({
-                    tokens: chunk.map(item => item.token),
-
-                    notification: {
-                      title: String(job.title || 'MATCH ROOM DETAILS'),
-                      body: String(job.body || 'Your match room is ready.')
-                    },
-
-                    data: {
-                      type: 'MATCH',
-                      matchId: String(job.matchId)
-                    },
-
-                    android: {
-                      priority: 'high',
-                      notification: {
-                        channelId: 'high_importance_channel',
-                        sound: 'default'
-                      }
-                    }
-                  });
-
-                  successCount += response.successCount;
-                  failureCount += response.failureCount;
-
-                  for (let j = 0; j < response.responses.length; j++) {
-                    const result = response.responses[j];
-
-                    if (!result.success &&
-                        result.error &&
-                        [
-                          'messaging/registration-token-not-registered',
-                          'messaging/invalid-registration-token'
-                        ].includes(result.error.code)) {
-                      await db.collection('users')
-                        .doc(chunk[j].uid)
-                        .update({
-                          fcmToken: FieldValue.delete()
-                        });
-                    }
-                  }
-                }
-
-                await jobRef.update({
-                  status: failureCount === 0 ? 'SENT' : 'PARTIAL',
-                  successCount,
-                  failureCount,
-                  sentAt: FieldValue.serverTimestamp()
-                });
-
-                console.log(
-                  `Job ${jobDoc.id}: ${successCount} sent, ` +
-                  `${failureCount} failed.`
-                );
-
-              } catch (error) {
-                console.error(`Job ${jobDoc.id} failed:`, error);
-
-                if (claimed) {
-                  await jobRef.update({
-                    status: 'FAILED',
-                    error: String(error.message || error),
-                    failedAt: FieldValue.serverTimestamp()
-                  });
                 }
               }
             }
 
-            console.log('Dispatcher finished.');
-          }
+            // A worker can crash after claiming a job. Never blindly retry it:
+            // FCM may already have delivered to some devices before the crash.
+            // Flag stale claims for admin review instead of leaving them PROCESSING forever.
+            const staleCutoff = admin.firestore.Timestamp.fromMillis(now - 15 * 60000);
+            const staleJobs = await db.collection('push_notifications')
+              .where('status', '==', 'PROCESSING')
+              .where('processingAt', '<=', staleCutoff)
+              .limit(100).get();
+            for (const staleDoc of staleJobs.docs) {
+              await db.runTransaction(async tx => {
+                const fresh = await tx.get(staleDoc.ref);
+                if (!fresh.exists || fresh.data().status !== 'PROCESSING') return;
+                const claimedAt = fresh.data().processingAt;
+                if (!claimedAt || typeof claimedAt.toMillis !== 'function' ||
+                    claimedAt.toMillis() > staleCutoff.toMillis()) return;
+                tx.update(staleDoc.ref, {
+                  status: 'FAILED_REVIEW',
+                  reviewReason: 'Processing lease expired; delivery outcome may be partial. Check provider logs before retrying.',
+                  reviewAt: FV.serverTimestamp()
+                });
+              });
+            }
+            if (staleJobs.size) console.log(`Flagged ${staleJobs.size} stale push jobs for admin review.`);
 
+            const jobs = await db.collection('push_notifications')
+              .where('status', '==', 'PENDING').limit(30).get();
+            console.log(`Found ${jobs.size} pending push jobs.`);
+
+            for (const jobDoc of jobs.docs) {
+              const jobRef = jobDoc.ref;
+              let job = null;
+              await db.runTransaction(async (tx) => {
+                const fresh = await tx.get(jobRef);
+                if (!fresh.exists || fresh.data().status !== 'PENDING') return;
+                job = fresh.data();
+                tx.update(jobRef, {
+                  status: 'PROCESSING',
+                  processingAt: FV.serverTimestamp(),
+                  attempts: Number(job.attempts || 0) + 1
+                });
+              });
+              if (!job) continue;
+
+              try {
+                let userDocs = [];
+                if (job.target === 'ALL') {
+                  const users = await db.collection('users').where('fcmToken', '!=', '').get();
+                  userDocs = users.docs;
+                } else if (job.target === 'USERS') {
+                  let ids = [...new Set(Array.isArray(job.userIds)
+                    ? job.userIds.map(String).filter(Boolean) : [])];
+                  if (typeof job.matchId === 'string' && job.matchId.trim()) {
+                    const entries = await db.collection('match_entries')
+                      .where('matchId', '==', job.matchId).get();
+                    const joined = new Set(entries.docs
+                      .map(d => String(d.data().userId || '')).filter(Boolean));
+                    ids = ids.filter(uid => joined.has(uid));
+                  }
+                  const refs = ids.map(uid => db.collection('users').doc(uid));
+                  if (refs.length) userDocs = await db.getAll(...refs);
+                } else {
+                  throw new Error('Unsupported push target.');
+                }
+
+                const tokenOwners = new Map();
+                for (const userDoc of userDocs) {
+                  if (!userDoc.exists) continue;
+                  const token = String(userDoc.data().fcmToken || '').trim();
+                  if (token) tokenOwners.set(token, userDoc.ref);
+                }
+                const tokens = [...tokenOwners.keys()];
+                if (tokens.length === 0) {
+                  await jobRef.update({
+                    status: 'NO_TOKENS',
+                    sentCount: 0,
+                    sentAt: FV.serverTimestamp()
+                  });
+                  continue;
+                }
+
+                let successCount = 0;
+                let failureCount = 0;
+                for (let i = 0; i < tokens.length; i += 500) {
+                  const chunk = tokens.slice(i, i + 500);
+                  const response = await messaging.sendEachForMulticast({
+                    tokens: chunk,
+                    notification: {
+                      title: String(job.title || 'Battle Arena'),
+                      body: String(job.body || '')
+                    },
+                    data: {
+                      type: 'BATTLE_ARENA',
+                      matchId: String(job.matchId || '')
+                    },
+                    android: {
+                      priority: 'high',
+                      notification: {
+                        channelId: 'battle_arena_notifications',
+                        sound: 'default'
+                      }
+                    }
+                  });
+                  successCount += response.successCount;
+                  failureCount += response.failureCount;
+                  for (let j = 0; j < response.responses.length; j++) {
+                    const result = response.responses[j];
+                    if (!result.success && result.error &&
+                      ['messaging/registration-token-not-registered',
+                       'messaging/invalid-registration-token'].includes(result.error.code)) {
+                      const owner = tokenOwners.get(chunk[j]);
+                      if (owner) await owner.update({ fcmToken: FV.delete() }).catch(() => {});
+                    }
+                  }
+                }
+                await jobRef.update({
+                  status: failureCount === 0 ? 'SENT' : 'PARTIAL',
+                  successCount,
+                  failureCount,
+                  sentAt: FV.serverTimestamp()
+                });
+                console.log(`Job ${jobDoc.id}: ${successCount} sent, ${failureCount} failed.`);
+              } catch (error) {
+                console.error(`Job ${jobDoc.id} failed:`, error);
+                await jobRef.update({
+                  status: 'FAILED',
+                  error: String(error.message || error).slice(0, 500),
+                  failedAt: FV.serverTimestamp()
+                });
+              }
+            }
+          }
           main().catch(error => {
             console.error(error);
             process.exit(1);
