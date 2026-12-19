@@ -3796,20 +3796,6 @@ class TournamentMatchCard extends StatelessWidget {
     );
   }
 
-  Widget _buildBadge(String text, Color bg, {Color textColor = Colors.black}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(color: textColor, fontWeight: FontWeight.w900, fontSize: 10),
-      ),
-    );
-  }
-
   Widget _buildStatPill(String title, String val, Color color) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -4526,16 +4512,6 @@ class MatchDetailScreen extends StatelessWidget {
 
   Widget _buildCol(String title, String val, Color c) { return Column(children: [Text(title, style: const TextStyle(color: AppColors.textMuted, fontSize: 11)), const SizedBox(height: 4), Text(val, style: TextStyle(color: c, fontSize: 16, fontWeight: FontWeight.w900))]); }
 
-  Widget _buildRuleCard(String title, IconData icon, Color color, List<String> rules) {
-    return Container(
-      width: double.infinity, padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: color.withOpacity(0.5)), boxShadow: [BoxShadow(color: color.withOpacity(0.08), blurRadius: 10, spreadRadius: 1)]),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [Icon(icon, color: color, size: 20), const SizedBox(width: 8), Text(title, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 13, letterSpacing: 1))]),
-        const SizedBox(height: 10),
-        ...rules.map((r) => Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(r, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.45)))),
-      ]),
-    );
-  }
 }
 
 void _showAllJoinings(BuildContext context, TournamentMatch match) {
@@ -7138,8 +7114,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () {
                       // Browser/Phone mein image download karne ka tareeka
-                      final bytes = base64Decode(base64String);
-                      // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
+                                            // Note: Flutter Web mein download karne ke liye direct html anchor use hota hai,
                       // par hum yahan simple prompt de rahe hain.
                       showCustomDialog(
                         context: context, 
@@ -7251,10 +7226,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
       }
       return;
     }
-    final userId = data['userId'] as String;
-    final amount = (data['amount'] as num).toDouble();
-    final utr = data['utr'] ?? '---';
-    final exactAmountText = amount == amount.truncateToDouble()
+        final amount = (data['amount'] as num).toDouble();
+        final exactAmountText = amount == amount.truncateToDouble()
         ? amount.toInt().toString()
         : amount.toString();
     final amountConfirmed = await _showExactAmountConfirmation(
@@ -8211,7 +8184,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
           final Map<String, TextEditingController> rankCtrl = {};
           for (var doc in entries) { 
             if (!killsCtrl.containsKey(doc.id)) { 
-              final data = doc.data() as Map<String, dynamic>; 
+              final data = doc.data(); 
               killsCtrl[doc.id] = TextEditingController(text: (data['kills'] ?? 0).toString()); 
               prizeCtrl[doc.id] = TextEditingController(text: (data['prizeWon'] ?? 0).toString()); 
               rankCtrl[doc.id] = TextEditingController(text: (data['rank'] ?? 0).toString());
@@ -8242,7 +8215,7 @@ class _MatchResultEntryScreenState extends State<MatchResultEntryScreen> {
                 child: ListView.builder(
                   padding: const EdgeInsets.all(16), itemCount: entries.length,
                   itemBuilder: (ctx, i) {
-                    final doc = entries[i]; final d = doc.data() as Map<String, dynamic>;
+                    final doc = entries[i]; final d = doc.data();
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cardBorder)),
                       child: Column(children: [
@@ -8342,9 +8315,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                         margin: const EdgeInsets.only(bottom: 20), 
                         decoration: BoxDecoration(gradient: const LinearGradient(colors: [Color(0xFF1E293B), Color(0xFF0F172A)]), borderRadius: BorderRadius.circular(16), border: Border.all(color: AppColors.cardBorder)),
                         child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          _buildPodiumItem(top2!, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
-                          _buildPodiumItem(top1!, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
-                          _buildPodiumItem(top3!, '🥉 Rank 3', const Color(0xFFD97706), 75),
+                          _buildPodiumItem(top2, '🥈 Rank 2', const Color(0xFFCBD5E1), 80), 
+                          _buildPodiumItem(top1, '👑 Rank 1', AppColors.gold, 110, isFirst: true), 
+                          _buildPodiumItem(top3, '🥉 Rank 3', const Color(0xFFD97706), 75),
                         ]),
                       ),
                     ...rowsToShow.map((p) => Container(
