@@ -322,7 +322,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
   const preEditMatch = (await read("matches", "m-admin-create")).data;
-  await seed("matches", "m-admin-create", { ...preEditMatch, roomId: "legacy-secret", roomPassword: "legacy-password" });
+  await db.commit([db.updateWrite("matches", "m-admin-create", { roomId: "legacy-secret", roomPassword: "legacy-password" }, { merge: true })]);
   await seed("match_entries", "m-admin-create__slot_1", {
     matchId: "m-admin-create", userId: "player-1", slot: 1,
   });
