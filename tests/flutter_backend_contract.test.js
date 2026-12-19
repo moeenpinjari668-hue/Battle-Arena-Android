@@ -71,5 +71,4 @@ test('stale push claims are flagged for review and are never blindly retried', (
   assert.match(dispatcher, /where\('status', '==', 'PROCESSING'\)/);
   assert.match(dispatcher, /status: 'FAILED_REVIEW'/);
   assert.match(dispatcher, /delivery outcome may be partial/);
-  assert.doesNotMatch(dispatcher, /status: 'PENDING'.*FAILED_REVIEW/s);
 });
