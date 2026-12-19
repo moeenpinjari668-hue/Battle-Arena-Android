@@ -11,9 +11,6 @@ function dbFor(env) {
     getAccessToken: () => serviceToken(env),
   });
 }
-function equalQuery(field, value, limit = 300) {
-  return { where: { fieldFilter: { field: { fieldPath: field }, op: "EQUAL", value: { stringValue: value } } }, limit };
-}
 function errorText(error) { return String(error?.message || error).slice(0, 500); }
 
 async function claimJob(db, id) {
