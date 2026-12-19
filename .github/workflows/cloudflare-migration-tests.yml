@@ -58,6 +58,8 @@ jobs:
               ["room_ready_jobs", "status", "scheduledAt"],
               ["push_notifications", "status", "createdAt"],
               ["push_notifications", "status", "processingAt"],
+              ["push_notifications", "processor", "pageState"],
+
             ];
             for (const [group, first, second] of required) {
               const found = indexes.some((index) => index.collectionGroup === group &&
