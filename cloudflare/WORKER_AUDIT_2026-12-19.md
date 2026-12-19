@@ -24,6 +24,13 @@ This proves that the workflow deployed the Worker and those smoke tests passed a
 Worker URL in the deployment workflow:
 `https://battle-arena-backend.moeenpinjari668.workers.dev`
 
+
+## Current-main workflow status (2026-12-19)
+
+- Current `main` APK build run `50466208383` completed successfully.
+- Current `main` Firebase production deployment run `50466208380` failed. The previously observed failure is the Google Cloud API/billing prerequisite for Artifact Registry/Cloud Build; do not enable billing or retry Firebase Functions deployment on the Spark-only plan.
+- The successful Cloudflare Worker deployment run is a different commit/branch and does not switch the current-main APK from Firebase Callable Functions to Cloudflare.
+
 ## Current main-branch callable contract
 
 The current `main/functions/index.js` exports 21 callable functions:
