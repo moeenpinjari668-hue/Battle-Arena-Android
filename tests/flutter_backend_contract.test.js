@@ -53,3 +53,12 @@ test('player-facing leaderboard and match history use safe projections', () => {
   assert.match(main, /collection\(['"]match_roster['"]\)/);
   assert.doesNotMatch(main, /collection\(['"]users['"]\)\.where\(['"]isAdmin['"]|collection\(['"]match_entries['"]\)\.where\(['"]matchId['"],\s*isEqualTo:\s*match\.id\)\.snapshots\(\)/);
 });
+
+test('admin announcements use an authenticated callable and never write push jobs from Flutter', () => {
+  assert.match(secure, /_call\('adminPublishAnnouncement'/);
+  assert.match(functions, /exports\.adminPublishAnnouncement\s*=\s*onCall/);
+  assert.match(functions, /const adminUid = requireAdmin\(request\)/);
+  assert.match(functions, /category: 'SYSTEM'/);
+  assert.match(main, /SecureBackend\.instance\.adminPublishAnnouncement\(/);
+  assert.doesNotMatch(main, /collection\(['"]push_notifications['"]\)/);
+});
