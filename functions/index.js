@@ -575,6 +575,29 @@ exports.submitWithdrawal = onCall({ region: REGION }, async (request) => {
   return { ok: true, requestId: resolvedRequestId };
 });
 
+exports.adminPublishAnnouncement = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const title = text(request.data?.title, 'title', 70);
+  const body = text(request.data?.body, 'body', 500);
+  const operationId = opId(request.data?.operationId);
+  const id = `ANNOUNCEMENT-${operationId}`;
+  const noticeRef = allNotificationRef(id);
+  const jobRef = pushJobRef(id);
+  await db.runTransaction(async (tx) => {
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId: 'ALL', title, desc: body, cat: 'SYSTEM', color: 'cyan',
+      read: false, createdAt: serverTime(), createdBy: adminUid,
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'ALL', userIds: [], matchId: null,
+      status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
+      sourceEventId: id, category: 'SYSTEM',
+    });
+  });
+  return { ok: true, announcementId: id };
+});
+
 exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
   requireAdmin(request);
   const requestId = text(request.data?.requestId, 'requestId', 120);
