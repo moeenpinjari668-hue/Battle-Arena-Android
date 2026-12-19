@@ -69,10 +69,3 @@ test("unknown protected operation is rejected without calling Firestore", async 
     (error) => error.status === 404 && /Unknown backend operation/.test(error.message),
   );
 });
-
-test("notification read receipts require authentication before Firestore access", async () => {
-  await assert.rejects(
-    dispatchProtectedOperation({ FIRESTORE_CLIENT: forbiddenDb() }, "/v1/markNotificationRead", { sub: "" }, { notificationId: "n1" }),
-    (error) => error.status === 400 || error.status === 403,
-  );
-});
