@@ -13,11 +13,11 @@ const workerOperations = read('cloudflare-worker/src/operations.js');
 const workerIndex = read('cloudflare-worker/src/index.js');
 
 test('every Flutter backend wrapper has a matching Cloudflare Worker route', () => {
-  const clientNames = new Set([...secure.matchAll(/_call\\('([^']+)'/g)].map((m) => m[1]));
-  const routeBlock = workerOperations.match(/PROTECTED_OPERATION_PATHS\\s*=\\s*\\[([\\s\\S]*?)\\];/);
+  const clientNames = new Set([...secure.matchAll(/_call\('([^']+)'/g)].map((m) => m[1]));
+  const routeBlock = workerOperations.match(/PROTECTED_OPERATION_PATHS\s*=\s*\[([\s\S]*?)\];/);
   assert.ok(routeBlock, 'Worker protected route registry must exist');
-  const serverNames = new Set([...routeBlock[1].matchAll(/"\\/v1\\/([^"]+)"/g)].map((m) => m[1]));
-  assert.match(workerIndex, /url\\.pathname === "\\/v1\\/ensureProfile"/);
+  const serverNames = new Set([...routeBlock[1].matchAll(/"\/v1\/([^"]+)"/g)].map((m) => m[1]));
+  assert.match(workerIndex, /url\.pathname === "\/v1\/ensureProfile"/);
   serverNames.add('ensureProfile');
   assert.deepEqual([...clientNames].filter((name) => !serverNames.has(name)), []);
   for (const name of clientNames) {
@@ -81,8 +81,8 @@ test('Cloudflare push dispatcher quarantines ambiguous sends and only resumes sa
   assert.match(dispatcher, /status === "PROCESSING"/);
   assert.match(dispatcher, /status: "FAILED_REVIEW"/);
   assert.match(dispatcher, /delivery may be partial/);
-  assert.match(dispatcher, /job\\.pageState === "READY"/);
-  assert.doesNotMatch(dispatcher, /status === "FAILED_REVIEW"[\\s\\S]{0,300}status: "PENDING"/);
+  assert.match(dispatcher, /job\.pageState === "READY"/);
+  assert.doesNotMatch(dispatcher, /status === "FAILED_REVIEW"[\s\S]{0,300}status: "PENDING"/);
 });
 
 test('admin result search scans all results and leaderboard supports kills and coin earnings', () => {
