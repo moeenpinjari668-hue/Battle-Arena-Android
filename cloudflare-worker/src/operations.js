@@ -1010,32 +1010,58 @@ async function adminBackfillPrizeAnalytics(db, claims) {
 }
 async function adminBackfillMatchSchedules(db, claims) {
   admin(claims);
-  const marker = await db.get("settings", "match_schedule_backfill_v1");
-  if (marker.exists && marker.data.completed === true) return { ok: true, updated: 0, alreadyCompleted: true };
-  let cursor = null, scanned = 0, updated = 0;
+  const migrationId = "match_schedule_backfill_v2";
+  const marker = await db.get("settings", migrationId);
+  if (marker.exists && marker.data.status === "COMPLETED") {
+    return { ok: true, updated: 0, alreadyCompleted: true };
+  }
+  let cursor = marker.data?.lastId || null;
+  let scanned = 0, updated = 0, completed = false, hasMore = false;
   for (let pageNumber = 0; pageNumber < 25; pageNumber++) {
     const query = {
-      where: { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [{ stringValue: "RESULTED" }, { stringValue: "CANCELLED" }] } } } },
-      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 400,
+      where: { fieldFilter: {
+        field: { fieldPath: "status" }, op: "IN",
+        value: { arrayValue: { values: [
+          { stringValue: "UPCOMING" }, { stringValue: "ONGOING" },
+          { stringValue: "RESULTED" }, { stringValue: "CANCELLED" },
+        ] } },
+      } },
+      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
+      limit: 400,
     };
     if (cursor) query.startAt = { values: [{ referenceValue: docReference(db, "matches", cursor) }], before: false };
     const page = await db.query("matches", query);
-    if (!page.length) break;
+    if (!page.length) { completed = true; break; }
     const writes = [];
     for (const row of page) {
-      scanned++; const data = row.data;
+      scanned++;
+      const data = row.data, status = String(data.status || "").toUpperCase();
       if (validDate(data.scheduledAt)) continue;
-      const schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt) || validDate(data.createdAt) || validDate(data.resultPublishedAt);
-      if (schedule) { writes.push(update(db, "matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() })); updated++; }
+      let schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt);
+      if (!schedule && ["RESULTED", "CANCELLED"].includes(status)) {
+        schedule = validDate(data.createdAt) || validDate(data.resultPublishedAt);
+      }
+      if (schedule) {
+        writes.push(update(db, "matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() }));
+        updated++;
+      }
     }
     for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
     cursor = page[page.length - 1].id;
-    if (page.length < 400) break;
+    if (page.length < 400) { completed = true; break; }
+    if (pageNumber === 24) hasMore = true;
   }
-  await db.commit([setMerge(db, "settings", "match_schedule_backfill_v1", { completed: true, scanned, updated, completedAt: stamp() })]);
-  return { ok: true, scanned, updated };
+  await db.commit([setMerge(db, "settings", migrationId, {
+    status: completed ? "COMPLETED" : "RUNNING",
+    lastId: completed ? "" : cursor,
+    scannedTotal: Number(marker.data?.scannedTotal || 0) + scanned,
+    updatedTotal: Number(marker.data?.updatedTotal || 0) + updated,
+    scannedThisRun: scanned, updatedThisRun: updated,
+    completedAt: completed ? stamp() : null,
+    updatedAt: stamp(),
+  })]);
+  return { ok: true, scanned, updated, completed, hasMore };
 }
-
 
 function matchPayload(input, claims, { requireFuture = true } = {}) {
   const title = text(input.title, "match title", 120);
