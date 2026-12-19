@@ -424,9 +424,10 @@ async function adminAdjustWallet(db, claims, input) {
 
 async function adminCancelMatch(db, claims, input) {
   admin(claims); const matchId = text(input.matchId, "matchId"), reason = text(input.reason, "reason", 500);
-  let alreadyCancelled = false;
+  let alreadyCancelled = false, matchBefore = null;
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx); if (!match.exists) fail(404, "Match not found.");
+    matchBefore = match.data;
     const status = String(match.data.status || "").toUpperCase();
     if (status === "CANCELLED") { alreadyCancelled = true; return { writes: [] }; }
     if (status === "RESULTED") fail(412, "A resulted match cannot be cancelled.");
@@ -456,6 +457,12 @@ async function adminCancelMatch(db, claims, input) {
         create(db, "refund_operations", matchId + "-" + uid, { matchId, userId: uid, amount: total, createdAt: stamp() }),
         create(db, "passbook", "CANCEL-" + matchId + "-" + uid, { userId: uid, type: "MATCH_CANCELLED", amount: total, title: "Match Cancelled - Entry Fee Refunded", reason, operationId: "CANCEL-" + matchId + "-" + uid, createdAt: stamp() }),
         create(db, "notifications", "CANCEL-" + matchId + "-" + uid, { userId: uid, title: "Match Cancelled", desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.", createdAt: stamp() }),
+        create(db, "push_notifications", "MATCH-CANCELLED-PUSH-" + matchId + "-" + uid, {
+          title: "❌ MATCH CANCELLED — REFUND UPDATE",
+          body: "Match " + String(matchBefore?.title || matchId) + " was cancelled. Check your wallet history for the entry fee refund.",
+          target: "USERS", userIds: [uid], matchId, status: "PENDING",
+          createdAt: stamp(), sourceEventId: "MATCH-CANCELLED-PUSH-" + matchId + "-" + uid,
+        }),
       ] };
     });
   }
@@ -465,6 +472,12 @@ async function adminCancelMatch(db, claims, input) {
     if (String(match.data.status || "").toUpperCase() !== "CANCELLING") fail(412, "Match cancellation state changed unexpectedly.");
     return { writes: [update(db, "matches", matchId, { status: "CANCELLED", cancelReason: reason, cancelledAt: stamp() })] };
   });
+  const cancelledSchedule = validDate(matchBefore?.scheduledAt)?.getTime()
+    || parseLegacyMatchSchedule(matchBefore?.matchTime, matchBefore?.createdAt)?.getTime() || 0;
+  await cancelPendingStartNotice(db, matchId, cancelledSchedule);
+  const globalId = "MATCH-CANCELLED-" + matchId;
+  await queueGlobalMatchNotice(db, globalId, "❌ MATCH CANCELLED",
+    "Match " + String(matchBefore?.title || matchId) + " has been cancelled. Joined players will receive their refund details privately.", matchId);
   return { ok: true, refundedParticipants: byUid.size };
 }
 
