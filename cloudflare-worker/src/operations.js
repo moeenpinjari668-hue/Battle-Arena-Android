@@ -799,7 +799,13 @@ async function adminSettleMatch(db, claims, input) {
           await db.commit(writes);
           projected = true;
         } catch (error) {
-          if (![400, 409].includes(error.status) || attempt === 2) throw error;
+          if (![400, 409].includes(error.status) || attempt === 2) {
+            projectionPending = true;
+            projected = true;
+            console.error("[adminSettleMatch] trusted projection pending", {
+              matchId, message: String(error?.message || error).slice(0, 300),
+            });
+          }
         }
       }
       if (!projected) projectionPending = true;
