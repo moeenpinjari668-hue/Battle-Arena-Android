@@ -753,6 +753,7 @@ async function adminSettleMatch(db, claims, input) {
   // Trusted analytics projection is applied in bounded, idempotent batches.
   const settlement = await db.get("result_settlements", matchId);
   let projectionPending = false;
+  try {
   if (settlement.exists && settlement.data.status === "SETTLED") {
     const resultRows = [...results.entries()];
     for (let offset = 0; offset < resultRows.length; offset += 40) {
@@ -811,7 +812,13 @@ async function adminSettleMatch(db, claims, input) {
       if (!projected) projectionPending = true;
     }
   }
-  return { ok: true };
+  } catch (error) {
+    projectionPending = true;
+    console.error("[adminSettleMatch] trusted projection pending", {
+      matchId, message: String(error?.message || error).slice(0, 300),
+    });
+  }
+  return { ok: true, projectionPending };
 }
 
 
