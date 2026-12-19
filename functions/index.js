@@ -604,6 +604,43 @@ exports.adminPublishAnnouncement = onCall({ region: REGION }, async (request) =>
   return { ok: true, announcementId: id };
 });
 
+exports.adminNotifyMatchPlayers = onCall({ region: REGION }, async (request) => {
+  const adminUid = requireAdmin(request);
+  const matchId = text(request.data?.matchId, 'matchId', 120);
+  const title = text(request.data?.title, 'title', 70);
+  const body = text(request.data?.body, 'body', 500);
+  const operationId = opId(request.data?.operationId);
+  const matchRef = db.collection('matches').doc(matchId);
+  const entriesQuery = db.collection('match_entries').where('matchId', '==', matchId).limit(201);
+  let recipientCount = 0;
+  await db.runTransaction(async (tx) => {
+    const [matchSnap, entriesSnap] = await Promise.all([tx.get(matchRef), tx.get(entriesQuery)]);
+    if (!matchSnap.exists) throw new HttpsError('not-found', 'Match not found.');
+    if (String(matchSnap.data().status || '').toUpperCase() === 'CANCELLED') {
+      throw new HttpsError('failed-precondition', 'Cannot notify players of a cancelled match.');
+    }
+    const userIds = [...new Set(entriesSnap.docs.map((doc) => doc.data().userId).filter((uid) => typeof uid === 'string' && uid))];
+    if (!userIds.length) throw new HttpsError('failed-precondition', 'No joined players were found for this match.');
+    if (userIds.length > 200) throw new HttpsError('resource-exhausted', 'This match has too many recipients for one announcement.');
+    recipientCount = userIds.length;
+    for (const uid of userIds) {
+      const id = `ADMIN-MATCH-${operationId}-${uid}`;
+      const noticeRef = allNotificationRef(id);
+      const jobRef = pushJobRef(id);
+      tx.create(noticeRef, {
+        userId: uid, title, desc: body, cat: 'MATCH', color: 'gold',
+        matchId, read: false, createdAt: serverTime(), createdBy: adminUid,
+      });
+      tx.create(jobRef, {
+        title, body, target: 'USERS', userIds: [uid], matchId,
+        status: 'PENDING', createdAt: serverTime(), createdBy: adminUid,
+        sourceEventId: id,
+      });
+    }
+  });
+  return { ok: true, recipientCount };
+});
+
 exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
   requireAdmin(request);
   const requestId = text(request.data?.requestId, 'requestId', 120);
