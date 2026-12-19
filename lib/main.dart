@@ -9127,165 +9127,196 @@ class StatisticsScreen extends StatelessWidget {
   }
 }
 
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key});
+
+  @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  static const int _pageSize = 10;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>> _docs = [];
+  final Set<String> _readIds = {};
+  QueryDocumentSnapshot<Map<String, dynamic>>? _lastDocument;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _readSubscription;
+  bool _loading = false;
+  bool _hasMore = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final user = FirebaseAuth.instance.currentUser;
+    if (user != null) {
+      _readSubscription = FirebaseFirestore.instance.collection('notification_reads')
+          .where('userId', isEqualTo: user.uid)
+          .orderBy('readAt', descending: true)
+          .limit(1000)
+          .snapshots()
+          .listen((snapshot) {
+        if (!mounted) return;
+        setState(() {
+          _readIds
+            ..clear()
+            ..addAll(snapshot.docs.map((doc) => String(doc.data()['notificationId'] ?? '')));
+        });
+      }, onError: (error) {
+        debugPrint('Notification read markers failed: $error');
+      });
+      _loadNextPage();
+    }
+  }
+
+  @override
+  void dispose() {
+    _readSubscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadNextPage() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || _loading || !_hasMore) return;
+    setState(() { _loading = true; _error = null; });
+    try {
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance.collection('notifications')
+          .where('userId', whereIn: [user.uid, 'ALL'])
+          .orderBy('createdAt', descending: true)
+          .limit(_pageSize);
+      if (_lastDocument != null) query = query.startAfterDocument(_lastDocument!);
+      final page = await query.get();
+      if (!mounted) return;
+      setState(() {
+        _docs.addAll(page.docs);
+        if (page.docs.isNotEmpty) _lastDocument = page.docs.last;
+        _hasMore = page.docs.length == _pageSize;
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() { _error = error; _loading = false; });
+    }
+  }
+
+  Future<void> _markRead(String notificationId) async {
+    if (_readIds.contains(notificationId)) return;
+    try {
+      await SecureBackend.instance.markNotificationRead(notificationId);
+      if (mounted) setState(() => _readIds.add(notificationId));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not update notification: $error')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      return const Scaffold(
+        backgroundColor: AppColors.background,
+        body: Center(child: Text('Please sign in to view notifications.', style: TextStyle(color: AppColors.textSecondary))),
+      );
+    }
+    if (_docs.isEmpty && _loading) {
+      return const Scaffold(backgroundColor: AppColors.background, body: Center(child: PremiumLoadingView(compact: true)));
+    }
+    if (_docs.isEmpty && _error != null) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('NOTIFICATIONS'), backgroundColor: AppColors.surface),
+        body: Center(child: Text('Notifications could not be loaded: $_error', textAlign: TextAlign.center,
+          style: const TextStyle(color: AppColors.textSecondary))),
+      );
+    }
+    if (_docs.isEmpty && !_hasMore) {
+      return Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(title: const Text('NOTIFICATIONS'), backgroundColor: AppColors.surface),
+        body: const Center(child: Text('No notifications yet.', style: TextStyle(color: AppColors.textSecondary))),
+      );
+    }
 
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'NOTIFICATIONS',
-          style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2),
-        ),
+        title: const Text('NOTIFICATIONS', style: TextStyle(fontWeight: FontWeight.w900, letterSpacing: 1.2)),
         backgroundColor: AppColors.surface,
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Center(child: Text('${_readIds.length} READ', style: const TextStyle(color: AppColors.textMuted, fontSize: 10, fontWeight: FontWeight.bold))),
+          ),
+        ],
       ),
-      body: user == null
-          ? const Center(
-              child: Text(
-                'Please sign in to view notifications.',
-                style: TextStyle(color: AppColors.textSecondary),
+      body: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _docs.length + (_hasMore || _loading || _error != null ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index == _docs.length) {
+            if (_error != null) return TextButton(onPressed: _loadNextPage, child: const Text('RETRY LOADING NOTIFICATIONS'));
+            if (_loading) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+            return Center(child: TextButton.icon(
+              onPressed: _loadNextPage,
+              icon: const Icon(Icons.expand_more),
+              label: const Text('LOAD MORE NOTIFICATIONS'),
+            ));
+          }
+          final doc = _docs[index];
+          final data = doc.data();
+          final isRead = _readIds.contains(doc.id);
+          final catColor = data['color'] == 'gold'
+              ? AppColors.gold
+              : (data['color'] == 'green' ? AppColors.green : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
+          final createdAt = data['createdAt'];
+          final time = createdAt is Timestamp ? createdAt.toDate() : null;
+          final category = (data['cat'] ?? 'SYSTEM').toString();
+          final title = (data['title'] ?? '').toString();
+          final description = (data['desc'] ?? '').toString();
+
+          return InkWell(
+            onTap: () => _markRead(doc.id),
+            borderRadius: BorderRadius.circular(12),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: isRead ? AppColors.cardBorder : catColor.withOpacity(0.65)),
               ),
-            )
-          : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              // Do not read the entire collection and filter it on the device.
-              // Player security rules commonly allow only their own notifications
-              // plus documents addressed to ALL; the unrestricted query is denied.
-              stream: FirebaseFirestore.instance
-                  .collection('notifications')
-                  .where('userId', whereIn: [user.uid, 'ALL'])
-                  .snapshots(),
-              builder: (ctx, snap) {
-                if (snap.hasError) {
-                  debugPrint('Notifications stream error: ${snap.error}');
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text(
-                        'Notifications could not be loaded. Please check your connection or try again later.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: AppColors.textSecondary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                    Row(children: [
+                      if (!isRead) Container(width: 7, height: 7, margin: const EdgeInsets.only(right: 6),
+                        decoration: const BoxDecoration(color: AppColors.cyan, shape: BoxShape.circle)),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: catColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                        child: Text(category, style: TextStyle(color: catColor, fontWeight: FontWeight.w900, fontSize: 10)),
                       ),
-                    ),
-                  );
-                }
-
-                if (snap.connectionState == ConnectionState.waiting && !snap.hasData) {
-                  return const Center(child: PremiumLoadingView(compact: true));
-                }
-
-                if (!snap.hasData) {
-                  return const Center(
-                    child: Text(
-                      'No notifications yet.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  );
-                }
-
-                final docs = snap.data!.docs.toList();
-                docs.sort((a, b) {
-                  final aValue = a.data()['createdAt'];
-                  final bValue = b.data()['createdAt'];
-                  final aTime = aValue is Timestamp
-                      ? aValue.toDate()
-                      : DateTime.fromMillisecondsSinceEpoch(0);
-                  final bTime = bValue is Timestamp
-                      ? bValue.toDate()
-                      : DateTime.fromMillisecondsSinceEpoch(0);
-                  return bTime.compareTo(aTime);
-                });
-
-                final latestNotifications = docs.take(10).toList();
-                if (latestNotifications.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'No notifications yet.',
-                      style: TextStyle(color: AppColors.textSecondary),
-                    ),
-                  );
-                }
-
-                return ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: latestNotifications.length,
-                  itemBuilder: (ctx, i) {
-                    final data = latestNotifications[i].data();
-                    final catColor = data['color'] == 'gold'
-                        ? AppColors.gold
-                        : (data['color'] == 'green'
-                            ? AppColors.green
-                            : (data['color'] == 'red' ? AppColors.red : AppColors.cyan));
-                    final createdAt = data['createdAt'];
-                    final time = createdAt is Timestamp ? createdAt.toDate() : null;
-                    final category = (data['cat'] ?? 'SYSTEM').toString();
-                    final title = (data['title'] ?? '').toString();
-                    final description = (data['desc'] ?? '').toString();
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: catColor.withOpacity(0.15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  category,
-                                  style: TextStyle(
-                                    color: catColor,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 10,
-                                  ),
-                                ),
-                              ),
-                              Text(
-                                time != null
-                                    ? '${time.hour}:${time.minute.toString().padLeft(2, '0')}'
-                                    : 'Just now',
-                                style: const TextStyle(
-                                  color: AppColors.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            title,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            description,
-                            style: const TextStyle(
-                              color: AppColors.textSecondary,
-                              fontSize: 12,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                );
-              },
+                    ]),
+                    Text(time != null ? '${time.day}/${time.month}/${time.year}  ${time.hour}:${time.minute.toString().padLeft(2, '0')}' : 'Just now',
+                      style: const TextStyle(color: AppColors.textMuted, fontSize: 10)),
+                  ]),
+                  const SizedBox(height: 8),
+                  Text(title, style: TextStyle(fontWeight: isRead ? FontWeight.w600 : FontWeight.w900, fontSize: 14)),
+                  const SizedBox(height: 4),
+                  Text(description, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, height: 1.4)),
+                  const SizedBox(height: 6),
+                  Text(isRead ? 'READ' : 'TAP TO MARK AS READ',
+                    style: TextStyle(color: isRead ? AppColors.textMuted : AppColors.cyan, fontSize: 9, fontWeight: FontWeight.bold)),
+                ],
+              ),
             ),
+          );
+        },
+      ),
     );
   }
 }
