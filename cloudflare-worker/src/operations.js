@@ -609,6 +609,8 @@ async function adminSettleMatch(db, claims, input) {
       }
       const repairWrites = [];
       results.clear();
+      const repairUsers = await db.batchGet("users", [...groupedLegacy.keys()], tx);
+      const repairUserById = new Map(repairUsers.filter((row) => row.exists).map((row) => [row.id, row]));
       for (const [uid, docs] of groupedLegacy) {
         const row = docs[0].data;
         const kills = Number(row.kills), rank = Number(row.rank), prize = amount(row.prizeWon || 0, "stored prize");
@@ -617,8 +619,8 @@ async function adminSettleMatch(db, claims, input) {
           fail(412, "Stored result rows are incomplete or inconsistent; manual reconciliation is required.");
         }
         results.set(uid, { kills, rank, prize });
-        const userSnap = await db.get("users", uid, tx);
-        if (!userSnap.exists) fail(404, "Player not found: " + uid);
+        const userSnap = repairUserById.get(uid);
+        if (!userSnap) fail(404, "Player not found: " + uid);
         const u = userSnap.data, playerKey = await hash(matchId + "|" + uid);
         const rosterId = matchId + "__" + playerKey;
         repairWrites.push(update(db, "users", uid, {
@@ -645,21 +647,29 @@ async function adminSettleMatch(db, claims, input) {
     if (grouped.size > 80 || grouped.size !== results.size) fail(400, "Provide exactly one result for every joined player (maximum 80).");
     for (const uid of grouped.keys()) if (!results.has(uid)) fail(400, "Missing result for " + uid + ".");
     const writes = [];
+    const participantIds = [...grouped.keys()];
+    const claimDocs = await db.batchGet("referral_claims", participantIds, tx);
+    const claimById = new Map(claimDocs.filter((row) => row.exists).map((row) => [row.id, row]));
+    const referralUids = [...new Set(participantIds.map((uid) => String(claimById.get(uid)?.data.referrerUid || ""))
+      .filter((uid) => uid && !participantIds.includes(uid)))];
+    const allUserIds = [...new Set([...participantIds, ...referralUids])];
+    const userDocs = await db.batchGet("users", allUserIds, tx);
+    const userById = new Map(userDocs.filter((row) => row.exists).map((row) => [row.id, row]));
     const referralCredits = new Map();
     const pendingReferralRewards = [];
-    for (const uid of grouped.keys()) {
-      const claim = await db.get("referral_claims", uid, tx);
-      if (!claim.exists || claim.data.status !== "PENDING" || !claim.data.referrerUid || claim.data.referrerUid === uid) continue;
+    for (const uid of participantIds) {
+      const claim = claimById.get(uid);
+      if (!claim || claim.data.status !== "PENDING" || !claim.data.referrerUid || claim.data.referrerUid === uid) continue;
       const referrerUid = String(claim.data.referrerUid);
-      const referrer = await db.get("users", referrerUid, tx);
-      if (!referrer.exists || referrer.data.isBlocked === true || referrer.data.role === "admin" || referrer.data.isAdmin === true) continue;
+      const referrer = userById.get(referrerUid);
+      if (!referrer || referrer.data.isBlocked === true || referrer.data.role === "admin" || referrer.data.isAdmin === true) continue;
       referralCredits.set(referrerUid, (referralCredits.get(referrerUid) || 0) + 5);
       pendingReferralRewards.push({ referredUid: uid, referrerUid, claim });
     }
     const participantUsers = new Map();
-    for (const uid of grouped.keys()) {
-      const user = await db.get("users", uid, tx);
-      if (!user.exists) fail(404, "Player not found: " + uid);
+    for (const uid of participantIds) {
+      const user = userById.get(uid);
+      if (!user) fail(404, "Player not found: " + uid);
       participantUsers.set(uid, user.data);
     }
     for (const [uid, docs] of grouped) {
@@ -705,8 +715,8 @@ async function adminSettleMatch(db, claims, input) {
     }
     for (const [referrerUid, credit] of referralCredits) {
       if (grouped.has(referrerUid)) continue;
-      const referrer = await db.get("users", referrerUid, tx);
-      if (!referrer.exists) continue;
+      const referrer = userById.get(referrerUid);
+      if (!referrer) continue;
       const u = referrer.data;
       writes.push(update(db, "users", referrerUid, {
         winningBalance: amount(u.winningBalance || 0) + credit,
