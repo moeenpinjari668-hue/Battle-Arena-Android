@@ -343,13 +343,9 @@ export async function dispatchPendingPushJobs(env) {
     try {
       return await deliverSingleRecipientJobs(db, env, singles);
     } catch (error) {
-      const ids = singles.map((job) => job.id);
-      await db.commit(ids.map((id) => db.updateWrite("push_notifications", id, {
-        status: "FAILED_REVIEW", pageState: "FAILED", error: errorText(error),
-        reviewReason: "Worker failed while processing a single-recipient batch; check provider logs before retrying.",
-        reviewAt: new Date(),
-      }, { merge: true }))).catch(() => {});
-      return { scanned: singles.length, outcomes: [{ status: "FAILED_REVIEW" }] };
+      // Any jobs already claimed remain SENDING and are quarantined after the
+      // ambiguity window; unclaimed legacy jobs remain untouched.
+      return { scanned: singles.length, outcomes: [{ status: "FAILED_REVIEW", error: errorText(error) }] };
     }
   }
   row = pending[0];
