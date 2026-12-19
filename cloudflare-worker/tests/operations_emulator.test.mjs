@@ -162,6 +162,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("match_secrets", "m-secret")).data.roomId, "ROOM-2");
   assert.equal((await read("room_ready_jobs", "m-secret")).data.status, "PENDING");
   assert.equal((await read("room_ready_jobs", "m-secret")).data.scheduledAt.getTime(), now + 60000);
+  const dueRoomJobs = await db.query("room_ready_jobs", {
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
+      { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 5 * 60000).toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" }],
+    limit: 10,
+  });
+  assert.ok(dueRoomJobs.some((row) => row.id === "m-secret"));
 
   await seed("matches", "m-cancel", { title: "Cancel Test", status: "UPCOMING", totalSlots: 2 });
   const debit = { system: 0, deposit: 5, winning: 0 };
