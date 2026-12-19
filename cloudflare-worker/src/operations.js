@@ -476,6 +476,10 @@ async function adminCancelMatch(db, claims, input) {
     }));
     const scheduled = validDate(match.data.scheduledAt)?.getTime()
       || parseLegacyMatchSchedule(match.data.matchTime, match.data.createdAt)?.getTime() || 0;
+    const startJob = await db.get("match_start_jobs", matchId, tx);
+    if (startJob.exists && startJob.data.status === "PENDING") {
+      writes.push(update(db, "match_start_jobs", matchId, { status: "CANCELLED", cancelledAt: stamp() }));
+    }
     if (scheduled) {
       const startId = "MATCH-START-" + matchId + "-" + scheduled;
       const [job, notice] = await Promise.all([
@@ -713,6 +717,10 @@ async function adminSettleMatch(db, claims, input) {
     const resultTimeDisplay = formatResultTimeIndia(resultAt);
     const scheduledAt = validDate(match.data.scheduledAt);
     const matchTimeDisplay = scheduledAt ? formatResultTimeIndia(scheduledAt) : match.data.matchTime;
+    const startJob = await db.get("match_start_jobs", matchId, tx);
+    if (startJob.exists && startJob.data.status === "PENDING") {
+      writes.push(update(db, "match_start_jobs", matchId, { status: "CANCELLED", cancelledAt: stamp() }));
+    }
     if (matchScheduleMs) {
       const startId = "MATCH-START-" + matchId + "-" + matchScheduleMs;
       const [startJob, startNotice] = await Promise.all([
@@ -1183,13 +1191,17 @@ async function cancelPendingStartNotice(db, matchId, scheduledMs) {
   const id = "MATCH-START-" + matchId + "-" + scheduledMs;
   const tx = await db.beginTransaction();
   try {
-    const [job, notice] = await Promise.all([
+    const [job, notice, startJob] = await Promise.all([
       db.get("push_notifications", id, tx), db.get("notifications", id, tx),
+      db.get("match_start_jobs", matchId, tx),
     ]);
     const writes = [];
     if (job.exists && job.data.status === "PENDING") {
       writes.push(update(db, "push_notifications", id, { status: "CANCELLED", cancelledAt: stamp() }));
       if (notice.exists) writes.push(db.deleteWrite("notifications", id));
+    }
+    if (startJob.exists && startJob.data.status === "PENDING") {
+      writes.push(update(db, "match_start_jobs", matchId, { status: "CANCELLED", cancelledAt: stamp() }));
     }
     if (writes.length) await db.commit(writes, tx);
     else await db.rollback(tx);
@@ -1342,6 +1354,10 @@ async function adminSetMatchLive(db, claims, input) {
       || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
     const writes = [];
     if (status === "UPCOMING") writes.push(update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub }));
+    const startJob = await db.get("match_start_jobs", id, tx);
+    if (startJob.exists && startJob.data.status === "PENDING") {
+      writes.push(update(db, "match_start_jobs", id, { status: "CANCELLED", cancelledAt: stamp() }));
+    }
     if (scheduled) {
       const startId = "MATCH-START-" + id + "-" + scheduled;
       const [job, notice] = await Promise.all([
