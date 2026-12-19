@@ -3179,6 +3179,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     if (_tabController.index == 2) filter = 'RESULTED';
 
                     var matches = dynamicMatches.where((m) => m.status == filter).toList();
+                    if (filter == 'RESULTED') {
+                      matches.sort((a, b) {
+                        final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                        final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                        return bTime.compareTo(aTime);
+                      });
+                    }
                     if (_showOnlyFree) {
                       matches = matches.where((m) => m.entryFee == 0).toList();
                     }
