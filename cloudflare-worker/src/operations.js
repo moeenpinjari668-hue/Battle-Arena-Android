@@ -588,11 +588,6 @@ async function adminCancelMatch(db, claims, input) {
             desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.",
             createdAt: stamp(),
           }),
-          create(db, "push_notifications", "CANCEL-PUSH-" + matchId + "-" + uid, {
-            userIds: [uid], target: "USERS", title: "Match Cancelled",
-            body: "Match " + matchId + " cancelled. " + total + " Coins refunded.",
-            matchId, status: "PENDING", createdAt: stamp(), sourceEventId: "CANCEL-PUSH-" + matchId + "-" + uid,
-          }),
         );
       }
       if (!writes.length) { committed = true; break; }

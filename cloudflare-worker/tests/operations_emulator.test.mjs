@@ -65,6 +65,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("referral_claims", "player-3")).data.bonus, 0);
   assert.equal((await read("passbook", "REF-player-3")).exists, false);
   assert.equal((await read("notifications", "REF-JOIN-player-3")).data.cat, "REFERRAL");
+  assert.equal((await read("push_notifications", "REF-JOIN-PUSH-player-3")).data.status, "PENDING");
   assert.equal((await read("attribution_events", "registration_player-3")).data.eventType, "SUCCESSFUL_REGISTRATION");
   assert.equal((await read("attribution_events", "registration_player-3")).data.referrerUid, "player-2");
   const registrationRetry = await createPlayerProfile(env, "player-3", { sub: "player-3", email: "p3@example.test" }, { name: "New Player", phone: "9999999997", referralCode: "PLAYER2-REF" });
@@ -145,6 +146,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     requestId: "WDR_TEST_1", decision: "REJECT", reason: "Test refund",
   });
   assert.equal((await read("users", "player-1")).data.winningBalance, 50);
+  assert.equal((await read("push_notifications", "WDR-PUSH-WDR_TEST_1")).data.status, "PENDING");
   await dispatchProtectedOperation(env, "/v1/adminReviewWithdrawal", adminClaims, { requestId: "WDR_TEST_1", decision: "REJECT" });
   assert.equal((await read("users", "player-1")).data.winningBalance, 50);
 
@@ -153,6 +155,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   });
   assert.equal((await read("users", "player-1")).data.depositBalance, 190);
   assert.equal((await read("deposits", "DEP_TEST_1")).data.status, "APPROVED");
+  assert.equal((await read("push_notifications", "DEP-PUSH-DEP_TEST_1")).data.status, "PENDING");
   await dispatchProtectedOperation(env, "/v1/adminReviewDeposit", adminClaims, { requestId: "DEP_TEST_1", decision: "APPROVE" });
   assert.equal((await read("users", "player-1")).data.depositBalance, 190);
 
@@ -245,6 +248,9 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("passbook", "REF-player-3")).data.amount, 5);
   assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
   assert.equal((await read("notifications", "REF-REWARD-player-3")).data.cat, "WALLET");
+  assert.equal((await read("push_notifications", "REF-PUSH-m-settle-player-2")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-1")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-2")).data.status, "PENDING");
   const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
   const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
   const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
