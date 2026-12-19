@@ -805,6 +805,30 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
   return { ok: true, refundedParticipants: participants.size };
 });
 
+exports.markNotificationRead = onCall({ region: REGION }, async (request) => {
+  const uid = requireAuth(request);
+  const notificationId = text(request.data?.notificationId, 'notificationId', 180);
+  const [profileSnap, notificationSnap] = await Promise.all([
+    db.collection('users').doc(uid).get(),
+    db.collection('notifications').doc(notificationId).get(),
+  ]);
+  if (!profileSnap.exists || !notificationSnap.exists) throw new HttpsError('not-found', 'Notification not found.');
+  const notification = notificationSnap.data();
+  if (notification.userId !== uid && notification.userId !== 'ALL') {
+    throw new HttpsError('permission-denied', 'This notification does not belong to your account.');
+  }
+  if (notification.userId === 'ALL') {
+    const createdAt = notification.createdAt;
+    const joinedAt = profileSnap.data().createdAt;
+    if (!createdAt || !joinedAt || createdAt.toMillis() < joinedAt.toMillis()) {
+      throw new HttpsError('permission-denied', 'This announcement is not available to your account.');
+    }
+  }
+  const readRef = db.collection('notification_reads').doc(hash(`${uid}|${notificationId}`));
+  await readRef.set({ userId: uid, notificationId, readAt: serverTime() }, { merge: true });
+  return { ok: true };
+});
+
 exports.adminBackfillMatchSchedules = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
   requireAdmin(request);
   const markerRef = db.collection('settings').doc('match_schedule_backfill_v1');
