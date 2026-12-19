@@ -182,7 +182,7 @@ export async function runScheduledBackendMaintenance(env) {
   const scheduleBackfill = await dispatchProtectedOperation(
     env, "/v1/adminBackfillMatchSchedules", { sub: "cloudflare-cron", admin: true }, {},
   ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
-  const scheduleReady = scheduleBackfill.completed === true || scheduleBackfill.alreadyCompleted === true;
+  const scheduleReady = scheduleBackfill.alreadyCompleted === true;
   const result = scheduleReady
     ? await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }))
     : { deferred: true, reason: "legacy schedule backfill is still running" };
