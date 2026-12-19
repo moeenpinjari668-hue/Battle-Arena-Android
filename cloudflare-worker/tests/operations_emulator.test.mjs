@@ -319,6 +319,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   });
   assert.equal((await read("matches", "m-admin-clone")).data.status, "UPCOMING");
   assert.equal((await read("matches", "m-admin-clone")).data.filledSlots, 0);
+  assert.equal((await read("matches", "m-admin-clone")).data.scheduledAt.getTime(),
+    (await read("matches", "m-admin-create")).data.scheduledAt.getTime());
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-clone")).exists, true);
   await dispatchProtectedOperation(env, "/v1/adminSetMatchLive", adminClaims, { matchId: "m-admin-create" });
   assert.equal((await read("matches", "m-admin-create")).data.status, "ONGOING");
