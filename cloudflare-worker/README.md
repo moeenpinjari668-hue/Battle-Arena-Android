@@ -27,7 +27,7 @@ Cloudflare Workers cannot subscribe directly to Firestore document triggers. The
 4. **Room secrets:** `/v1/adminSaveMatchSecrets` writes a `room_ready_jobs/{matchId}` outbox record in the same transaction as the secret. Cron creates private in-app notices in batches of 100 and one batched push job for joined players when the match enters its five-minute room-access window. Room ID/password are not placed in those jobs.
 5. **User projection:** profile creation, result settlement and block/unblock operations update or remove the public `leaderboard` projection as part of their trusted Worker operations. There is no client-side user deletion operation in this app; if one is introduced, it must also remove the projection.
 
-The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready notification batch of up to 100 users, and one push-recipient page of up to 15 users. This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
+The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready batch of up to 100 users, and up to 15 single-recipient push jobs (or one 15-recipient page of a larger job). This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
 
 ## Firestore security
 
@@ -65,7 +65,7 @@ Before switching production traffic:
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 15 recipients per minute; a 300-recipient job therefore takes approximately 20 Cron cycles. Room-ready in-app notices are created in batches of 100, so 300 participants require approximately three cycles before the push job begins. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
+This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 15 recipients per minute; a 300-recipient job therefore takes approximately 20 Cron cycles. Room-ready notices and per-player push jobs are created in batches of 100, so 300 participants require approximately three cycles to enqueue. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
 
 ## Validation
 
