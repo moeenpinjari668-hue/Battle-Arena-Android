@@ -1116,6 +1116,9 @@ async function adminUpdateMatch(db, claims, input) {
   delete payload.mode; // Existing edit form does not change game mode.
   delete payload.version;
   delete payload.banner;
+  // Legacy room credentials must not remain in the publicly readable match document.
+  payload.roomId = null;
+  payload.roomPassword = null;
   const writes = [update(db, "matches", id, payload)];
   const newSchedule = payload.scheduledAt.getTime();
   const upcoming = String(current.data.status || "").toUpperCase() === "UPCOMING";
