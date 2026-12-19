@@ -442,7 +442,7 @@ exports.ensureProfile = onCall({ region: REGION }, async (request) => {
       });
       tx.create(db.collection('notifications').doc(`REF-${uid}`), {
         userId: referrerRef.id, title: 'Referral Bonus! 🎁',
-        desc: `You earned 5 🪙 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
+        desc: `You earned 5 Coins because ${name} joined using your code.`, cat: 'WALLET', createdAt: serverTime()
       });
       result.referralApplied = true;
     }
@@ -759,12 +759,12 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
       });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
       depositTitle = 'Deposit Approved';
-      depositBody = `${value} 🪙 Coins have been added to your Battle Arena wallet.`;
+      depositBody = `${value} Coins have been added to your Battle Arena wallet.`;
     } else {
       depositTitle = 'Deposit Rejected';
       depositBody = reason
-        ? `Your deposit of ${value} 🪙 Coins was rejected. Reason: ${reason}`
-        : `Your deposit of ${value} 🪙 Coins was rejected. Please contact support if you need help.`;
+        ? `Your deposit of ${value} Coins was rejected. Reason: ${reason}`
+        : `Your deposit of ${value} Coins was rejected. Please contact support if you need help.`;
     }
     tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: depositTitle, desc: depositBody, cat: 'WALLET', createdAt: serverTime() });
     tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: depositTitle, body: depositBody, status: 'PENDING', createdAt: serverTime() });
@@ -811,7 +811,7 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
       transactionReference: decision === 'APPROVE' ? transactionReference : '',
     });
     const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
-    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} 🪙 Coins has been processed.` : `Your withdrawal was rejected and ${value} 🪙 Coins refunded. ${reason}`;
+    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`;
     tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: withdrawalTitle, desc: withdrawalBody, cat: 'WALLET', createdAt: serverTime() });
     tx.create(pushJobRef(`WDR-${requestId}`), { userIds: [req.userId], target: 'USERS', title: withdrawalTitle, body: withdrawalBody, status: 'PENDING', createdAt: serverTime() });
     tx.create(opRef, { userId: req.userId, type: `WITHDRAWAL_${decision}`, amount: value, createdAt: serverTime() });
@@ -963,7 +963,7 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
       });
       tx.create(notificationRef, {
         userId: uid, title: 'Match Cancelled',
-        desc: `Match ${matchId} cancelled. ${value} 🪙 Coins refunded.`, createdAt: serverTime(),
+        desc: `Match ${matchId} cancelled. ${value} Coins refunded.`, createdAt: serverTime(),
       });
     });
   }
@@ -1193,7 +1193,7 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       if (row.prize > 0) {
         tx.create(db.collection('passbook').doc(`WIN-${matchId}-${uid}`), { userId: uid, type: 'MATCH_WON', amount: row.prize, title: `Prize Won: ${title}`, operationId: `WIN-${matchId}-${uid}`, createdAt: serverTime() });
         const resultTitle = '🏆 CONGRATULATIONS, CHAMPION!';
-        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} 🪙 Coins. Your victory has been recorded in Battle Arena. 🦅`;
+        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} Coins. Your victory has been recorded in Battle Arena. 🦅`;
         tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: resultTitle, desc: resultBody, cat: 'RESULT', color: 'green', createdAt: serverTime() });
         tx.create(pushJobRef(`RESULT-${matchId}-${uid}`), { userIds: [uid], target: 'USERS', title: resultTitle, body: resultBody, matchId, status: 'PENDING', createdAt: serverTime() });
       }
