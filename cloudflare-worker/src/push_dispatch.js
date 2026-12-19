@@ -1,7 +1,7 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
 
-const RECIPIENTS_PER_RUN = 20;
+const RECIPIENTS_PER_RUN = 15;
 const PROCESSING_LEASE_MS = 45 * 1000;
 const REVIEW_AFTER_MS = 5 * 60 * 1000;
 
