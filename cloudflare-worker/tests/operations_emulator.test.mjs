@@ -408,6 +408,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const secondStartPass = await processMatchStartJobs(db, Date.now());
   const dueResult = firstStartPass.started ? firstStartPass : secondStartPass;
   const startResult = firstStartPass.notices ? firstStartPass : secondStartPass;
+  const startJobSnapshot = await db.query("match_start_jobs", { limit: 100 });
+  console.log("Worker emulator match-start diagnostics:", JSON.stringify({
+    firstStartPass, secondStartPass,
+    jobs: startJobSnapshot.map((job) => ({
+      id: job.id, status: job.data.status,
+      notifyAt: job.data.notifyAt instanceof Date ? job.data.notifyAt.toISOString() : job.data.notifyAt,
+      scheduledAt: job.data.scheduledAt instanceof Date ? job.data.scheduledAt.toISOString() : job.data.scheduledAt,
+    })),
+  }));
   assert.equal(dueResult.started, 1);
   assert.equal((await read("matches", "m-start-due-test")).data.status, "ONGOING");
   assert.equal(startResult.notices, 1);
