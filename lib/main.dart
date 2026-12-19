@@ -7555,10 +7555,14 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), minimumSize: Size.zero), 
           icon: const Icon(Icons.copy, size: 14), 
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
-          onPressed: () {
+          onPressed: () async {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            SecureBackend.instance.adminCloneMatch(sourceMatchId: doc.id, newMatchId: newId);
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+            try {
+              await SecureBackend.instance.adminCloneMatch(sourceMatchId: doc.id, newMatchId: newId);
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
+            } catch (e) {
+              if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+            }
           }
         ),
       ],
