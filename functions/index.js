@@ -298,7 +298,8 @@ exports.onMatchUpdated = onDocumentWritten({
   const newStatus = String(after.status || '').toUpperCase();
 
   if (newStatus === 'CANCELLED' && oldStatus !== 'CANCELLED') {
-    const cancelledSchedule = before.scheduledAt?.toMillis?.() || 0;
+    const cancelledSchedule = before.scheduledAt?.toMillis?.()
+      || parseLegacyMatchSchedule(before.matchTime, before.createdAt)?.toMillis?.() || 0;
     if (cancelledSchedule) await cancelPendingPushJob(`MATCH-START-${id}-${cancelledSchedule}`);
     await queueGlobalNotice(`MATCH-CANCELLED-${id}`, '❌ MATCH CANCELLED',
       `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
