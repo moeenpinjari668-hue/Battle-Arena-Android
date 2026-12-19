@@ -446,6 +446,7 @@ class TournamentMatch {
   bool isRoomRevealed;
   String? resultTime;
   String? resultNote;
+  DateTime? scheduledAt;
 
   TournamentMatch({
     required this.id,
@@ -468,6 +469,7 @@ class TournamentMatch {
     this.isRoomRevealed = false,
     this.resultTime,
     this.resultNote,
+    this.scheduledAt,
   }) : banner = normalizeTournamentBannerPath(banner);
 
   TournamentMatch copyWith({
@@ -490,6 +492,7 @@ class TournamentMatch {
     bool? isRoomRevealed,
     String? resultTime,
     String? resultNote,
+    DateTime? scheduledAt,
   }) {
     return TournamentMatch(
       id: id,
@@ -512,6 +515,7 @@ class TournamentMatch {
       isRoomRevealed: isRoomRevealed ?? this.isRoomRevealed,
       resultTime: resultTime ?? this.resultTime,
       resultNote: resultNote ?? this.resultNote,
+      scheduledAt: scheduledAt ?? this.scheduledAt,
     );
   }
 }
@@ -530,6 +534,7 @@ TournamentMatch applyMatchOverrides(TournamentMatch base, Map<String, dynamic>? 
     totalSlots: (data['totalSlots'] as num?)?.toInt() ?? base.totalSlots,
     filledSlots: (data['filledSlots'] as num?)?.toInt() ?? base.filledSlots,
     matchTime: (data['matchTime'] as String?) ?? base.matchTime,
+    scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : base.scheduledAt,
     status: (data['status'] as String?) ?? base.status,
     winner: (data['winner'] as String?) ?? base.winner,
     roomId: (data['roomId'] as String?) ?? base.roomId,
@@ -2464,6 +2469,10 @@ DateTime? _parseMatchTime(String timeStr) {
   }
 }
 
+DateTime? _matchScheduleDate(TournamentMatch match) {
+  return match.scheduledAt ?? _parseMatchTime(match.matchTime);
+}
+
 bool _isMatchStarted(TournamentMatch match) {
   final matchTime = _parseMatchTime(match.matchTime);
   if (matchTime == null) return false;
@@ -3287,8 +3296,8 @@ class ModeContestsScreen extends StatelessWidget {
             final upcoming = myModeMatches.where((m) => m.status == 'UPCOMING').toList();
             final resulted = myModeMatches.where((m) => m.status == 'RESULTED').toList()
               ..sort((a, b) {
-                final aTime = _parseMatchTime(a.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
-                final bTime = _parseMatchTime(b.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
                 return bTime.compareTo(aTime);
               });
 
@@ -8230,8 +8239,8 @@ class MyMatchesScreen extends StatelessWidget {
                     .where((m) => m.status == 'RESULTED' || m.status == 'CANCELLED')
                     .toList()
                   ..sort((a, b) {
-                    final aTime = _parseMatchTime(a.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
-                    final bTime = _parseMatchTime(b.matchTime) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
+                    final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
                     return bTime.compareTo(aTime);
                   });
 
