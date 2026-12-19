@@ -21,13 +21,13 @@ Admin routes require the verified Firebase custom claim `admin: true`. Player ro
 
 Cloudflare Workers cannot subscribe directly to Firestore document triggers. The current implementation replaces the five existing trigger behaviors as follows:
 
-1. **Push job dispatch:** the Cron claims one pending or resumable `push_notifications` job and sends at most 20 recipients per invocation. A durable recipient cursor continues larger jobs over later Cron cycles. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent.
+1. **Push job dispatch:** the Cron claims one pending or resumable `push_notifications` job and sends at most 15 recipients per invocation. A durable recipient cursor continues larger jobs over later Cron cycles. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent.
 2. **New match:** authenticated create/clone operations write the match, global in-app notification, pending push job and `match_start_jobs/{matchId}` outbox record together. Reschedules reset the start-job schedule. Cron creates the start-soon notice when the match enters its configured lead window.
 3. **Match updates:** join operations atomically create threshold-based low-slot notices. Reschedule operations cancel the old pending start alert and create global/private notices. Cancellation refunds are processed in batches of 100 with refund markers and Firestore update-time preconditions; private notifications and push jobs are batched per match. Live, cancellation, settlement and soft-delete transitions cancel pending start jobs.
 4. **Room secrets:** `/v1/adminSaveMatchSecrets` writes a `room_ready_jobs/{matchId}` outbox record in the same transaction as the secret. Cron creates private in-app notices in batches of 100 and one batched push job for joined players when the match enters its five-minute room-access window. Room ID/password are not placed in those jobs.
 5. **User projection:** profile creation, result settlement and block/unblock operations update or remove the public `leaderboard` projection as part of their trusted Worker operations. There is no client-side user deletion operation in this app; if one is introduced, it must also remove the projection.
 
-The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready notification batch of up to 100 users, and one push-recipient page of up to 20 users. This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
+The Worker Cron runs every minute. Each invocation processes at most one due match-start outbox record, one room-ready notification batch of up to 100 users, and one push-recipient page of up to 15 users. This bounds work per invocation; large notification fan-outs take multiple Cron cycles.
 
 ## Firestore security
 
@@ -65,7 +65,7 @@ Before switching production traffic:
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 20 recipients per minute; a 300-recipient job therefore takes approximately 15 Cron cycles. Room-ready in-app notices are created in batches of 100, so 300 participants require approximately three cycles before the push job begins. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
+This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is capped at 15 recipients per minute; a 300-recipient job therefore takes approximately 20 Cron cycles. Room-ready in-app notices are created in batches of 100, so 300 participants require approximately three cycles before the push job begins. Delivery is intentionally not instantaneous in exchange for bounded free-tier work.
 
 ## Validation
 
