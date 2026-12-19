@@ -1058,7 +1058,7 @@ async function adminNotifyUsers(db, claims, input) {
   const requested = [...new Set(input.userIds.map((value) => text(value, "userId", 128)))];
   const users = await db.batchGet("users", requested);
   const eligible = users.filter((row) => row.exists && row.data.isBlocked !== true &&
-    row.data.role !== "admin" && row.data.isAdmin !== true).map((row) => row.id);
+    row.data.role !== "admin" && row.data.isAdmin !== true).map((row) => row.id).sort();
   if (!eligible.length) fail(404, "No eligible player accounts were found.");
   const noticeIds = eligible.map((uid) => "ADMIN-USER-" + operation + "-" + uid);
   const existing = await db.batchGet("notifications", noticeIds);
