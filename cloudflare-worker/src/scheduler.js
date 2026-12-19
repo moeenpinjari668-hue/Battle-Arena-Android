@@ -1,6 +1,5 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
-import { processMatchPush } from "./match_push.js";
 import { dispatchPendingPushJobs } from "./push_dispatch.js";
 import { runScheduledResultTimeBackfill } from "./operations.js";
 
@@ -113,8 +112,8 @@ async function processUpcomingMatches(db, now) {
   }
   return { scanned, started, notices };
 }
-async function processRoomReady(db, env, now) {
-  let cursor = null, scanned = 0, delivered = 0;
+async function processRoomReady(db, now) {
+  let cursor = null, scanned = 0, queued = 0;
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
       orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 200,
@@ -127,19 +126,44 @@ async function processRoomReady(db, env, now) {
       const match = await db.get("matches", secret.id);
       const scheduled = match.exists ? dateValue(match.data.scheduledAt) : null;
       if (!scheduled || scheduled.getTime() - now > 5 * 60000) continue;
-      try {
-        const result = await processMatchPush(env, { matchId: secret.id });
-        delivered += Number(result.sent || 0);
-      } catch (error) {
-        console.error("[room-ready] delivery failed", {
-          matchId: secret.id, error: String(error?.message || error).slice(0, 300),
-        });
+      const entries = await db.query("match_entries", {
+        where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: secret.id } } },
+        limit: 300,
+      });
+      const ids = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
+      for (const uid of ids) {
+        const noticeId = "ROOM-READY-" + secret.id + "-" + uid;
+        const title = "🔐 ROOM DETAILS RELEASED";
+        const body = "Room details for " + secret.id + " are available. Open Battle Arena to view them securely.";
+        const tx = await db.beginTransaction();
+        try {
+          const [notice, job] = await Promise.all([
+            db.get("notifications", noticeId, tx),
+            db.get("push_notifications", noticeId, tx),
+          ]);
+          const writes = [];
+          if (!notice.exists) writes.push(db.createWrite("notifications", noticeId, {
+            userId: uid, title, desc: body, cat: "MATCH", color: "gold",
+            matchId: secret.id, read: false, createdAt: new Date(),
+          }));
+          if (!job.exists) writes.push(db.createWrite("push_notifications", noticeId, {
+            title, body, target: "USERS", userIds: [uid], matchId: secret.id,
+            status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
+          }));
+          if (writes.length) {
+            await db.commit(writes, tx);
+            queued++;
+          } else await db.rollback(tx);
+        } catch (error) {
+          await db.rollback(tx).catch(() => {});
+          if (error.status !== 409 && error.status !== 400) throw error;
+        }
       }
     }
     cursor = page[page.length - 1].id;
     if (page.length < 200) break;
   }
-  return { scanned, delivered };
+  return { scanned, queued };
 }
 
 export async function runScheduledBackendMaintenance(env) {
@@ -147,9 +171,9 @@ export async function runScheduledBackendMaintenance(env) {
     throw new Error("Scheduled backend maintenance skipped: Worker Firebase configuration is missing.");
   }
   const db = dbFor(env), now = Date.now();
-  const result = await runScheduledResultTimeBackfill(env);
+  const result = await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const matches = await processUpcomingMatches(db, now);
-  const roomReady = await processRoomReady(db, env, now);
+  const roomReady = await processRoomReady(db, now);
   const pushes = await dispatchPendingPushJobs(env, 20);
   return { resultTimeBackfill: result, matches, roomReady, pushes };
 }
