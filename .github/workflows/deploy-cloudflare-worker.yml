@@ -46,6 +46,6 @@ jobs:
       - name: Verify deployed Worker health
         run: |
           set -e
-          response="$(curl --fail --silent --show-error https://battle-arena-backend.moeenpinjari668.workers.dev/health)"
+          response="$(curl --fail --silent --show-error https://battle-arena-backend.moeenpinjari668.workers.dev/ready)"
           printf '%s\n' "$response"
-          printf '%s' "$response" | grep -q '"ok":true'
+          printf '%s' "$response" | grep -q '"firestore":"reachable"'
