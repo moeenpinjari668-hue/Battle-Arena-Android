@@ -131,39 +131,39 @@ async function processRoomReady(db, now) {
   const remaining = ids.filter((uid) => !notified.has(uid));
   const batchIds = remaining.slice(0, 100);
   const noticeIds = batchIds.map((uid) => "ROOM-READY-" + job.id + "-" + uid);
-  const existing = await db.batchGet("notifications", noticeIds);
-  const existingIds = new Set(existing.filter((doc) => doc.exists).map((doc) => doc.id));
+  const [existingNotices, existingPushJobs] = await Promise.all([
+    db.batchGet("notifications", noticeIds),
+    db.batchGet("push_notifications", noticeIds),
+  ]);
+  const existingNoticeIds = new Set(existingNotices.filter((doc) => doc.exists).map((doc) => doc.id));
+  const existingPushById = new Map(existingPushJobs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
   const title = "🔐 ROOM DETAILS RELEASED";
   const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
   const writes = [];
+  let queued = 0;
   for (let i = 0; i < batchIds.length; i++) {
     const uid = batchIds[i], noticeId = noticeIds[i];
-    if (!existingIds.has(noticeId)) writes.push(db.createWrite("notifications", noticeId, {
+    if (!existingNoticeIds.has(noticeId)) writes.push(db.createWrite("notifications", noticeId, {
       userId: uid, title, desc: body, cat: "MATCH", color: "gold",
       matchId: job.id, read: false, createdAt: new Date(),
     }));
+    const push = existingPushById.get(noticeId);
+    const pushData = {
+      title, body, target: "USERS", userIds: [uid], matchId: job.id,
+      status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
+    };
+    if (!push) {
+      writes.push(db.createWrite("push_notifications", noticeId, pushData));
+      queued++;
+    } else if (push.data.status === "CANCELLED") {
+      writes.push(db.updateWrite("push_notifications", noticeId, {
+        ...pushData, cancelledAt: null,
+      }, { merge: true }));
+      queued++;
+    }
   }
   const notifiedUserIds = [...new Set([...notified, ...batchIds])];
   const done = remaining.length <= batchIds.length;
-  let queued = 0;
-  if (done && ids.length) {
-    const pushId = "ROOM-READY-PUSH-" + job.id;
-    const push = await db.get("push_notifications", pushId);
-    const existingIds = Array.isArray(push.data?.userIds) ? push.data.userIds : [];
-    const mergedIds = [...new Set([...existingIds, ...ids])];
-    const processed = new Set(Array.isArray(push.data?.processedUserIds) ? push.data.processedUserIds : []);
-    const hasNewRecipients = mergedIds.some((uid) => !processed.has(uid));
-    if (!push.exists) writes.push(db.createWrite("push_notifications", pushId, {
-      title, body, target: "USERS", userIds: mergedIds, processedUserIds: [],
-      matchId: job.id, status: "PENDING", createdAt: new Date(), sourceEventId: pushId,
-    }));
-    else if (hasNewRecipients && push.data.status !== "FAILED_REVIEW") writes.push(db.updateWrite("push_notifications", pushId, {
-      title, body, target: "USERS", userIds: mergedIds, matchId: job.id,
-      status: ["SENT", "PARTIAL", "NO_TOKENS", "CANCELLED"].includes(push.data.status) ? "PENDING" : push.data.status,
-      sentAt: null,
-    }, { merge: true }));
-    queued = hasNewRecipients ? 1 : 0;
-  }
   writes.push(db.updateWrite("room_ready_jobs", job.id, {
     notifiedUserIds,
     status: done ? "COMPLETED" : "PENDING",
