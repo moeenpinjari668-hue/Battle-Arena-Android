@@ -43,8 +43,12 @@ async function processMatchStartJobs(db, now) {
       return { scanned: 1, started: 0, notices: 0, skipped: true };
     }
     if (scheduled.getTime() !== queuedSchedule.getTime()) {
+      const mode = String(match.data.mode || "").toLowerCase();
+      const title = String(match.data.title || "").toLowerCase();
+      const capacity = Number(match.data.totalSlots || 0);
+      const lead = mode.includes("bermuda") || title.includes("bermuda") || capacity === 20 || capacity === 48 ? 10 : 5;
       await db.commit([db.updateWrite("match_start_jobs", row.id, {
-        scheduledAt: scheduled, updatedAt: new Date(),
+        scheduledAt: scheduled, notifyAt: new Date(scheduled.getTime() - lead * 60000), updatedAt: new Date(),
       }, { merge: true })], tx);
       return { scanned: 1, started: 0, notices: 0, resynced: true };
     }
