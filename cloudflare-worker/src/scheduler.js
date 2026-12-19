@@ -148,15 +148,20 @@ async function processRoomReady(db, now) {
   if (done && ids.length) {
     const pushId = "ROOM-READY-PUSH-" + job.id;
     const push = await db.get("push_notifications", pushId);
-    const pushData = {
-      title, body, target: "USERS", userIds: ids, matchId: job.id,
-      status: "PENDING", createdAt: new Date(), sourceEventId: pushId,
-    };
-    if (!push.exists) writes.push(db.createWrite("push_notifications", pushId, pushData));
-    else if (push.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", pushId, {
-      ...pushData, cancelledAt: null,
+    const existingIds = Array.isArray(push.data?.userIds) ? push.data.userIds : [];
+    const mergedIds = [...new Set([...existingIds, ...ids])];
+    const processed = new Set(Array.isArray(push.data?.processedUserIds) ? push.data.processedUserIds : []);
+    const hasNewRecipients = mergedIds.some((uid) => !processed.has(uid));
+    if (!push.exists) writes.push(db.createWrite("push_notifications", pushId, {
+      title, body, target: "USERS", userIds: mergedIds, processedUserIds: [],
+      matchId: job.id, status: "PENDING", createdAt: new Date(), sourceEventId: pushId,
+    }));
+    else if (hasNewRecipients && push.data.status !== "FAILED_REVIEW") writes.push(db.updateWrite("push_notifications", pushId, {
+      title, body, target: "USERS", userIds: mergedIds, matchId: job.id,
+      status: ["SENT", "PARTIAL", "NO_TOKENS", "CANCELLED"].includes(push.data.status) ? "PENDING" : push.data.status,
+      sentAt: null,
     }, { merge: true }));
-    queued = 1;
+    queued = hasNewRecipients ? 1 : 0;
   }
   writes.push(db.updateWrite("room_ready_jobs", job.id, {
     notificationOffset: nextOffset,
