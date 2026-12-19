@@ -26,6 +26,11 @@ jobs:
           for file in cloudflare-worker/src/*.js; do
             node --check "$file"
           done
+      - name: Set up Java for Firestore Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
       - name: Run Worker unit and contract tests
         run: |
           node --test \
