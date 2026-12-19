@@ -208,6 +208,77 @@ async function deliverPage(db, env, id, job) {
   return { id, status, sent: sentTotal, failed: failedTotal, done };
 }
 
+function isSingleRecipientJob(row) {
+  return row?.data?.target === "USERS" && Array.isArray(row.data.userIds) && row.data.userIds.length === 1;
+}
+
+async function claimSingleRecipientJobs(db, rows) {
+  const ids = rows.map((row) => row.id);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const tx = await db.beginTransaction();
+    try {
+      const docs = await db.batchGet("push_notifications", ids, tx);
+      const writes = [], claimed = [];
+      for (const doc of docs) {
+        if (!doc.exists || doc.data.status !== "PENDING") continue;
+        writes.push(db.updateWrite("push_notifications", doc.id, {
+          status: "PROCESSING", processor: "cloudflare", pageState: "SENDING",
+          processingAt: new Date(), attempts: Number(doc.data.attempts || 0) + 1,
+        }, { merge: true }));
+        claimed.push(doc);
+      }
+      if (!writes.length) {
+        await db.rollback(tx);
+        return [];
+      }
+      await db.commit(writes, tx);
+      return claimed;
+    } catch (error) {
+      await db.rollback(tx).catch(() => {});
+      if (![400, 409, 412].includes(error.status) || attempt === 2) throw error;
+    }
+  }
+  return [];
+}
+
+async function deliverSingleRecipientJobs(db, env, rows) {
+  const claimed = await claimSingleRecipientJobs(db, rows);
+  if (!claimed.length) return { scanned: rows.length, outcomes: [] };
+  const uids = [...new Set(claimed.map((job) => job.data.userIds[0]))];
+  const users = await db.batchGet("users", uids);
+  const userById = new Map(users.filter((row) => row.exists).map((row) => [row.id, row]));
+  const invalidUids = new Set();
+  const outcomes = await mapLimit(claimed, RECIPIENTS_PER_RUN, async (job) => {
+    const uid = job.data.userIds[0], user = userById.get(uid);
+    const token = String(user?.data.fcmToken || "").trim();
+    if (!token) return { id: job.id, status: "NO_TOKENS", sent: 0, failed: 0 };
+    try {
+      await sendOne(env, token, job.data);
+      return { id: job.id, status: "SENT", sent: 1, failed: 0 };
+    } catch (error) {
+      if (!error.status) return {
+        id: job.id, status: "FAILED_REVIEW", sent: 0, failed: 0, error: errorText(error),
+      };
+      if (error.status === 404 || (error.status === 400 && /UNREGISTERED|INVALID_ARGUMENT/.test(error.fcmCode))) {
+        invalidUids.add(uid);
+      }
+      return { id: job.id, status: "PARTIAL", sent: 0, failed: 1, error: errorText(error) };
+    }
+  });
+  const writes = [];
+  for (const outcome of outcomes) writes.push(db.updateWrite("push_notifications", outcome.id, {
+    status: outcome.status, processor: "cloudflare", pageState: "DONE",
+    sentCount: outcome.sent, failureCount: outcome.failed,
+    ...(outcome.error ? { error: outcome.error } : {}),
+    sentAt: new Date(),
+  }, { merge: true }));
+  for (const uid of invalidUids) writes.push(db.updateWrite("users", uid, {
+    fcmToken: "", fcmTokenUpdatedAt: new Date(),
+  }, { merge: true }));
+  if (writes.length) await db.commit(writes);
+  return { scanned: rows.length, outcomes };
+}
+
 export async function dispatchPendingPushJobs(env) {
   const db = dbFor(env);
   const readyCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
@@ -240,17 +311,48 @@ export async function dispatchPendingPushJobs(env) {
       return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
     }
   }
-  if (!row) {
-    const pending = await db.query("push_notifications", {
-      where: { fieldFilter: {
-        field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
-      } },
-      orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
-      limit: 1,
-    });
-    row = pending[0] || null;
+  if (row) {
+    const job = await claimJob(db, row.id);
+    if (!job) return { scanned: 1, outcomes: [] };
+    try {
+      return { scanned: 1, outcomes: [await deliverPage(db, env, row.id, job)] };
+    } catch (error) {
+      await db.commit([db.updateWrite("push_notifications", row.id, {
+        status: "FAILED_REVIEW", pageState: "FAILED", error: errorText(error),
+        reviewReason: "Worker failed while processing a recipient page; check provider logs before retrying.",
+        reviewAt: new Date(),
+      }, { merge: true })]).catch(() => {});
+      return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
+    }
   }
-  if (!row) return { scanned: 0, outcomes: [] };
+
+  const pending = await db.query("push_notifications", {
+    where: { fieldFilter: {
+      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
+    } },
+    orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
+    limit: RECIPIENTS_PER_RUN,
+  });
+  if (!pending.length) return { scanned: 0, outcomes: [] };
+  if (isSingleRecipientJob(pending[0])) {
+    const singles = [];
+    for (const candidate of pending) {
+      if (!isSingleRecipientJob(candidate)) break;
+      singles.push(candidate);
+    }
+    try {
+      return await deliverSingleRecipientJobs(db, env, singles);
+    } catch (error) {
+      const ids = singles.map((job) => job.id);
+      await db.commit(ids.map((id) => db.updateWrite("push_notifications", id, {
+        status: "FAILED_REVIEW", pageState: "FAILED", error: errorText(error),
+        reviewReason: "Worker failed while processing a single-recipient batch; check provider logs before retrying.",
+        reviewAt: new Date(),
+      }, { merge: true }))).catch(() => {});
+      return { scanned: singles.length, outcomes: [{ status: "FAILED_REVIEW" }] };
+    }
+  }
+  row = pending[0];
   const job = await claimJob(db, row.id);
   if (!job) return { scanned: 1, outcomes: [] };
   try {
