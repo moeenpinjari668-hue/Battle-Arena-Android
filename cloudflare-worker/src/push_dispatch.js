@@ -25,25 +25,29 @@ async function claimJob(db, id) {
     const status = String(job.status || "");
     const processingAt = job.processingAt instanceof Date ? job.processingAt : new Date(job.processingAt || 0);
     const age = Date.now() - processingAt.getTime();
-    if (status === "PROCESSING" && Number.isFinite(age) && age > REVIEW_AFTER_MS) {
+    if (status === "PROCESSING" && job.processor === "cloudflare" && job.pageState === "SENDING" &&
+        Number.isFinite(age) && age > REVIEW_AFTER_MS) {
       await db.commit([db.updateWrite("push_notifications", id, {
-        status: "FAILED_REVIEW",
-        reviewReason: "Processing lease expired; delivery outcome may be partial. Check provider logs before retrying.",
+        status: "FAILED_REVIEW", pageState: "FAILED",
+        reviewReason: "A Cloudflare delivery page ended ambiguously. Check provider logs before retrying.",
         reviewAt: new Date(),
       }, { merge: true })], tx);
       return null;
     }
-    if (status !== "PENDING" && !(status === "PROCESSING" && age >= PROCESSING_LEASE_MS)) {
+    const canResume = status === "PROCESSING" && job.processor === "cloudflare" &&
+      job.pageState === "READY" && Number.isFinite(age) && age >= PROCESSING_LEASE_MS;
+    if (status !== "PENDING" && !canResume) {
       await db.rollback(tx);
       return null;
     }
     await db.commit([db.updateWrite("push_notifications", id, {
-      status: "PROCESSING", processingAt: new Date(),
-      attempts: Number(job.attempts || 0) + 1,
+      status: "PROCESSING", processor: "cloudflare", pageState: "SENDING",
+      processingAt: new Date(), attempts: Number(job.attempts || 0) + 1,
     }, { merge: true })], tx);
     return job;
   } catch (error) {
     await db.rollback(tx).catch(() => {});
+    if (error.status === 409 || error.status === 412) return null;
     throw error;
   }
 }
@@ -155,7 +159,7 @@ async function deliverPage(db, env, id, job) {
   const failedTotal = Number(job.failureCount || 0) + failed;
   if (transportFailure) {
     await db.commit([db.updateWrite("push_notifications", id, {
-      status: "FAILED_REVIEW", sentCount: sentTotal, failureCount: failedTotal,
+      status: "FAILED_REVIEW", pageState: "FAILED", sentCount: sentTotal, failureCount: failedTotal,
       reviewReason: "Transport failure during a recipient batch; delivery may be partial. Check provider logs before retrying.",
       error: errorText(transportFailure), reviewAt: new Date(),
     }, { merge: true })]);
@@ -188,7 +192,7 @@ async function deliverPage(db, env, id, job) {
         ? (sentTotal + failedTotal === 0 ? "NO_TOKENS" : failedTotal === 0 ? "SENT" : "PARTIAL")
         : "PROCESSING";
       await db.commit([db.updateWrite("push_notifications", id, {
-        ...common, status, processedUserIds,
+        ...common, status, processor: "cloudflare", pageState: done ? "DONE" : "READY", processedUserIds,
         ...(done ? { sentAt: new Date() } : {}),
       }, { merge: true })], tx);
     } catch (error) {
@@ -197,7 +201,7 @@ async function deliverPage(db, env, id, job) {
     }
   } else {
     await db.commit([db.updateWrite("push_notifications", id, {
-      ...common, status, cursorToken: page.cursorToken, cursorUserId: page.cursorUserId,
+      ...common, status, processor: "cloudflare", pageState: done ? "DONE" : "READY", cursorToken: page.cursorToken, cursorUserId: page.cursorUserId,
       ...(done ? { sentAt: new Date() } : {}),
     }, { merge: true })]);
   }
@@ -233,7 +237,7 @@ export async function dispatchPendingPushJobs(env) {
     return { scanned: 1, outcomes: [await deliverPage(db, env, row.id, job)] };
   } catch (error) {
     await db.commit([db.updateWrite("push_notifications", row.id, {
-      status: "FAILED_REVIEW", error: errorText(error),
+      status: "FAILED_REVIEW", pageState: "FAILED", error: errorText(error),
       reviewReason: "Worker failed while processing a recipient page; check provider logs before retrying.",
       reviewAt: new Date(),
     }, { merge: true })]).catch(() => {});
