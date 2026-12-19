@@ -306,6 +306,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const scheduleRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
   assert.equal(scheduleRetry.alreadyCompleted, true);
 
+  // Backfill also creates the start outbox for the earlier m-secret fixture.
+  // Retire that unrelated job only after backfill, so the scheduler assertions
+  // below exercise their own due and notice fixtures deterministically.
+  const secretStartJob = await read("match_start_jobs", "m-secret");
+  assert.equal(secretStartJob.exists, true);
+  await db.commit([db.updateWrite("match_start_jobs", "m-secret", {
+    status: "CANCELLED", cancelledAt: new Date(),
+  }, { merge: true })]);
+
   // Admin match mutations are authenticated Worker operations and create the
   // public match notice in the same commit as the match document.
   const newSchedule = new Date(Date.now() + 2 * 3600000);
