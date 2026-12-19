@@ -1,12 +1,13 @@
 name: Cloudflare Migration Validation
 
 on:
-  push:
-    branches:
-      - migration/cloudflare-parity-2026-12-19
   pull_request:
     branches:
       - main
+
+concurrency:
+  group: cloudflare-migration-validation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
