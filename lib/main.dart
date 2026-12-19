@@ -8326,110 +8326,6 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     );
   }
 
-
-    return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya taaki purane documents bhi dikhein
-      stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: status).snapshots(),
-      builder: (context, snapshot) {
-        if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snapshot.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['timestamp'] ?? (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['timestamp'] ?? (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
-        });
-
-        return ListView.builder(
-          padding: const EdgeInsets.all(16),
-          itemCount: docs.length,
-          itemBuilder: (ctx, i) {
-            final doc = docs[i];
-            final data = doc.data() as Map<String, dynamic>;
-            final amount = data['amount'] ?? 0;
-            final utr = data['utr'] ?? '---';
-            final userName = data['userName'] ?? 'Warrior';
-            final userPhone = data['userPhone'] ?? '---';
-            final base64Img = data['screenshotBase64'] as String?;
-            
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(userName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: (status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold)).withOpacity(0.2), borderRadius: BorderRadius.circular(6)), child: Text(status, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10, color: status == 'APPROVED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))))]),
-                  const SizedBox(height: 4),
-                  Text('Phone: $userPhone • Amount: $amount Coins', style: const TextStyle(color: AppColors.gold, fontWeight: FontWeight.bold)),
-                  Text('UTR Ref: $utr', style: const TextStyle(fontSize: 12, color: AppColors.cyan)),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    OutlinedButton.icon(style: OutlinedButton.styleFrom(foregroundColor: AppColors.cyan, side: const BorderSide(color: AppColors.cyan)), icon: const Icon(Icons.image, size: 16), label: const Text('View Screenshot', style: TextStyle(fontSize: 12)), onPressed: () => _viewScreenshotDialog(context, base64Img, utr, amount.toString(), userName)),
-                    const Spacer(),
-                    if (status == 'PENDING') ...[
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Deposit', () => _approveDeposit(context, doc)), child: const Text('APPROVE', style: TextStyle(fontWeight: FontWeight.w900))),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Deposit', doc), child: const Text('REJECT', style: TextStyle(fontWeight: FontWeight.w900))),
-                    ],
-                  ]),
-                ],
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _buildWithdrawList(String status) {
-    return StreamBuilder<QuerySnapshot>(
-      // 🔥 orderBy hata diya
-      stream: FirebaseFirestore.instance.collection('withdrawals').where('status', isEqualTo: status).snapshots(),
-      builder: (ctx, snap) {
-        if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text('No requests found.', style: TextStyle(color: AppColors.textSecondary)));
-        
-        // 🔥 Local Sorting
-        final docs = snap.data!.docs.toList()..sort((a, b) {
-          Timestamp t1 = (a.data() as Map)['createdAt'] ?? Timestamp.now();
-          Timestamp t2 = (b.data() as Map)['createdAt'] ?? Timestamp.now();
-          return t2.compareTo(t1);
-        });
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: docs.map((doc) {
-            final d = doc.data() as Map<String, dynamic>;
-            final upiId = d['upiId'] ?? '---';
-            final amount = d['amount'] ?? 0;
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.gold))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('Payout: $amount Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.gold)), Text(status, style: TextStyle(color: status == 'COMPLETED' ? AppColors.green : (status == 'REJECTED' ? AppColors.red : AppColors.cyan), fontWeight: FontWeight.bold))]),
-                  const SizedBox(height: 4),
-                  Text('User Email: ${d['userEmail']}', style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                  const SizedBox(height: 6),
-                  Row(children: [Text('Send to UPI: $upiId', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.cyan)), IconButton(icon: const Icon(Icons.copy, size: 16, color: AppColors.cyan), onPressed: () { Clipboard.setData(ClipboardData(text: upiId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!'))); })]),
-                  const SizedBox(height: 8),
-                  if (status == 'PENDING')
-                    Row(children: [
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.black), onPressed: () => _promptAdminPassword('Withdrawal', () => _approveWithdrawal(context, doc)), child: const Text('MARK AS PAID')),
-                      const SizedBox(width: 8),
-                      ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white), onPressed: () => _showRejectReasonDialog('Withdrawal', doc), child: const Text('REJECT & REFUND')),
-                    ]),
-                ],
-              ),
-            );
-          }).toList(),
-        );
-      },
-    );
-  }
-
   void _showBlockReasonDialog(DocumentSnapshot doc) {
     final reasonCtrl = TextEditingController();
     showDialog(
@@ -8623,6 +8519,22 @@ class LeaderboardScreen extends StatefulWidget {
 
 class _LeaderboardScreenState extends State<LeaderboardScreen> {
   int _selectedFilter = 0;
+
+  Widget _buildFilterPill(String label, int filter) {
+    final selected = _selectedFilter == filter;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      selectedColor: AppColors.cyan,
+      backgroundColor: AppColors.surfaceLight,
+      labelStyle: TextStyle(
+        color: selected ? Colors.black : AppColors.textSecondary,
+        fontWeight: FontWeight.w800,
+        fontSize: 11,
+      ),
+      onSelected: (_) => setState(() => _selectedFilter = filter),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
