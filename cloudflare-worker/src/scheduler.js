@@ -154,8 +154,15 @@ async function processRoomReady(db, now) {
     for (const job of page) {
       scanned++;
       const match = await db.get("matches", job.id);
-      if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED") {
-        await db.commit([db.updateWrite("room_ready_jobs", job.id, { status: "COMPLETED", completedAt: new Date(), skipped: true }, { merge: true })]);
+      const jobSchedule = dateValue(job.data.scheduledAt);
+      const currentSchedule = match.exists ? dateValue(match.data.scheduledAt) : null;
+      if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED" ||
+          !jobSchedule || !currentSchedule || jobSchedule.getTime() !== currentSchedule.getTime()) {
+        await db.commit([db.updateWrite("room_ready_jobs", job.id, {
+          status: "COMPLETED", completedAt: new Date(), skipped: true,
+          skipReason: !match.exists ? "match-missing" : !currentSchedule ? "schedule-missing" :
+            jobSchedule && currentSchedule && jobSchedule.getTime() !== currentSchedule.getTime() ? "schedule-changed" : "match-cancelled",
+        }, { merge: true })]);
         continue;
       }
       const entries = await db.query("match_entries", {
