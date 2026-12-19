@@ -145,6 +145,9 @@ class SecureBackend {
     await _call('adminCancelMatch', {'matchId': matchId, 'reason': reason});
   }
 
+  Future<Map<String, dynamic>> adminBackfillLeaderboard() =>
+      _call('adminBackfillLeaderboard', {});
+
   Future<void> adminBackfillPrizeAnalytics() async {
     await _call('adminBackfillPrizeAnalytics', {});
   }
