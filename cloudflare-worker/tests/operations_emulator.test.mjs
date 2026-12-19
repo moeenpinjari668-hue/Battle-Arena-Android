@@ -339,13 +339,17 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   }, { merge: true })]);
 
   const targeted = await dispatchProtectedOperation(env, "/v1/adminNotifyUsers", adminClaims, {
-    userIds: ["player-1", "player-2"], title: "Targeted test", body: "Selected recipients only.",
+    userIds: ["player-1", "player-2", "player-3"], title: "Targeted test", body: "Selected recipients only.",
     operationId: "USER_NOTICE_TEST",
   });
   assert.equal(targeted.recipientCount, 2);
+  assert.equal(targeted.skippedCount, 1);
   assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-1")).data.userId, "player-1");
-  assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-2")).data.userId, "player-2");
-  assert.equal((await read("push_notifications", "ADMIN-USER-PUSH-USER_NOTICE_TEST")).data.status, "PENDING");
+  assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-3")).data.userId, "player-3");
+  assert.equal((await read("notifications", "ADMIN-USER-USER_NOTICE_TEST-player-2")).exists, false);
+  const targetedPush = await read("push_notifications", "ADMIN-USER-PUSH-USER_NOTICE_TEST");
+  assert.equal(targetedPush.data.status, "PENDING");
+  assert.deepEqual(targetedPush.data.userIds, ["player-1", "player-3"]);
 
   // Admin match mutations are authenticated Worker operations and create the
   // public match notice in the same commit as the match document.
