@@ -2,6 +2,8 @@ import { createPlayerProfile } from "./profile.js";
 import { dispatchProtectedOperation } from "./operations.js";
 import { runScheduledBackendMaintenance } from "./scheduler.js";
 import { recordInstallAttribution } from "./attribution.js";
+import { FirestoreRest } from "./firestore_rest.js";
+import { serviceToken } from "./profile.js";
 const FIREBASE_JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
 let cachedKeys = null;
@@ -81,6 +83,23 @@ async function handle(request, env) {
     if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) return json({ error: "Backend configuration missing." }, 500);
     try { const input = await request.json(); return json(await recordInstallAttribution(env, input || {}, request.headers.get("CF-Connecting-IP") || "unknown")); }
     catch (error) { const status = Number.isInteger(error.status) ? error.status : 500; return json({ error: status === 500 ? "Attribution could not be recorded." : error.message }, status); }
+  }
+
+  if (request.method === "GET" && url.pathname === "/ready") {
+    if (!env.FIREBASE_PROJECT_ID || !env.FIREBASE_SERVICE_ACCOUNT) {
+      return json({ ok: false, error: "Backend configuration missing." }, 503);
+    }
+    try {
+      const db = new FirestoreRest({
+        projectId: env.FIREBASE_PROJECT_ID,
+        getAccessToken: () => serviceToken(env),
+      });
+      await db.get("system_migrations", "worker_readiness_probe");
+      return json({ ok: true, service: "battle-arena-backend", firestore: "reachable" });
+    } catch (error) {
+      console.error("[ready] Firestore service check failed", String(error?.message || error).slice(0, 300));
+      return json({ ok: false, firestore: "unavailable" }, 503);
+    }
   }
 
   if (request.method === "GET" && url.pathname === "/health") {
