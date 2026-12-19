@@ -10,7 +10,7 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
   "/v1/adminBackfillLeaderboard", "/v1/adminBackfillPrizeAnalytics", "/v1/adminBackfillMatchSchedules",
   "/v1/adminCreateMatch", "/v1/adminUpdateMatch", "/v1/adminCloneMatch",
-  "/v1/adminSoftDeleteMatch", "/v1/adminSetMatchLive",
+  "/v1/adminSoftDeleteMatch", "/v1/adminSetMatchLive", "/v1/getReferralStats",
 ];
 
 const now = () => new Date();
@@ -221,7 +221,22 @@ async function adminDeactivatePaymentMethod(db, claims, input) {
     if (!current.exists) fail(404, "Payment method not found.");
     return { writes: [update(db, "deposit_payment_methods", id, { active: false, isPrimary: false, updatedAt: stamp(), updatedBy: claims.sub })] };
   });
-  return { ok: true, projectionPending };
+  return { ok: true, id };
+}
+
+async function getReferralStats(db, uid, claims) {
+  player(claims);
+  const rows = await db.query("referral_claims", queryEq("referrerUid", uid, 500));
+  const indiaNow = Date.now() + 330 * 60000;
+  const todayStart = Math.floor(indiaNow / 86400000) * 86400000 - 330 * 60000;
+  let todayReferrals = 0, coinsEarned = 0, pendingReferrals = 0;
+  for (const row of rows) {
+    const createdAt = validDate(row.data.createdAt);
+    if (createdAt && createdAt.getTime() >= todayStart) todayReferrals++;
+    if (String(row.data.status || "").toUpperCase() === "REWARDED") coinsEarned += amount(row.data.bonus || 0, "referral bonus");
+    else if (String(row.data.status || "").toUpperCase() === "PENDING") pendingReferrals++;
+  }
+  return { ok: true, totalReferrals: rows.length, todayReferrals, coinsEarned, pendingReferrals, truncated: rows.length === 500 };
 }
 
 async function submitDeposit(db, uid, claims, input) {
@@ -1555,6 +1570,7 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminCloneMatch": return adminCloneMatch(db, claims, input);
     case "/v1/adminSoftDeleteMatch": return adminSoftDeleteMatch(db, claims, input);
     case "/v1/adminSetMatchLive": return adminSetMatchLive(db, claims, input);
+    case "/v1/getReferralStats": return getReferralStats(db, uid, claims);
     default: fail(404, "Unknown backend operation.");
   }
 }

@@ -239,4 +239,6 @@ class SecureBackend {
   Future<void> adminSetMatchLive(String matchId) async {
     await _call('adminSetMatchLive', {'matchId': matchId});
   }
+
+  Future<Map<String, dynamic>> getReferralStats() => _call('getReferralStats', {});
 }

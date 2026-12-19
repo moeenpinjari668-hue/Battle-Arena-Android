@@ -8676,6 +8676,27 @@ class EarnScreen extends StatelessWidget {
                   ]),
                 ),
                 const SizedBox(height: 16),
+                FutureBuilder<Map<String, dynamic>>(
+                  future: user == null ? null : SecureBackend.instance.getReferralStats(),
+                  builder: (context, stats) {
+                    final data = stats.data ?? const <String, dynamic>{};
+                    final total = (data['totalReferrals'] as num?)?.toInt() ?? 0;
+                    final today = (data['todayReferrals'] as num?)?.toInt() ?? 0;
+                    final coins = (data['coinsEarned'] as num?)?.toInt() ?? 0;
+                    if (stats.hasError) {
+                      return const Text('Referral statistics are temporarily unavailable.',
+                        style: TextStyle(color: AppColors.textMuted, fontSize: 11));
+                    }
+                    return Row(children: [
+                      Expanded(child: _buildReferralMetric('TOTAL REFERRALS', total.toString(), AppColors.cyan)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _buildReferralMetric("TODAY'S REFERRALS", today.toString(), AppColors.gold)),
+                      const SizedBox(width: 8),
+                      Expanded(child: _buildReferralMetric('COINS EARNED', coins.toString(), AppColors.green)),
+                    ]);
+                  },
+                ),
+                const SizedBox(height: 16),
                 Row(children: [
                   Expanded(child: ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF25D366), foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), padding: const EdgeInsets.symmetric(vertical: 12)), icon: const Icon(Icons.share, size: 18), label: const Text('WhatsApp Share', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)), onPressed: () => openExternalUrl(context, 'https://wa.me/?text=${Uri.encodeComponent('Join Battle Arena Esports with code: $referralCode and compete for cash prizes!\nDownload: ${AppConfig.referralShareUrl}')}'))),
                   const SizedBox(width: 10),
@@ -8693,6 +8714,23 @@ class EarnScreen extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildReferralMetric(String label, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(children: [
+        Text(value, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900, color: color)),
+        const SizedBox(height: 4),
+        Text(label, textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+      ]),
     );
   }
 
