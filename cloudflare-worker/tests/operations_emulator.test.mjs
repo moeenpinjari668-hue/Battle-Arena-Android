@@ -167,6 +167,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("match_entries", "m-cancel__user_player-2", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
   await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Test cancellation" });
   assert.equal((await read("users", "player-2")).data.depositBalance, 25);
+  assert.equal((await read("push_notifications", "MATCH-CANCELLED-PUSH-m-cancel-player-2")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "MATCH-CANCELLED-m-cancel")).data.status, "PENDING");
   const repeatCancel = await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Retry" });
   assert.equal(repeatCancel.alreadyCancelled, true);
   assert.equal((await read("users", "player-2")).data.depositBalance, 25);
@@ -298,12 +300,20 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
+  await seed("match_entries", "m-admin-create__slot_1", {
+    matchId: "m-admin-create", userId: "player-1", slot: 1,
+  });
   await dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
     matchId: "m-admin-create", title: "Admin Create Updated", map: "Kalahari",
     matchTime: "Today, 09:00 PM", scheduledAt: new Date(Date.now() + 3 * 3600000),
     entryFee: 25, prizePool: 120, perKill: 12,
   });
   assert.equal((await read("matches", "m-admin-create")).data.title, "Admin Create Updated");
+  const rescheduledJobs = await db.query("push_notifications", {
+    where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-admin-create" } } },
+    limit: 20,
+  });
+  assert.ok(rescheduledJobs.some((row) => row.data.title === "📢 YOUR MATCH HAS BEEN RESCHEDULED"));
   await dispatchProtectedOperation(env, "/v1/adminCloneMatch", adminClaims, {
     sourceMatchId: "m-admin-create", newMatchId: "m-admin-clone",
   });
@@ -318,4 +328,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     dispatchProtectedOperation(env, "/v1/adminSetMatchLive", playerClaims, { matchId: "m-admin-clone" }),
     (error) => error.status === 403,
   );
+
+  await seed("matches", "m-low-slots", {
+    title: "Low Slots", status: "UPCOMING", scheduledAt: new Date(Date.now() + 3600000),
+    totalSlots: 2, entryFee: 0, filledSlots: 0, isDeleted: false,
+  });
+  await dispatchProtectedOperation(env, "/v1/joinMatch", playerClaims, {
+    matchId: "m-low-slots", ign: "P1", gameUid: "123456", slot: 1,
+    position: "SLOT 1", operationId: "JOIN_LOW_SLOTS_1",
+  });
+  assert.equal((await read("push_notifications", "MATCH-SLOTS-m-low-slots-1")).data.status, "PENDING");
 });
