@@ -1095,18 +1095,30 @@ async function adminBackfillMatchSchedules(db, claims) {
     if (cursor) query.startAt = { values: [{ referenceValue: docReference(db, "matches", cursor) }], before: false };
     const page = await db.query("matches", query);
     if (!page.length) { completed = true; break; }
+    const upcomingRows = page.filter((row) => String(row.data.status || "").toUpperCase() === "UPCOMING");
+    const startJobs = upcomingRows.length
+      ? await db.batchGet("match_start_jobs", upcomingRows.map((row) => row.id)) : [];
+    const startJobById = new Map(startJobs.map((row) => [row.id, row]));
     const writes = [];
     for (const row of page) {
       scanned++;
       const data = row.data, status = String(data.status || "").toUpperCase();
-      if (validDate(data.scheduledAt)) continue;
-      let schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt);
+      let schedule = validDate(data.scheduledAt) || parseLegacyMatchSchedule(data.matchTime, data.createdAt);
       if (!schedule && ["RESULTED", "CANCELLED"].includes(status)) {
         schedule = validDate(data.createdAt) || validDate(data.resultPublishedAt);
       }
-      if (schedule) {
+      if (schedule && !validDate(data.scheduledAt)) {
         writes.push(update(db, "matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() }));
         updated++;
+      }
+      if (status === "UPCOMING" && schedule) {
+        const startJob = startJobById.get(row.id);
+        if (!startJob?.exists) writes.push(create(db, "match_start_jobs", row.id, {
+          matchId: row.id, status: "PENDING", scheduledAt: schedule, createdAt: stamp(), updatedAt: stamp(),
+        }));
+        else if (startJob.data.status === "PENDING" && validDate(startJob.data.scheduledAt)?.getTime() !== schedule.getTime()) {
+          writes.push(update(db, "match_start_jobs", row.id, { scheduledAt: schedule, updatedAt: stamp() }));
+        }
       }
     }
     for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
