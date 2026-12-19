@@ -5418,12 +5418,18 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
           double deposit = 0.0;
           double winning = 0.0;
           double system = 0.0;
-          
+          double totalDeposited = 0.0;
+          double totalWon = 0.0;
+          double totalWithdrawn = 0.0;
+
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
             deposit = ((data['depositBalance'] ?? 0) as num).toDouble();
             winning = ((data['winningBalance'] ?? 0) as num).toDouble();
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
+            totalDeposited = ((data['totalDeposited'] ?? 0) as num).toDouble();
+            totalWon = ((data['totalWonCoins'] ?? 0) as num).toDouble();
+            totalWithdrawn = ((data['totalWithdrawn'] ?? 0) as num).toDouble();
           }
           final total = deposit + winning + system;
 
@@ -5480,6 +5486,16 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                       ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(child: _buildWalletMetric('TOTAL DEPOSITED', totalDeposited, AppColors.gold)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildWalletMetric('TOTAL WON', totalWon, AppColors.green)),
+                    const SizedBox(width: 8),
+                    Expanded(child: _buildWalletMetric('TOTAL WITHDRAWN', totalWithdrawn, AppColors.orange)),
+                  ],
                 ),
                 const SizedBox(height: 20),
                 Container(
@@ -5877,6 +5893,27 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
             ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildWalletMetric(String label, double value, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          Text(label, textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 9, color: AppColors.textMuted, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 5),
+          Text(value.toStringAsFixed(0), maxLines: 1,
+            style: TextStyle(fontSize: 15, color: color, fontWeight: FontWeight.w900)),
+          const Text('COINS', style: TextStyle(fontSize: 8, color: AppColors.textMuted)),
+        ],
       ),
     );
   }
