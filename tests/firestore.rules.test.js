@@ -70,11 +70,18 @@ test('players cannot create profiles or change wallet, role, stats, or block fie
   await assertSucceeds(updateDoc(doc(alice, 'users/alice'), { name: 'Alice Updated' }));
 });
 
-test('Admin claim can read private users but client writes to isBlocked remain denied', async () => {
+test('Admin claim cannot bypass trusted Worker operations for backend-owned documents', async () => {
   const alice = env.authenticatedContext('alice').firestore();
   const admin = env.authenticatedContext('root', { admin: true }).firestore();
   await assertFails(updateDoc(doc(alice, 'users/bob'), { isBlocked: true }));
   await assertFails(updateDoc(doc(admin, 'users/bob'), { isBlocked: true }));
+  await assertFails(updateDoc(doc(admin, 'matches/m1'), { status: 'ONGOING' }));
+  await assertFails(setDoc(doc(admin, 'match_secrets/m2'), { roomId: 'private', roomPassword: 'private' }));
+  await assertFails(setDoc(doc(admin, 'match_entries/forged'), { matchId: 'm1', userId: 'alice', slot: 2 }));
+  await assertFails(setDoc(doc(admin, 'match_roster/forged'), { matchId: 'm1', userId: 'alice' }));
+  await assertFails(setDoc(doc(admin, 'leaderboard/forged'), { displayName: 'Forged', totalKills: 999 }));
+  await assertFails(setDoc(doc(admin, 'notifications/forged'), { userId: 'ALL', title: 'Forged' }));
+  await assertFails(setDoc(doc(admin, 'push_notifications/forged'), { target: 'ALL', status: 'PENDING' }));
 });
 
 test('players can only read their own match entry and passbook rows', async () => {
