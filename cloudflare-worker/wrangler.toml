@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-12"
 
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["* * * * *"]
 
 [vars]
 FIREBASE_PROJECT_ID = "moeen-3fe9f"
