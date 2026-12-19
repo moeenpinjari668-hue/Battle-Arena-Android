@@ -302,6 +302,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(scheduleBackfill.ok, true);
   assert.ok((await read("matches", "m-schedule-backfill")).data.scheduledAt instanceof Date);
   assert.ok((await read("matches", "m-schedule-upcoming")).data.scheduledAt instanceof Date);
+  assert.equal((await read("match_start_jobs", "m-schedule-upcoming")).data.status, "PENDING");
   const scheduleRetry = await dispatchProtectedOperation(env, "/v1/adminBackfillMatchSchedules", adminClaims, {});
   assert.equal(scheduleRetry.alreadyCompleted, true);
 
@@ -314,6 +315,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     prizePool: 100, perKill: 10, totalSlots: 20, banner: "assets/banner_01.png",
   });
   assert.equal((await read("matches", "m-admin-create")).data.status, "UPCOMING");
+  assert.equal((await read("match_start_jobs", "m-admin-create")).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-admin-create")).data.scheduledAt.getTime(), newSchedule.getTime());
   assert.equal((await read("notifications", "MATCH-NEW-m-admin-create")).data.matchId, "m-admin-create");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
   const preEditMatch = (await read("matches", "m-admin-create")).data;
@@ -328,6 +331,8 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   });
   assert.equal((await read("matches", "m-admin-create")).data.title, "Admin Create Updated");
   assert.equal((await read("matches", "m-admin-create")).data.totalSlots, 20);
+  assert.equal((await read("match_start_jobs", "m-admin-create")).data.scheduledAt.getTime(),
+    (await read("matches", "m-admin-create")).data.scheduledAt.getTime());
   assert.equal((await read("matches", "m-admin-create")).data.roomId, null);
   assert.equal((await read("matches", "m-admin-create")).data.roomPassword, null);
   const rescheduledJobs = await db.query("push_notifications", {
@@ -342,9 +347,11 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("matches", "m-admin-clone")).data.filledSlots, 0);
   assert.equal((await read("matches", "m-admin-clone")).data.scheduledAt.getTime(),
     (await read("matches", "m-admin-create")).data.scheduledAt.getTime());
+  assert.equal((await read("match_start_jobs", "m-admin-clone")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-clone")).exists, true);
   await dispatchProtectedOperation(env, "/v1/adminSetMatchLive", adminClaims, { matchId: "m-admin-create" });
   assert.equal((await read("matches", "m-admin-create")).data.status, "ONGOING");
+  assert.equal((await read("match_start_jobs", "m-admin-create")).data.status, "CANCELLED");
   await dispatchProtectedOperation(env, "/v1/adminSoftDeleteMatch", adminClaims, { matchId: "m-admin-clone" });
   assert.equal((await read("matches", "m-admin-clone")).data.isDeleted, true);
   await assert.rejects(
@@ -369,6 +376,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     entryFee: 20, prizePool: 100, perKill: 10, totalSlots: 10,
     banner: "assets/banner_01.png",
   });
-  const soonId = "MATCH-START-m-admin-soon-" + soonSchedule.getTime();
-  assert.equal((await read("push_notifications", soonId)).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-admin-soon")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "MATCH-START-m-admin-soon-" + soonSchedule.getTime())).exists, false);
 });
