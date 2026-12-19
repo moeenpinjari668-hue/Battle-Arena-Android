@@ -7692,6 +7692,83 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                 },
               ),
               const SizedBox(height: 16),
+              const Text('PUSH DELIVERY STATUS', style: TextStyle(fontWeight: FontWeight.w900, color: AppColors.gold, fontSize: 16)),
+              const SizedBox(height: 8),
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('push_notifications')
+                    .orderBy('createdAt', descending: true)
+                    .limit(30)
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('Push delivery history is unavailable.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  if (!snapshot.hasData) return const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Center(child: PremiumLoadingView(compact: true)),
+                  );
+                  if (snapshot.data!.docs.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No push jobs have been created yet.',
+                          style: TextStyle(color: AppColors.textMuted, fontSize: 11)),
+                    );
+                  }
+                  return Column(
+                    children: snapshot.data!.docs.map((doc) {
+                      final data = doc.data() as Map<String, dynamic>;
+                      final status = (data['status'] ?? 'UNKNOWN').toString().toUpperCase();
+                      final statusColor = status == 'SENT'
+                          ? AppColors.green
+                          : (status == 'FAILED' || status == 'PARTIAL' || status == 'FAILED_REVIEW'
+                              ? AppColors.red
+                              : AppColors.orange);
+                      final sent = (data['sentCount'] ?? data['successCount'] ?? 0).toString();
+                      final failed = (data['failureCount'] ?? 0).toString();
+                      final createdAt = data['createdAt'];
+                      final dateText = createdAt is Timestamp
+                          ? createdAt.toDate().toLocal().toString().substring(0, 16)
+                          : 'Recently queued';
+                      return Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text((data['title'] ?? 'Battle Arena Push').toString(),
+                                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.textPrimary))),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(color: statusColor.withOpacity(0.15), borderRadius: BorderRadius.circular(6)),
+                                  child: Text(status, style: TextStyle(color: statusColor, fontSize: 9, fontWeight: FontWeight.w900)),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Text('Sent: $sent  •  Failed: $failed  •  $dateText',
+                                style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  );
+                },
+              ),
+              const SizedBox(height: 16),
               const Text('PENDING OVERVIEW', style: TextStyle(fontWeight: FontWeight.bold, color: AppColors.gold, fontSize: 16)),
               const SizedBox(height: 10),
               StreamBuilder<QuerySnapshot>(stream: FirebaseFirestore.instance.collection('deposit_requests').where('status', isEqualTo: 'PENDING').snapshots(), builder: (ctx, snap) {
