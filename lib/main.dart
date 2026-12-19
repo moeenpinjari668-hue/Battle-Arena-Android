@@ -3251,6 +3251,7 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
   bool _loading = false;
   bool _hasMore = true;
   bool _allResultsLoaded = false;
+  bool _loadingAllResults = false;
   Object? _error;
 
   @override
@@ -6453,15 +6454,16 @@ class _AdminResultsListState extends State<AdminResultsList> {
   }
 
   Future<void> _loadAllForFilters() async {
-    if (_allResultsLoaded) return;
-    // Wait for the initial 10-item page to finish before replacing it with
-    // the complete admin result set used by global search and filters.
-    while (_loading && mounted) {
-      await Future<void>.delayed(const Duration(milliseconds: 60));
-    }
-    if (!mounted || _allResultsLoaded) return;
-    setState(() { _loading = true; _error = null; });
+    if (_allResultsLoaded || _loadingAllResults) return;
+    _loadingAllResults = true;
     try {
+      // Wait for the initial 10-item page to finish before replacing it with
+      // the complete admin result set used by global search and filters.
+      while (_loading && mounted) {
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+      }
+      if (!mounted || _allResultsLoaded) return;
+      setState(() { _loading = true; _error = null; });
       final snapshot = await FirebaseFirestore.instance
           .collection('matches')
           .where('status', whereIn: ['RESULTED', 'CANCELLED'])
@@ -6478,8 +6480,9 @@ class _AdminResultsListState extends State<AdminResultsList> {
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
-      setState(() { _error = e; _loading = false; });
+      if (mounted) setState(() { _error = e; _loading = false; });
+    } finally {
+      _loadingAllResults = false;
     }
   }
 
