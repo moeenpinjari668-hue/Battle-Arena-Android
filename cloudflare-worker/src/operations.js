@@ -1163,6 +1163,10 @@ async function queueGlobalMatchNotice(db, id, title, body, matchId) {
     title, body, target: "ALL", userIds: [], matchId, status: "PENDING",
     createdAt: stamp(), sourceEventId: id,
   }));
+  else if (job.data.status === "CANCELLED") writes.push(update(db, "push_notifications", id, {
+    title, body, target: "ALL", userIds: [], matchId, status: "PENDING",
+    createdAt: stamp(), sourceEventId: id, cancelledAt: null,
+  }));
   if (writes.length) await db.commit(writes);
 }
 async function queuePrivateMatchPush(db, id, uid, title, body, matchId) {
@@ -1170,6 +1174,10 @@ async function queuePrivateMatchPush(db, id, uid, title, body, matchId) {
   if (!job.exists) await db.commit([create(db, "push_notifications", id, {
     title, body, target: "USERS", userIds: [uid], matchId,
     status: "PENDING", createdAt: stamp(), sourceEventId: id,
+  })]);
+  else if (job.data.status === "CANCELLED") await db.commit([update(db, "push_notifications", id, {
+    title, body, target: "USERS", userIds: [uid], matchId,
+    status: "PENDING", createdAt: stamp(), sourceEventId: id, cancelledAt: null,
   })]);
 }
 async function adminUpdateMatch(db, claims, input) {
