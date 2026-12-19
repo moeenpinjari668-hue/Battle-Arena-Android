@@ -6487,8 +6487,14 @@ class _AdminResultsListState extends State<AdminResultsList> {
           ),
         ),
         Expanded(child: visibleDocs.isEmpty
-          ? Center(child: Text(_docs.isEmpty ? 'No published results yet.' : 'No results match these filters.',
-              style: const TextStyle(color: AppColors.textSecondary)))
+          ? Center(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(_docs.isEmpty ? 'No published results yet.' : 'No results match these filters.',
+                  style: const TextStyle(color: AppColors.textSecondary)),
+                if (_hasMore) TextButton(onPressed: _loadNextPage, child: const Text('LOAD NEXT 10 RESULTS')),
+              ],
+            ))
           : ListView.builder(
       padding: const EdgeInsets.all(16),
       itemCount: visibleDocs.length + (_hasMore || _loading || _error != null ? 1 : 0),
@@ -6509,7 +6515,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
 
         final doc = visibleDocs[i];
         final data = doc.data();
-        final modeData = kGameModes.firstWhere((m) => m.title == data['mode'], orElse: () => kGameModes.first);
+        final modeData = kGameModes.firstWhere((m) => m.title.toUpperCase() == (data['mode'] ?? '').toString().toUpperCase(), orElse: () => kGameModes.first);
         final match = TournamentMatch(
           id: doc.id,
           title: data['title'] ?? '',
