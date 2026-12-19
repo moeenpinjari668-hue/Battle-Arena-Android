@@ -221,8 +221,11 @@ export async function runScheduledBackendMaintenance(env) {
   const scheduleBackfill = await dispatchProtectedOperation(
     env, "/v1/adminBackfillMatchSchedules", { sub: "cloudflare-cron", admin: true }, {},
   ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
-  const matches = await processUpcomingMatches(db, now);
-  const roomReady = await processRoomReady(db, now);
-  const pushes = await dispatchPendingPushJobs(env, 20);
+  const matches = await processUpcomingMatches(db, now)
+    .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
+  const roomReady = await processRoomReady(db, now)
+    .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
+  const pushes = await dispatchPendingPushJobs(env, 20)
+    .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   return { resultTimeBackfill: result, scheduleBackfill, matches, roomReady, pushes };
 }
