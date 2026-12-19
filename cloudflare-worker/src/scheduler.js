@@ -67,7 +67,7 @@ async function processUpcomingMatches(db, now) {
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
       where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [{ stringValue: "UPCOMING" }, { stringValue: "ONGOING" }] } } } },
+        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "UPCOMING" } } },
         { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
       ] } },
       orderBy: [
@@ -91,17 +91,22 @@ async function processUpcomingMatches(db, now) {
         const tx = await db.beginTransaction();
         try {
           const current = await db.get("matches", row.id, tx);
-          if (current.exists && ["UPCOMING", "ONGOING"].includes(String(current.data.status || "").toUpperCase())) {
-            const currentStatus = String(current.data.status || "").toUpperCase();
+          if (current.exists && String(current.data.status || "").toUpperCase() === "UPCOMING") {
             const currentSchedule = dateValue(current.data.scheduledAt);
             if (currentSchedule && currentSchedule.getTime() <= now) {
-              if (currentStatus === "UPCOMING") {
-                await db.commit([db.updateWrite("matches", row.id, {
-                  status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
-                }, { merge: true })], tx);
-                started++;
-              } else await db.rollback(tx);
-              await cancelStartNotice(db, row.id, currentSchedule.getTime());
+              const startId = "MATCH-START-" + row.id + "-" + currentSchedule.getTime();
+              const [job, notice] = await Promise.all([
+                db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+              ]);
+              const writes = [db.updateWrite("matches", row.id, {
+                status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
+              }, { merge: true })];
+              if (job.exists && job.data.status === "PENDING") {
+                writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
+                if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+              }
+              await db.commit(writes, tx);
+              started++;
             } else await db.rollback(tx);
           } else await db.rollback(tx);
         } catch (error) {
@@ -125,42 +130,56 @@ async function processUpcomingMatches(db, now) {
 }
 async function processRoomReady(db, now) {
   const saved = await db.get("system_cursors", "room_ready_cron");
-  let cursor = saved.exists && saved.data.lastId ? saved.data.lastId : null;
+  let cursor = saved.exists && saved.data.lastId && dateValue(saved.data.lastScheduledAt)
+    ? { id: saved.data.lastId, data: { scheduledAt: dateValue(saved.data.lastScheduledAt) } } : null;
   let scanned = 0, queued = 0, hasMore = false;
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
-      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 200,
+      where: { compositeFilter: { op: "AND", filters: [
+        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
+        { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 5 * 60000).toISOString() } } },
+      ] } },
+      orderBy: [
+        { field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" },
+        { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
+      ],
+      limit: 200,
     };
-    if (cursor) query.startAt = { values: [{ referenceValue: ref(db, "match_secrets", cursor) }], before: false };
-    const page = await db.query("match_secrets", query);
+    if (cursor) query.startAt = { values: [
+      { timestampValue: cursor.data.scheduledAt.toISOString() },
+      { referenceValue: ref(db, "room_ready_jobs", cursor.id) },
+    ], before: false };
+    const page = await db.query("room_ready_jobs", query);
     if (!page.length) break;
-    for (const secret of page) {
+    for (const job of page) {
       scanned++;
-      const match = await db.get("matches", secret.id);
-      const scheduled = match.exists ? dateValue(match.data.scheduledAt) : null;
-      if (!scheduled || scheduled.getTime() - now > 5 * 60000) continue;
+      const match = await db.get("matches", job.id);
+      if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED") {
+        await db.commit([db.updateWrite("room_ready_jobs", job.id, { status: "COMPLETED", completedAt: new Date(), skipped: true }, { merge: true })]);
+        continue;
+      }
       const entries = await db.query("match_entries", {
-        where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: secret.id } } },
+        where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: job.id } } },
         limit: 300,
       });
       const ids = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
       for (const uid of ids) {
-        const noticeId = "ROOM-READY-" + secret.id + "-" + uid;
+        const noticeId = "ROOM-READY-" + job.id + "-" + uid;
         const title = "🔐 ROOM DETAILS RELEASED";
-        const body = "Room details for " + secret.id + " are available. Open Battle Arena to view them securely.";
+        const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
         const tx = await db.beginTransaction();
         try {
-          const [notice, job] = await Promise.all([
+          const [notice, push] = await Promise.all([
             db.get("notifications", noticeId, tx),
             db.get("push_notifications", noticeId, tx),
           ]);
           const writes = [];
           if (!notice.exists) writes.push(db.createWrite("notifications", noticeId, {
             userId: uid, title, desc: body, cat: "MATCH", color: "gold",
-            matchId: secret.id, read: false, createdAt: new Date(),
+            matchId: job.id, read: false, createdAt: new Date(),
           }));
-          if (!job.exists) writes.push(db.createWrite("push_notifications", noticeId, {
-            title, body, target: "USERS", userIds: [uid], matchId: secret.id,
+          if (!push.exists) writes.push(db.createWrite("push_notifications", noticeId, {
+            title, body, target: "USERS", userIds: [uid], matchId: job.id,
             status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
           }));
           if (writes.length) {
@@ -172,14 +191,17 @@ async function processRoomReady(db, now) {
           if (error.status !== 409 && error.status !== 400) throw error;
         }
       }
+      await db.commit([db.updateWrite("room_ready_jobs", job.id, {
+        status: "COMPLETED", completedAt: new Date(), recipientCount: ids.length,
+      }, { merge: true })]);
     }
-    cursor = page[page.length - 1].id;
+    cursor = page[page.length - 1];
     if (page.length < 200) { cursor = null; break; }
     if (pageNo === 9) hasMore = true;
   }
-  await db.commit([db.setWrite("system_cursors", "room_ready_cron", {
-    lastId: cursor && hasMore ? cursor : "", updatedAt: new Date(),
-  })]);
+  await db.commit([db.setWrite("system_cursors", "room_ready_cron", cursor && hasMore
+    ? { lastId: cursor.id, lastScheduledAt: cursor.data.scheduledAt, updatedAt: new Date() }
+    : { lastId: "", lastScheduledAt: null, updatedAt: new Date() })]);
   return { scanned, queued, hasMore };
 }
 
