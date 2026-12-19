@@ -89,6 +89,7 @@ export async function createPlayerProfile(env, uid, claims, input) {
   try {
     const installId = typeof input?.installId === "string" && /^[a-f0-9]{32,64}$/i.test(input.installId) ? input.installId.toLowerCase() : "";
     const installIdHash = installId ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(installId)))].map((v) => v.toString(16).padStart(2, "0")).join("") : "";
+    const userHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(uid)))].map((v) => v.toString(16).padStart(2, "0")).join("");
     const installAttributionSnap = installIdHash ? await db.get("install_attributions", installIdHash, tx) : { exists: false, data: null };
     const linkedReferral = installAttributionSnap.exists && typeof installAttributionSnap.data.referralCode === "string" ? installAttributionSnap.data.referralCode.trim().toUpperCase() : "";
     const selectedReferral = linkedReferral || requestedReferral;
@@ -101,7 +102,10 @@ export async function createPlayerProfile(env, uid, claims, input) {
     const legacyReferralPassbook = await db.get("passbook", "REF-" + uid, tx);
     if (profileSnap.exists) {
       if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
-        await db.commit([db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })], tx);
+        const board = await db.get("leaderboard", userHash, tx);
+        const writes = [db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })];
+        if (board.exists) writes.push(db.deleteWrite("leaderboard", userHash));
+        await db.commit(writes, tx);
       } else { await db.rollback(tx); }
       return { ok: true, created: false, referralApplied: false };
     }
@@ -116,6 +120,9 @@ export async function createPlayerProfile(env, uid, claims, input) {
         hasSeenTutorial: false, lastBonusDate: "", createdAt: new Date(),
       }),
     ];
+    if (claims.admin !== true) writes.push(db.createWrite("leaderboard", userHash, {
+      displayName: name.toUpperCase().slice(0, 80), totalKills: 0, totalWonCoins: 0, updatedAt: new Date(),
+    }));
     if (!ownCodeSnap.exists) writes.push(db.createWrite("referral_codes", ownCode, { uid, createdAt: new Date() }));
     if (phone !== "Not Provided" && !phoneSnap.exists) writes.push(db.createWrite("phone_claims", phoneHash, { uid, createdAt: new Date() }));
     let referralApplied = false;
