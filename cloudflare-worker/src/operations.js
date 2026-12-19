@@ -403,6 +403,9 @@ async function adminSaveMatchSecrets(db, claims, input) {
         createdAt: roomJob.data?.createdAt || stamp(), updatedAt: stamp(),
       }),
     ];
+    if (!validDate(match.data.scheduledAt) && scheduledAt) {
+      writes.push(update(db, "matches", id, { scheduledAt, scheduleBackfilledAt: stamp() }));
+    }
     return { writes };
   });
   return { ok: true };
