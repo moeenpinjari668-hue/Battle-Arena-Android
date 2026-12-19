@@ -67,7 +67,7 @@ test('players cannot create profiles or change wallet, role, stats, or block fie
   await assertFails(updateDoc(doc(alice, 'users/alice'), { phone: '9999999999' }));
   await assertFails(setDoc(doc(alice, 'match_entries/forged'), { matchId: 'm1', userId: 'alice', slot: 2 }));
   await assertFails(updateDoc(doc(alice, 'matches/m1'), { status: 'RESULTED' }));
-  await assertSucceeds(updateDoc(doc(alice, 'users/alice'), { name: 'Alice Updated' }));
+  await assertFails(updateDoc(doc(alice, 'users/alice'), { name: 'Alice Updated' }));
 });
 
 test('Admin claim cannot bypass trusted Worker operations for backend-owned documents', async () => {
