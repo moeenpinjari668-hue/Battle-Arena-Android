@@ -5690,7 +5690,6 @@ class _WalletScreenState extends State<WalletScreen> with SingleTickerProviderSt
                   builder: (context, _) {
                     if (_tabController.index == 0) {
                       final currentAmt = int.tryParse(_customAmountCtrl.text.trim()) ?? _selectedAmount;
-                      final upiPayload = 'upi://pay?pa=${AppConfig.upiId}&pn=Battle%20Arena&am=$currentAmt&cu=INR';
                       
                       final selectedMethod = _activePaymentMethods
                           .where((doc) => doc.id == _selectedPaymentMethodId)
