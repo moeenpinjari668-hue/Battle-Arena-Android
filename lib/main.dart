@@ -6284,6 +6284,69 @@ class PassbookScreen extends StatelessWidget {
   }
 }
 
+class AdminAnalyticsCard extends StatelessWidget {
+  const AdminAnalyticsCard({super.key});
+
+  Future<List<int>> _loadCounts() async {
+    final matches = FirebaseFirestore.instance.collection('matches');
+    final results = await Future.wait([
+      matches.count().get(),
+      matches.where('status', isEqualTo: 'UPCOMING').count().get(),
+      matches.where('status', isEqualTo: 'ONGOING').count().get(),
+      matches.where('status', isEqualTo: 'RESULTED').count().get(),
+      matches.where('status', isEqualTo: 'CANCELLED').count().get(),
+    ]);
+    return results.map((item) => item.count ?? 0).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<int>>(
+      future: _loadCounts(),
+      builder: (context, snapshot) {
+        final counts = snapshot.data ?? const [0, 0, 0, 0, 0];
+        const labels = ['TOTAL MATCHES', 'UPCOMING', 'LIVE', 'RESULTED', 'CANCELLED'];
+        const colors = [AppColors.cyan, AppColors.gold, AppColors.green, AppColors.cyan, AppColors.red];
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('TOURNAMENT ANALYTICS', style: TextStyle(color: AppColors.gold, fontWeight: FontWeight.w900, fontSize: 14)),
+              const SizedBox(height: 12),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const LinearProgressIndicator(minHeight: 2),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: List.generate(labels.length, (i) => Container(
+                  width: 104,
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                  decoration: BoxDecoration(color: AppColors.surfaceLight, borderRadius: BorderRadius.circular(8)),
+                  child: Column(
+                    children: [
+                      Text(snapshot.hasError ? '—' : '${counts[i]}',
+                        style: TextStyle(color: colors[i], fontSize: 20, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 3),
+                      Text(labels[i], textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.textMuted, fontSize: 8, fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                )),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class AdminResultsList extends StatefulWidget {
   const AdminResultsList({super.key});
 
@@ -7453,6 +7516,8 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              const AdminAnalyticsCard(),
+              const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: AppColors.cardBorder)),
