@@ -145,11 +145,11 @@ export class FirestoreRest {
     };
   }
 
-  updateWrite(collection, id, data, { merge = false } = {}) {
+  updateWrite(collection, id, data, { merge = false, updateTime } = {}) {
     const fields = encodeFields(data);
     const write = {
       update: { name: this.path(collection, id), fields },
-      currentDocument: { exists: true },
+      currentDocument: updateTime ? { updateTime } : { exists: true },
     };
     if (merge) write.updateMask = { fieldPaths: Object.keys(fields) };
     return write;
