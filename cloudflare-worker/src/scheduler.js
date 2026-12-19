@@ -64,7 +64,7 @@ async function processUpcomingMatches(db, now) {
   for (let pageNo = 0; pageNo < 10; pageNo++) {
     const query = {
       where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "UPCOMING" } } },
+        { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [{ stringValue: "UPCOMING" }, { stringValue: "ONGOING" }] } } } },
         { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
       ] } },
       orderBy: [
@@ -88,13 +88,16 @@ async function processUpcomingMatches(db, now) {
         const tx = await db.beginTransaction();
         try {
           const current = await db.get("matches", row.id, tx);
-          if (current.exists && String(current.data.status || "").toUpperCase() === "UPCOMING") {
+          if (current.exists && ["UPCOMING", "ONGOING"].includes(String(current.data.status || "").toUpperCase())) {
+            const currentStatus = String(current.data.status || "").toUpperCase();
             const currentSchedule = dateValue(current.data.scheduledAt);
             if (currentSchedule && currentSchedule.getTime() <= now) {
-              await db.commit([db.updateWrite("matches", row.id, {
-                status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
-              }, { merge: true })], tx);
-              started++;
+              if (currentStatus === "UPCOMING") {
+                await db.commit([db.updateWrite("matches", row.id, {
+                  status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
+                }, { merge: true })], tx);
+                started++;
+              } else await db.rollback(tx);
               await cancelStartNotice(db, row.id, currentSchedule.getTime());
             } else await db.rollback(tx);
           } else await db.rollback(tx);
@@ -102,7 +105,8 @@ async function processUpcomingMatches(db, now) {
           await db.rollback(tx).catch(() => {});
           throw error;
         }
-      } else if (ms - now <= leadMinutes(row.data) * 60000) {
+      } else if (String(row.data.status || "").toUpperCase() === "UPCOMING" &&
+          ms - now <= leadMinutes(row.data) * 60000) {
         await createStartNotice(db, row.id, row.data, ms);
         notices++;
       }
