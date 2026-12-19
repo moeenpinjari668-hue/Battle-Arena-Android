@@ -172,6 +172,12 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     limit: 10,
   });
   assert.ok(dueRoomJobs.some((row) => row.id === "m-secret"));
+  // This fixture is for room-secret access only. Its match-start schedule is
+  // deliberately near-term, so cancel its unrelated start job before testing
+  // the isolated scheduler fixtures below.
+  await db.commit([db.updateWrite("match_start_jobs", "m-secret", {
+    status: "CANCELLED", cancelledAt: new Date(),
+  }, { merge: true })]);
 
   await seed("matches", "m-cancel", { title: "Cancel Test", status: "UPCOMING", totalSlots: 2 });
   const debit = { system: 0, deposit: 5, winning: 0 };
@@ -408,15 +414,6 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const secondStartPass = await processMatchStartJobs(db, Date.now());
   const dueResult = firstStartPass.started ? firstStartPass : secondStartPass;
   const startResult = firstStartPass.notices ? firstStartPass : secondStartPass;
-  const startJobSnapshot = await db.query("match_start_jobs", { limit: 100 });
-  console.log("Worker emulator match-start diagnostics:", JSON.stringify({
-    firstStartPass, secondStartPass,
-    jobs: startJobSnapshot.map((job) => ({
-      id: job.id, status: job.data.status,
-      notifyAt: job.data.notifyAt instanceof Date ? job.data.notifyAt.toISOString() : job.data.notifyAt,
-      scheduledAt: job.data.scheduledAt instanceof Date ? job.data.scheduledAt.toISOString() : job.data.scheduledAt,
-    })),
-  }));
   assert.equal(dueResult.started, 1);
   assert.equal((await read("matches", "m-start-due-test")).data.status, "ONGOING");
   assert.equal(startResult.notices, 1);
