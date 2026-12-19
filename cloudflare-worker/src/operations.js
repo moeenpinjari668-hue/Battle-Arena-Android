@@ -628,7 +628,6 @@ async function adminSettleMatch(db, claims, input) {
     results.set(uid, { kills, rank, prize });
   }
   let matchScheduleMs = 0;
-  const referralRewardRecipients = [];
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx);
     const settled = await db.get("result_settlements", matchId, tx);
@@ -737,10 +736,14 @@ async function adminSettleMatch(db, claims, input) {
         desc: "Your result for " + (match.data.title || matchId) + " is ready. Rank: " + r.rank + ", Kills: " + r.kills + ", Prize: " + r.prize + " Coins.",
         cat: "RESULT", color: hasPrize ? "green" : "cyan", createdAt: stamp(),
       }));
+      writes.push(create(db, "push_notifications", "RESULT-PUSH-" + matchId + "-" + uid, {
+        userIds: [uid], target: "USERS", title: "🏆 MATCH RESULT PUBLISHED",
+        body: "Your match result, rank, kills and prize details are now available in Battle Arena.",
+        matchId, status: "PENDING", createdAt: stamp(), sourceEventId: "RESULT-PUSH-" + matchId + "-" + uid,
+      }));
     }
     for (const reward of pendingReferralRewards) {
       const claim = reward.claim.data;
-      referralRewardRecipients.push(reward.referrerUid);
       writes.push(update(db, "referral_claims", reward.referredUid, {
         status: "REWARDED", bonus: 5, rewardMatchId: matchId, rewardedAt: stamp(),
       }));
@@ -753,6 +756,11 @@ async function adminSettleMatch(db, claims, input) {
         userId: reward.referrerUid, title: "Referral Reward!",
         desc: "You earned 5 Coins because " + String(claim.referredName || reward.referredUid) + " completed their first match.",
         cat: "WALLET", createdAt: stamp(),
+      }));
+      writes.push(create(db, "push_notifications", "REF-PUSH-" + reward.referredUid, {
+        userIds: [reward.referrerUid], target: "USERS", title: "🎁 REFERRAL REWARD",
+        body: "You earned 5 Coins because your referred player completed their first match.",
+        matchId, status: "PENDING", createdAt: stamp(), sourceEventId: "REF-PUSH-" + reward.referredUid,
       }));
     }
     for (const [referrerUid, credit] of referralCredits) {
@@ -792,15 +800,6 @@ async function adminSettleMatch(db, claims, input) {
     return { writes };
   });
   await cancelPendingStartNotice(db, matchId, matchScheduleMs);
-  const resultRecipients = [...results.keys()];
-  if (resultRecipients.length) {
-    await queuePrivateMatchPush(db, "RESULT-PUSH-" + matchId, resultRecipients,
-      "🏆 MATCH RESULT PUBLISHED", "Your match result, rank, kills and prize details are now available in Battle Arena.", matchId);
-  }
-  if (referralRewardRecipients.length) {
-    await queuePrivateMatchPush(db, "REF-PUSH-" + matchId, referralRewardRecipients,
-      "🎁 REFERRAL REWARD", "You earned 5 Coins because your referred player completed their first match.", matchId);
-  }
   // Trusted analytics projection is applied in bounded, idempotent batches.
   const settlement = await db.get("result_settlements", matchId);
   let projectionPending = false;

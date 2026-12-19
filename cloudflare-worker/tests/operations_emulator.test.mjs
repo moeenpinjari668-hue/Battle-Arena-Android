@@ -254,7 +254,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("passbook", "REF-player-3")).data.amount, 5);
   assert.equal((await read("passbook", "REF-player-3")).data.type, "REFERRAL_BONUS");
   assert.equal((await read("notifications", "REF-REWARD-player-3")).data.cat, "WALLET");
-  assert.equal((await read("push_notifications", "REF-PUSH-m-settle-player-2")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "REF-PUSH-player-3")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-1")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-2")).data.status, "PENDING");
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-3")).data.status, "PENDING");
