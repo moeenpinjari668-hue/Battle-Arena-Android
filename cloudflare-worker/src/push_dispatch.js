@@ -186,7 +186,7 @@ async function deliverPage(db, env, id, job) {
   return { id, status, sent: sentTotal, failed: failedTotal, done };
 }
 
-export async function dispatchPendingPushJobs(env, maxJobs = 1) {
+export async function dispatchPendingPushJobs(env) {
   const db = dbFor(env);
   const pending = await db.query("push_notifications", {
     where: { fieldFilter: {
