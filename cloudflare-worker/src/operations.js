@@ -116,7 +116,6 @@ async function joinMatch(db, uid, claims, input) {
   if (!Number.isInteger(slot) || slot < 1 || slot > 100) fail(400, "Invalid slot.");
   const userId = uid, slotId = matchId + "__slot_" + slot, userEntryId = matchId + "__user_" + uid;
   const legacyQuery = queryEq("matchId", matchId, 300);
-  let slotNoticeData = null;
   await transaction(db, async (tx) => {
     const op = await db.get("wallet_operations", operation, tx);
     const userSnap = await db.get("users", userId, tx);
@@ -140,36 +139,44 @@ async function joinMatch(db, uid, claims, input) {
     if (oldSlots.has(slot)) fail(409, "This slot is already occupied.");
     const filled = Math.max(Number(match.filledSlots || 0), oldSlots.size);
     if (filled >= capacity) fail(412, "All match slots are full.");
-    slotNoticeData = { capacity, before: filled, after: filled + 1, title: String(match.title || matchId) };
     const d = debit(user, fee), entry = {
       matchId, userId: uid, userEmail: user.email || "", ign, gameUid, slot, position, joinedAt: stamp(),
       result: "PENDING", kills: 0, rank: 0, prizeWon: 0, walletDebit: d.breakdown, operationId: operation,
     };
     const playerKey = await hash(matchId + "|" + uid), rosterId = matchId + "__" + playerKey;
-    return { writes: [
+    const writes = [
       update(db, "users", uid, { depositBalance: d.deposit, winningBalance: d.winning, systemBalance: d.system, totalBalance: d.deposit + d.winning + d.system, totalMatches: Number(user.totalMatches || 0) + 1, joinedMatches: [...new Set([...(Array.isArray(user.joinedMatches) ? user.joinedMatches : []), matchId])] }),
       create(db, "match_entries", slotId, entry), create(db, "match_entries", userEntryId, entry),
       create(db, "passbook", operation, { userId: uid, type: "MATCH_ENTRY", amount: fee, title: "Entry Fee: " + (match.title || matchId), operationId: operation, createdAt: stamp() }),
       create(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(user.username || user.name || "Player").slice(0, 80), ign, slot, position, result: "PENDING", kills: 0, rank: 0, prizeWon: 0 }),
       update(db, "matches", matchId, { filledSlots: filled + 1 }),
       create(db, "wallet_operations", operation, { userId: uid, type: "MATCH_JOIN", status: "COMPLETED", amount: fee, result: { ok: true, matchId, slot }, createdAt: stamp() }),
-    ] };
-  });
-  if (slotNoticeData && slotNoticeData.after > slotNoticeData.before) {
-    const remainingBefore = Math.max(0, slotNoticeData.capacity - slotNoticeData.before);
-    const remainingNow = Math.max(0, slotNoticeData.capacity - slotNoticeData.after);
-    const thresholds = slotNoticeData.capacity === 48 ? [40, 25, 12, 5, 2, 1]
-      : slotNoticeData.capacity === 20 ? [15, 10, 5, 2, 1]
-      : slotNoticeData.capacity === 10 ? [7, 5, 3, 2, 1]
-      : slotNoticeData.capacity === 2 ? [1] : [];
+    ];
+    const remainingBefore = Math.max(0, capacity - filled);
+    const remainingNow = Math.max(0, capacity - filled - 1);
+    const thresholds = capacity === 48 ? [40, 25, 12, 5, 2, 1]
+      : capacity === 20 ? [15, 10, 5, 2, 1]
+      : capacity === 10 ? [7, 5, 3, 2, 1]
+      : capacity === 2 ? [1] : [];
     for (const threshold of thresholds) {
       if (remainingBefore > threshold && remainingNow <= threshold) {
         const noticeId = "MATCH-SLOTS-" + matchId + "-" + threshold;
-        await queueGlobalMatchNotice(db, noticeId, "⚠️ SLOTS RUNNING OUT",
-          "Only " + remainingNow + " slot(s) left in " + slotNoticeData.title + ". Join before registration closes!", matchId);
+        const [notice, job] = await Promise.all([
+          db.get("notifications", noticeId, tx), db.get("push_notifications", noticeId, tx),
+        ]);
+        const body = "Only " + remainingNow + " slot(s) left in " + String(match.title || matchId) + ". Join before registration closes!";
+        if (!notice.exists) writes.push(create(db, "notifications", noticeId, {
+          userId: "ALL", title: "⚠️ SLOTS RUNNING OUT", desc: body, cat: "MATCH",
+          color: "cyan", matchId, read: false, createdAt: stamp(),
+        }));
+        if (!job.exists) writes.push(create(db, "push_notifications", noticeId, {
+          title: "⚠️ SLOTS RUNNING OUT", body, target: "ALL", userIds: [],
+          matchId, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId,
+        }));
       }
     }
-  }
+    return { writes };
+  });
   return { ok: true, matchId, slot };
 }
 
