@@ -201,7 +201,6 @@ class SecureBackend {
   Future<void> adminSettleMatch({required String matchId, required String resultNote, required List<Map<String, dynamic>> results}) async {
     await _call('adminSettleMatch', {'matchId': matchId, 'resultNote': resultNote, 'results': results});
   }
-}
 
   Future<void> adminCreateMatch({
     required String matchId, required String title, required String mode,
@@ -234,3 +233,4 @@ class SecureBackend {
   Future<void> adminSetMatchLive(String matchId) async {
     await _call('adminSetMatchLive', {'matchId': matchId});
   }
+}
