@@ -99,6 +99,10 @@ class SecureBackend {
     await _call('adminCancelMatch', {'matchId': matchId, 'reason': reason});
   }
 
+  Future<void> markNotificationRead(String notificationId) async {
+    await _call('markNotificationRead', {'notificationId': notificationId});
+  }
+
   Future<void> adminBackfillMatchSchedules() async {
     await _call('adminBackfillMatchSchedules', {});
   }
