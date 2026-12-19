@@ -391,7 +391,19 @@ async function adminSaveMatchSecrets(db, claims, input) {
   await transaction(db, async (tx) => {
     const match = await db.get("matches", id, tx); if (!match.exists) fail(404, "Match not found.");
     const secret = await db.get("match_secrets", id, tx);
-    return { writes: [secret.exists ? update(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub }) : create(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub })] };
+    const roomJob = await db.get("room_ready_jobs", id, tx);
+    const scheduledAt = validDate(match.data.scheduledAt)
+      || parseLegacyMatchSchedule(match.data.matchTime, match.data.createdAt);
+    const writes = [
+      secret.exists
+        ? update(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub })
+        : create(db, "match_secrets", id, { matchId: id, roomId, roomPassword, updatedAt: stamp(), updatedBy: claims.sub }),
+      setMerge(db, "room_ready_jobs", id, {
+        matchId: id, status: "PENDING", scheduledAt,
+        createdAt: roomJob.data?.createdAt || stamp(), updatedAt: stamp(),
+      }),
+    ];
+    return { writes };
   });
   return { ok: true };
 }
@@ -1213,17 +1225,30 @@ async function adminSoftDeleteMatch(db, claims, input) {
 async function adminSetMatchLive(db, claims, input) {
   admin(claims);
   const id = text(input.matchId, "matchId", 120);
-  const current = await db.get("matches", id);
-  if (!current.exists) fail(404, "Match not found.");
-  const status = String(current.data.status || "").toUpperCase();
-  if (status !== "UPCOMING" && status !== "ONGOING") fail(412, "Match is not upcoming.");
-  const scheduled = validDate(current.data.scheduledAt)?.getTime()
-    || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
-  if (status === "UPCOMING") {
-    await db.commit([update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub })]);
-  }
-  await cancelPendingStartNotice(db, id, scheduled);
-  return { ok: true, alreadyLive: status === "ONGOING" };
+  let alreadyLive = false;
+  await transaction(db, async (tx) => {
+    const current = await db.get("matches", id, tx);
+    if (!current.exists) fail(404, "Match not found.");
+    const status = String(current.data.status || "").toUpperCase();
+    if (status !== "UPCOMING" && status !== "ONGOING") fail(412, "Match is not upcoming.");
+    alreadyLive = status === "ONGOING";
+    const scheduled = validDate(current.data.scheduledAt)?.getTime()
+      || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
+    const writes = [];
+    if (status === "UPCOMING") writes.push(update(db, "matches", id, { status: "ONGOING", updatedAt: stamp(), updatedBy: claims.sub }));
+    if (scheduled) {
+      const startId = "MATCH-START-" + id + "-" + scheduled;
+      const [job, notice] = await Promise.all([
+        db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+      ]);
+      if (job.exists && job.data.status === "PENDING") {
+        writes.push(update(db, "push_notifications", startId, { status: "CANCELLED", cancelledAt: stamp() }));
+        if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+      }
+    }
+    return { writes };
+  });
+  return { ok: true, alreadyLive };
 }
 
 export async function dispatchProtectedOperation(env, path, claims, input) {
