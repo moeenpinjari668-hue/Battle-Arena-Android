@@ -8021,6 +8021,31 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   Widget _buildAnalyticsDashboard() {
     final db=FirebaseFirestore.instance;
     return ListView(padding:const EdgeInsets.all(16),children:[
+      Card(
+        color: AppColors.surface,
+        child: ListTile(
+          leading: const Icon(Icons.leaderboard, color: AppColors.cyan),
+          title: const Text('Rebuild leaderboard data'),
+          subtitle: const Text('Backfill existing player statistics into the leaderboard projection.'),
+          trailing: IconButton(
+            icon: const Icon(Icons.refresh, color: AppColors.cyan),
+            onPressed: () async {
+              try {
+                final result = await SecureBackend.instance.adminBackfillLeaderboard();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Leaderboard refreshed: ${result['written'] ?? 0} players.')),
+                  );
+                }
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Leaderboard refresh failed: $error')));
+                }
+              }
+            },
+          ),
+        ),
+      ),
       const Text('LIVE PLATFORM FINANCIAL ANALYTICS',style:TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900)),
       StreamBuilder<QuerySnapshot<Map<String,dynamic>>>(
         stream:db.collection('deposit_requests').snapshots(),
