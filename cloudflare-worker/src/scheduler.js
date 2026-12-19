@@ -1,7 +1,7 @@
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
 import { dispatchPendingPushJobs } from "./push_dispatch.js";
-import { runScheduledResultTimeBackfill } from "./operations.js";
+import { dispatchProtectedOperation, runScheduledResultTimeBackfill } from "./operations.js";
 
 function dbFor(env) {
   return new FirestoreRest({ projectId: env.FIREBASE_PROJECT_ID, getAccessToken: () => serviceToken(env) });
@@ -218,8 +218,11 @@ export async function runScheduledBackendMaintenance(env) {
   }
   const db = dbFor(env), now = Date.now();
   const result = await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
+  const scheduleBackfill = await dispatchProtectedOperation(
+    env, "/v1/adminBackfillMatchSchedules", { sub: "cloudflare-cron", admin: true }, {},
+  ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const matches = await processUpcomingMatches(db, now);
   const roomReady = await processRoomReady(db, now);
   const pushes = await dispatchPendingPushJobs(env, 20);
-  return { resultTimeBackfill: result, matches, roomReady, pushes };
+  return { resultTimeBackfill: result, scheduleBackfill, matches, roomReady, pushes };
 }
