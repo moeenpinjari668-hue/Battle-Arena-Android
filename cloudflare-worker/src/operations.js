@@ -380,7 +380,22 @@ async function adminSetUserBlocked(db, claims, input) {
   await transaction(db, async (tx) => {
     const user = await db.get("users", uid, tx); if (!user.exists) fail(404, "Player not found.");
     if (user.data.role === "admin" || user.data.isAdmin === true) fail(412, "Admin accounts cannot be blocked from the player panel.");
-    return { writes: [update(db, "users", uid, input.blocked ? { isBlocked: true, blockReason: reason, blockedAt: stamp(), blockedBy: claims.sub } : { isBlocked: false, blockReason: "", blockedAt: null, blockedBy: "" })] };
+    const boardId = await hash(uid);
+    const writes = [update(db, "users", uid, input.blocked
+      ? { isBlocked: true, blockReason: reason, blockedAt: stamp(), blockedBy: claims.sub }
+      : { isBlocked: false, blockReason: "", blockedAt: null, blockedBy: "" })];
+    if (input.blocked) {
+      const board = await db.get("leaderboard", boardId, tx);
+      if (board.exists) writes.push(db.deleteWrite("leaderboard", boardId));
+    } else {
+      writes.push(setMerge(db, "leaderboard", boardId, {
+        displayName: String(user.data.username || user.data.name || "Player").slice(0, 80),
+        totalKills: Number(user.data.totalKills || 0),
+        totalWonCoins: Number(user.data.totalWonCoins || 0),
+        updatedAt: stamp(),
+      }));
+    }
+    return { writes };
   });
   return { ok: true };
 }
@@ -535,7 +550,18 @@ async function adminSettleMatch(db, claims, input) {
       const rosterId = matchId + "__" + playerKey, won = r.rank === 1, hasPrize = r.prize > 0;
       const joinedMatches = [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])];
       const referralBonus = referralCredits.get(uid) || 0;
-      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize + referralBonus, totalBalance: totals(u) + r.prize + referralBonus, totalWonCoins: amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize, totalKills: Number(u.totalKills || 0) + r.kills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
+      const nextKills = Number(u.totalKills || 0) + r.kills;
+      const nextWonCoins = amount(u.totalWonCoins ?? u.winningBalance ?? 0) + r.prize;
+      writes.push(update(db, "users", uid, { winningBalance: amount(u.winningBalance || 0) + r.prize + referralBonus, totalBalance: totals(u) + r.prize + referralBonus, totalWonCoins: nextWonCoins, totalKills: nextKills, totalWins: Number(u.totalWins || 0) + (won ? 1 : 0), joinedMatches }));
+      const publicBoardId = await hash(uid);
+      if (u.isBlocked !== true && u.role !== "admin" && u.isAdmin !== true) {
+        writes.push(setMerge(db, "leaderboard", publicBoardId, {
+          displayName: String(u.username || u.name || "Player").slice(0, 80),
+          totalKills: nextKills, totalWonCoins: nextWonCoins, updatedAt: stamp(),
+        }));
+      } else {
+        writes.push(db.deleteWrite("leaderboard", publicBoardId));
+      }
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
       writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), gameUid: String(docs[0].data.gameUid || ""), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
