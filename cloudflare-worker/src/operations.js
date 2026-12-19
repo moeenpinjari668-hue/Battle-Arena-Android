@@ -8,6 +8,7 @@ export const PROTECTED_OPERATION_PATHS = [
   "/v1/adminSettleMatch", "/v1/adminSetUserBlocked", "/v1/adminAdjustWallet",
   "/v1/adminSavePaymentMethod", "/v1/adminDeactivatePaymentMethod",
   "/v1/adminPublishAnnouncement", "/v1/adminNotifyMatchPlayers", "/v1/markNotificationRead",
+  "/v1/adminBackfillLeaderboard", "/v1/adminBackfillPrizeAnalytics", "/v1/adminBackfillMatchSchedules",
 ];
 
 const now = () => new Date();
@@ -767,6 +768,153 @@ async function markNotificationRead(db, uid, input) {
   return { ok: true };
 }
 
+
+function cursorQuery(collection, filters, cursor, limit = 400, orderByName = true) {
+  const structured = { where: filters, limit };
+  if (orderByName) structured.orderBy = [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }];
+  if (cursor) structured.startAt = { values: [{ referenceValue: cursor }], before: false };
+  return structured;
+}
+function docReference(db, collection, id) {
+  return "projects/" + db.projectId + "/databases/(default)/documents/" + collection + "/" + id;
+}
+function parseLegacyMatchSchedule(matchTime, createdAt) {
+  const value = String(matchTime || "").trim();
+  const time = /(\d{1,2})[:.](\d{2})\s*([ap]m)?/i.exec(value);
+  if (!time) return null;
+  let hour = Number(time[1]); const minute = Number(time[2]);
+  const period = String(time[3] || "").toUpperCase();
+  if (period === "PM" && hour !== 12) hour += 12;
+  if (period === "AM" && hour === 12) hour = 0;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+  const explicit = /(20\d{2})[-/](\d{1,2})[-/](\d{1,2})/.exec(value);
+  let year, month, day;
+  if (explicit) {
+    year = Number(explicit[1]); month = Number(explicit[2]); day = Number(explicit[3]);
+  } else {
+    const base = validDate(createdAt) || new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(base);
+    const part = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+    year = part("year"); month = part("month"); day = part("day");
+    const lower = value.toLowerCase(); let daysToAdd = lower.includes("tomorrow") ? 1 : 0;
+    if (!lower.includes("today") && !lower.includes("tonight") && !lower.includes("tomorrow")) {
+      const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+      const target = weekdays.findIndex((name) => lower.includes(name));
+      if (target >= 0) {
+        const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+        daysToAdd = (target - weekday + 7) % 7;
+        if (daysToAdd === 0) {
+          const candidate = Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000;
+          if (candidate < base.getTime()) daysToAdd = 7;
+        }
+      }
+    }
+    const next = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+    year = next.getUTCFullYear(); month = next.getUTCMonth() + 1; day = next.getUTCDate();
+  }
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return new Date(Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000);
+}
+async function adminBackfillLeaderboard(db, claims) {
+  admin(claims);
+  let cursor = null, scanned = 0, written = 0, removed = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber++) {
+    const query = cursorQuery("users", undefined, cursor ? docReference(db, "users", cursor) : null, 400);
+    const page = await db.query("users", query);
+    if (!page.length) break;
+    const writes = [];
+    for (const row of page) {
+      scanned++;
+      const user = row.data, id = await hash(row.id);
+      if (user.isAdmin === true || user.role === "admin" || user.isBlocked === true) {
+        const existing = await db.get("leaderboard", id);
+        if (existing.exists) { writes.push(db.deleteWrite("leaderboard", id)); removed++; }
+      } else {
+        writes.push(setMerge(db, "leaderboard", id, {
+          displayName: String(user.username || user.name || "Player").slice(0, 80),
+          totalKills: Number(user.totalKills || 0), totalWonCoins: Number(user.totalWonCoins || 0),
+          updatedAt: stamp(),
+        }));
+        written++;
+      }
+    }
+    for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
+    cursor = page[page.length - 1].id;
+    if (page.length < 400) break;
+  }
+  return { ok: true, scanned, written, removed };
+}
+async function adminBackfillPrizeAnalytics(db, claims) {
+  admin(claims);
+  const markerRef = await db.get("settings", "prize_analytics_backfill_v1");
+  const analyticsSnap = await db.get("settings", "battle_arena_analytics");
+  const marker = markerRef.data || {};
+  if (marker.status === "COMPLETED") return { ok: true, alreadyCompleted: true, alreadyRunning: false };
+  if (marker.status === "RUNNING" && validDate(marker.startedAt)?.getTime() > Date.now() - 600000) {
+    return { ok: true, alreadyCompleted: false, alreadyRunning: true };
+  }
+  const startedAt = stamp(), baseTracked = amount(analyticsSnap.data?.totalPrizeDistributed || 0);
+  await db.commit([setMerge(db, "settings", "prize_analytics_backfill_v1", { status: "RUNNING", startedAt, baseTracked })]);
+  let cursor = null, scanned = 0, historicalTotal = 0;
+  try {
+    for (let pageNumber = 0; pageNumber < 50; pageNumber++) {
+      const filters = { compositeFilter: { op: "AND", filters: [
+        { fieldFilter: { field: { fieldPath: "type" }, op: "EQUAL", value: { stringValue: "MATCH_WON" } } },
+        { fieldFilter: { field: { fieldPath: "createdAt" }, op: "LESS_THAN", value: { timestampValue: startedAt.toISOString() } } },
+      ] } };
+      const query = { where: filters, orderBy: [
+        { field: { fieldPath: "createdAt" }, direction: "ASCENDING" },
+        { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
+      ], limit: 400 };
+      if (cursor) query.startAt = { values: [
+        { timestampValue: cursor.data.createdAt.toISOString() },
+        { referenceValue: docReference(db, "passbook", cursor.id) },
+      ], before: false };
+      const page = await db.query("passbook", query);
+      if (!page.length) break;
+      for (const row of page) { scanned++; historicalTotal += amount(row.data.amount || 0); }
+      cursor = page[page.length - 1];
+      if (page.length < 400) break;
+    }
+    const legacyPrizeDistributed = Math.max(0, historicalTotal - Number(baseTracked || 0));
+    await db.commit([
+      setMerge(db, "settings", "battle_arena_analytics", { legacyPrizeDistributed, legacyPrizeBackfilledAt: stamp() }),
+      setMerge(db, "settings", "prize_analytics_backfill_v1", { status: "COMPLETED", scanned, historicalTotal, legacyPrizeDistributed, completedAt: stamp() }),
+    ]);
+    return { ok: true, scanned, legacyPrizeDistributed };
+  } catch (error) {
+    await db.commit([setMerge(db, "settings", "prize_analytics_backfill_v1", { status: "FAILED", error: String(error?.message || error).slice(0, 500) })]).catch(() => {});
+    throw error;
+  }
+}
+async function adminBackfillMatchSchedules(db, claims) {
+  admin(claims);
+  const marker = await db.get("settings", "match_schedule_backfill_v1");
+  if (marker.exists && marker.data.completed === true) return { ok: true, updated: 0, alreadyCompleted: true };
+  let cursor = null, scanned = 0, updated = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber++) {
+    const query = {
+      where: { fieldFilter: { field: { fieldPath: "status" }, op: "IN", value: { arrayValue: { values: [{ stringValue: "RESULTED" }, { stringValue: "CANCELLED" }] } } } },
+      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }], limit: 400,
+    };
+    if (cursor) query.startAt = { values: [{ referenceValue: docReference(db, "matches", cursor) }], before: false };
+    const page = await db.query("matches", query);
+    if (!page.length) break;
+    const writes = [];
+    for (const row of page) {
+      scanned++; const data = row.data;
+      if (validDate(data.scheduledAt)) continue;
+      const schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt) || validDate(data.createdAt) || validDate(data.resultPublishedAt);
+      if (schedule) { writes.push(update(db, "matches", row.id, { scheduledAt: schedule, scheduleBackfilledAt: stamp() })); updated++; }
+    }
+    for (let i = 0; i < writes.length; i += 400) await db.commit(writes.slice(i, i + 400));
+    cursor = page[page.length - 1].id;
+    if (page.length < 400) break;
+  }
+  await db.commit([setMerge(db, "settings", "match_schedule_backfill_v1", { completed: true, scanned, updated, completedAt: stamp() })]);
+  return { ok: true, scanned, updated };
+}
+
 export async function dispatchProtectedOperation(env, path, claims, input) {
   const db = env.FIRESTORE_CLIENT || makeDb(env), uid = claims.sub;
   switch (path) {
@@ -787,6 +935,9 @@ export async function dispatchProtectedOperation(env, path, claims, input) {
     case "/v1/adminPublishAnnouncement": return adminPublishAnnouncement(db, claims, input);
     case "/v1/adminNotifyMatchPlayers": return adminNotifyMatchPlayers(db, claims, input);
     case "/v1/markNotificationRead": return markNotificationRead(db, uid, input);
+    case "/v1/adminBackfillLeaderboard": return adminBackfillLeaderboard(db, claims);
+    case "/v1/adminBackfillPrizeAnalytics": return adminBackfillPrizeAnalytics(db, claims);
+    case "/v1/adminBackfillMatchSchedules": return adminBackfillMatchSchedules(db, claims);
     default: fail(404, "Unknown backend operation.");
   }
 }
