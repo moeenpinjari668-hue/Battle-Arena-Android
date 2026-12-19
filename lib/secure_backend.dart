@@ -89,6 +89,10 @@ class SecureBackend {
     await _call('adminCancelMatch', {'matchId': matchId, 'reason': reason});
   }
 
+  Future<void> adminBackfillMatchSchedules() async {
+    await _call('adminBackfillMatchSchedules', {});
+  }
+
   Future<void> adminSettleMatch({required String matchId, required String resultNote, required List<Map<String, dynamic>> results}) async {
     await _call('adminSettleMatch', {'matchId': matchId, 'resultNote': resultNote, 'results': results});
   }
