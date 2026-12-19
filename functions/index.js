@@ -271,6 +271,11 @@ exports.onMatchSecretsWritten = onDocumentWritten({
 }, async (event) => {
   if (!event.data?.after?.exists) return;
   const id = event.params.matchId;
+  const matchSnap = await db.collection('matches').doc(id).get();
+  const scheduled = matchSnap.data()?.scheduledAt?.toMillis?.();
+  // Admin may configure credentials early; notify only when the app's
+  // five-minute room-access window has opened.
+  if (!scheduled || scheduled - Date.now() > 5 * 60000) return;
   const ids = await participantIds(id);
   for (const uid of ids) {
     await queuePrivateNotice(`ROOM-READY-${id}-${uid}`, uid, '🔐 ROOM DETAILS RELEASED',
