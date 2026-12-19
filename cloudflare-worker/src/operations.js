@@ -1160,6 +1160,8 @@ async function adminBackfillMatchSchedules(db, claims) {
         status: "RUNNING", leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
       })],
       cursor: markerData.lastId || null,
+      scannedTotal: Number(markerData.scannedTotal || 0),
+      updatedTotal: Number(markerData.updatedTotal || 0),
     };
   });
   if (lockResult.result.skip === "completed") return { ok: true, updated: 0, alreadyCompleted: true };
@@ -1219,8 +1221,8 @@ async function adminBackfillMatchSchedules(db, claims) {
   await db.commit([setMerge(db, "settings", migrationId, {
     status: completed ? "COMPLETED" : "RUNNING",
     lastId: completed ? "" : cursor,
-    scannedTotal: Number(marker.data?.scannedTotal || 0) + scanned,
-    updatedTotal: Number(marker.data?.updatedTotal || 0) + updated,
+    scannedTotal: lockResult.result.scannedTotal + scanned,
+    updatedTotal: lockResult.result.updatedTotal + updated,
     scannedThisRun: scanned, updatedThisRun: updated,
     completedAt: completed ? stamp() : null,
     leaseUntil: null,
