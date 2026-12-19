@@ -4,7 +4,8 @@ const crypto = require('node:crypto');
 const { validateAmount, calculateWalletDebit, validateWalletDebitBreakdown, normalizeUtr, hashUtr, rateWindowState } = require('./domain');
 const admin = require('firebase-admin');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -72,6 +73,218 @@ function rateWindow(snapshot, limit, label) {
 
 // Creates a private player profile and unique referral-code index. Referral bonus,
 // passbook and notification are part of the same transaction and can only be granted once.
+
+function pushJobRef(id) {
+  return db.collection('push_notifications').doc(String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180));
+}
+function allNotificationRef(id) {
+  return db.collection('notifications').doc(String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180));
+}
+async function queueGlobalNotice(id, title, body, matchId = '') {
+  const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180);
+  await db.runTransaction(async (tx) => {
+    const noticeRef = allNotificationRef(safeId);
+    const jobRef = pushJobRef(safeId);
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId: 'ALL', title, desc: body, cat: 'MATCH', color: 'cyan',
+      matchId: matchId || null, read: false, createdAt: serverTime(),
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'ALL', userIds: [], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: safeId,
+    });
+  });
+}
+async function queuePrivateNotice(id, userId, title, body, matchId = '') {
+  const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 180);
+  await db.runTransaction(async (tx) => {
+    const noticeRef = allNotificationRef(safeId);
+    const jobRef = pushJobRef(safeId);
+    const [noticeSnap, jobSnap] = await Promise.all([tx.get(noticeRef), tx.get(jobRef)]);
+    if (!noticeSnap.exists) tx.create(noticeRef, {
+      userId, title, desc: body, cat: 'MATCH', color: 'gold',
+      matchId: matchId || null, read: false, createdAt: serverTime(),
+    });
+    if (!jobSnap.exists) tx.create(jobRef, {
+      title, body, target: 'USERS', userIds: [userId], matchId: matchId || null,
+      status: 'PENDING', createdAt: serverTime(), sourceEventId: safeId,
+    });
+  });
+}
+async function participantIds(matchId) {
+  const snap = await db.collection('match_entries').where('matchId', '==', matchId).limit(300).get();
+  return [...new Set(snap.docs.map((doc) => doc.data().userId).filter(Boolean))];
+}
+async function deliverPushJob(event) {
+  const snap = event.data;
+  if (!snap) return;
+  const ref = snap.ref;
+  let job;
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists || fresh.data().status !== 'PENDING') return;
+    job = fresh.data();
+    tx.update(ref, { status: 'PROCESSING', processingAt: serverTime(), attempts: Number(job.attempts || 0) + 1 });
+  });
+  if (!job) return;
+
+  try {
+    let userDocs = [];
+    if (job.target === 'ALL') {
+      const users = await db.collection('users').where('fcmToken', '!=', '').get();
+      userDocs = users.docs;
+    } else {
+      const ids = [...new Set(Array.isArray(job.userIds) ? job.userIds.filter((v) => typeof v === 'string' && v) : [])];
+      for (let i = 0; i < ids.length; i += 100) {
+        const refs = ids.slice(i, i + 100).map((uid) => db.collection('users').doc(uid));
+        if (refs.length) userDocs.push(...await db.getAll(...refs));
+      }
+    }
+    const tokenOwners = new Map();
+    for (const userDoc of userDocs) {
+      if (!userDoc.exists) continue;
+      const token = String(userDoc.data().fcmToken || '').trim();
+      if (token) tokenOwners.set(token, userDoc.ref);
+    }
+    const tokens = [...tokenOwners.keys()];
+    if (!tokens.length) {
+      await ref.update({ status: 'NO_TOKENS', sentAt: serverTime(), sentCount: 0 });
+      return;
+    }
+
+    let sentCount = 0;
+    let failureCount = 0;
+    const invalidRefs = [];
+    for (let i = 0; i < tokens.length; i += 500) {
+      const chunk = tokens.slice(i, i + 500);
+      const result = await admin.messaging().sendEachForMulticast({
+        tokens: chunk,
+        notification: { title: String(job.title || 'Battle Arena'), body: String(job.body || '') },
+        data: { matchId: String(job.matchId || ''), type: 'BATTLE_ARENA' },
+        android: { priority: 'high', notification: { channelId: 'battle_arena_notifications' } },
+      });
+      result.responses.forEach((response, index) => {
+        if (response.success) sentCount += 1;
+        else {
+          failureCount += 1;
+          const code = response.error?.code || '';
+          if (code.includes('registration-token-not-registered') || code.includes('invalid-registration-token')) {
+            const owner = tokenOwners.get(chunk[index]);
+            if (owner) invalidRefs.push(owner);
+          }
+        }
+      });
+    }
+    await Promise.all(invalidRefs.map((owner) => owner.update({
+      fcmToken: FV.delete(), fcmTokenUpdatedAt: serverTime(),
+    }).catch(() => {})));
+    await ref.update({
+      status: 'SENT', sentCount, failureCount, sentAt: serverTime(),
+    });
+  } catch (error) {
+    await ref.update({
+      status: 'FAILED', error: String(error?.message || error).slice(0, 500),
+      failedAt: serverTime(),
+    }).catch(() => {});
+    throw error;
+  }
+}
+
+exports.dispatchPushNotification = onDocumentCreated({
+  document: 'push_notifications/{jobId}', region: REGION, retry: true,
+}, deliverPushJob);
+
+exports.onMatchCreated = onDocumentCreated({
+  document: 'matches/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  const match = event.data?.data();
+  if (!match || String(match.status || '').toUpperCase() !== 'UPCOMING') return;
+  const id = event.params.matchId;
+  const title = String(match.title || 'New Match');
+  const body = `🔥 NEW MATCH AVAILABLE! ⚔️ ${title} • MATCH #${id}. Join now and secure your slot. 🦅 BATTLE ARENA`;
+  await queueGlobalNotice(`MATCH-NEW-${id}`, '🔥 NEW MATCH AVAILABLE!', body, id);
+});
+
+exports.onMatchUpdated = onDocumentWritten({
+  document: 'matches/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  if (!event.data?.before?.exists || !event.data?.after?.exists) return;
+  const before = event.data.before.data();
+  const after = event.data.after.data();
+  const id = event.params.matchId;
+  const oldStatus = String(before.status || '').toUpperCase();
+  const newStatus = String(after.status || '').toUpperCase();
+
+  if (newStatus === 'CANCELLED' && oldStatus !== 'CANCELLED') {
+    await queueGlobalNotice(`MATCH-CANCELLED-${id}`, '❌ MATCH CANCELLED',
+      `Match ${after.title || id} has been cancelled. Joined players will receive their refund details privately.`, id);
+    return;
+  }
+
+  const oldSchedule = before.scheduledAt?.toMillis?.() || 0;
+  const newSchedule = after.scheduledAt?.toMillis?.() || 0;
+  if (oldSchedule && newSchedule && oldSchedule !== newSchedule && newStatus === 'UPCOMING') {
+    const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    await queueGlobalNotice(`MATCH-RESCHEDULED-${id}-${newSchedule}`, '📢 MATCH RESCHEDULED',
+      `${after.title || id} has a new match time: ${when}. Please check the app for details.`, id);
+  }
+
+  if (newStatus !== 'UPCOMING' || oldStatus === 'CANCELLED' || newStatus === 'CANCELLED') return;
+  const capacity = Number(after.totalSlots || 0);
+  const oldFilled = Number(before.filledSlots || 0);
+  const newFilled = Number(after.filledSlots || 0);
+  if (newFilled <= oldFilled || capacity <= 0) return;
+  const remainingBefore = Math.max(0, capacity - oldFilled);
+  const remainingNow = Math.max(0, capacity - newFilled);
+  let thresholds = [];
+  if (capacity === 48) thresholds = [40, 25, 12, 5, 2, 1];
+  else if (capacity === 20) thresholds = [15, 10, 5, 2, 1];
+  else if (capacity === 10) thresholds = [7, 5, 3, 2, 1];
+  else if (capacity === 2) thresholds = [1];
+  for (const threshold of thresholds) {
+    if (remainingBefore > threshold && remainingNow <= threshold) {
+      await queueGlobalNotice(`MATCH-SLOTS-${id}-${threshold}`, '⚠️ SLOTS RUNNING OUT',
+        `Only ${remainingNow} slot(s) left in ${after.title || id}. Join before registration closes!`, id);
+    }
+  }
+});
+
+exports.onMatchSecretsWritten = onDocumentWritten({
+  document: 'match_secrets/{matchId}', region: REGION, retry: true,
+}, async (event) => {
+  if (!event.data?.after?.exists) return;
+  const id = event.params.matchId;
+  const ids = await participantIds(id);
+  for (const uid of ids) {
+    await queuePrivateNotice(`ROOM-READY-${id}-${uid}`, uid, '🔐 ROOM DETAILS RELEASED',
+      `Room details for ${id} are available. Open Battle Arena to view them securely.`, id);
+  }
+});
+
+exports.sendMatchStartReminders = onSchedule({
+  schedule: 'every 1 minutes', timeZone: 'Asia/Kolkata', region: REGION,
+  retryCount: 1, maxInstances: 1,
+}, async () => {
+  const now = Date.now();
+  const matches = await db.collection('matches')
+    .where('status', '==', 'UPCOMING')
+    .orderBy('scheduledAt', 'asc')
+    .limit(300).get();
+  for (const doc of matches.docs) {
+    const match = doc.data();
+    const scheduled = match.scheduledAt?.toMillis?.();
+    if (!scheduled) continue;
+    const mode = String(match.mode || '').toLowerCase();
+    const title = String(match.title || '').toLowerCase();
+    const capacity = Number(match.totalSlots || 0);
+    const leadMinutes = mode.includes('bermuda') || title.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
+    if (scheduled - now > leadMinutes * 60000) continue;
+    const key = `MATCH-START-${doc.id}-${scheduled}`;
+    await queueGlobalNotice(key, '⏳ MATCH STARTING SOON!',
+      `${match.title || doc.id} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, doc.id);
+  }
+});
 exports.ensureProfile = onCall({ region: REGION }, async (request) => {
   const uid = requireAuth(request);
   const authUser = await admin.auth().getUser(uid);
@@ -298,6 +511,7 @@ exports.adminReviewDeposit = onCall({ region: REGION }, async (request) => {
       tx.update(userRef, { depositBalance: amount(user.depositBalance || 0) + value, totalBalance: walletTotals(user) + value });
       tx.create(db.collection('passbook').doc(`DEP-${requestId}`), { userId: req.userId, type: 'DEPOSIT', amount: value, title: 'Deposit Approved', operationId: `DEP-${requestId}`, createdAt: serverTime() });
       tx.create(db.collection('notifications').doc(`DEP-${requestId}`), { userId: req.userId, title: 'Deposit Approved', desc: `${value} Coins have been added to your wallet.`, cat: 'WALLET', createdAt: serverTime() });
+      tx.create(pushJobRef(`DEP-${requestId}`), { userIds: [req.userId], target: 'USERS', title: 'Deposit Approved', body: `${value} Coins have been added to your Battle Arena wallet.`, status: 'PENDING', createdAt: serverTime() });
     }
     const status = decision === 'APPROVE' ? 'APPROVED' : 'REJECTED';
     tx.update(reqRef, { status, reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
@@ -331,7 +545,10 @@ exports.adminReviewWithdrawal = onCall({ region: REGION }, async (request) => {
       tx.create(db.collection('passbook').doc(`WDR-REFUND-${requestId}`), { userId: req.userId, type: 'WITHDRAWAL_REFUND', amount: value, title: 'Withdrawal Rejected - Refund', operationId: `WDR-REFUND-${requestId}`, createdAt: serverTime() });
     }
     tx.update(reqRef, { status: decision === 'APPROVE' ? 'COMPLETED' : 'REJECTED', reviewedAt: serverTime(), reviewReason: reason, rejectReason: decision === 'REJECT' ? reason : '' });
-    tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: decision === 'APPROVE' ? 'Withdrawal Approved 💸' : 'Withdrawal Rejected', desc: decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`, cat: 'WALLET', createdAt: serverTime() });
+    const withdrawalTitle = decision === 'APPROVE' ? 'Withdrawal Completed 💸' : 'Withdrawal Rejected';
+    const withdrawalBody = decision === 'APPROVE' ? `Your withdrawal of ${value} Coins has been processed.` : `Your withdrawal was rejected and ${value} Coins refunded. ${reason}`;
+    tx.create(db.collection('notifications').doc(`WDR-${requestId}`), { userId: req.userId, title: withdrawalTitle, desc: withdrawalBody, cat: 'WALLET', createdAt: serverTime() });
+    tx.create(pushJobRef(`WDR-${requestId}`), { userIds: [req.userId], target: 'USERS', title: withdrawalTitle, body: withdrawalBody, status: 'PENDING', createdAt: serverTime() });
     tx.create(opRef, { userId: req.userId, type: `WITHDRAWAL_${decision}`, amount: value, createdAt: serverTime() });
   });
   return { ok: true };
@@ -557,10 +774,19 @@ exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
       }, { merge: true });
       if (row.prize > 0) {
         tx.create(db.collection('passbook').doc(`WIN-${matchId}-${uid}`), { userId: uid, type: 'MATCH_WON', amount: row.prize, title: `Prize Won: ${title}`, operationId: `WIN-${matchId}-${uid}`, createdAt: serverTime() });
-        tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: 'Match Result Published!', desc: `You won ${row.prize} Coins in ${title}.`, cat: 'RESULT', color: 'green', createdAt: serverTime() });
+        const resultTitle = '🏆 CONGRATULATIONS, CHAMPION!';
+        const resultBody = `You secured Rank #${row.rank} in ${title}. Prize credited: ${row.prize} Coins. Your victory has been recorded in Battle Arena. 🦅`;
+        tx.create(db.collection('notifications').doc(`RESULT-${matchId}-${uid}`), { userId: uid, title: resultTitle, desc: resultBody, cat: 'RESULT', color: 'green', createdAt: serverTime() });
+        tx.create(pushJobRef(`RESULT-${matchId}-${uid}`), { userIds: [uid], target: 'USERS', title: resultTitle, body: resultBody, matchId, status: 'PENDING', createdAt: serverTime() });
       }
     }
-    tx.update(matchRef, { status: 'RESULTED', resultTime: new Date().toISOString(), resultNote: note, updatedAt: serverTime() });
+    tx.update(matchRef, {
+      status: 'RESULTED',
+      resultTime: new Date().toISOString(),
+      resultPublishedAt: serverTime(),
+      resultNote: note,
+      updatedAt: serverTime(),
+    });
     tx.create(settlementRef, { matchId, status: 'SETTLED', resultCount: results.size, settledAt: serverTime(), settledBy: request.auth.uid });
   });
   return { ok: true };
