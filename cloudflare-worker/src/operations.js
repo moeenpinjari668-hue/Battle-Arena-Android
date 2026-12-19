@@ -512,20 +512,53 @@ async function adminCancelMatch(db, claims, input) {
     if (old && (old.system !== debitRecord.system || old.deposit !== debitRecord.deposit || old.winning !== debitRecord.winning)) fail(412, "Conflicting duplicate debit records; reconcile before cancellation.");
     byUid.set(d.userId, debitRecord);
   }
-  for (const [uid, d] of byUid) {
-    await transaction(db, async (tx) => {
-      const user = await db.get("users", uid, tx);
-      const refund = await db.get("refund_operations", matchId + "-" + uid, tx);
-      if (refund.exists) return { writes: [] };
-      if (!user.exists) fail(404, "Player not found: " + uid);
-      const total = d.system + d.deposit + d.winning, u = user.data;
-      return { writes: [
-        update(db, "users", uid, { systemBalance: amount(u.systemBalance || 0) + d.system, depositBalance: amount(u.depositBalance || 0) + d.deposit, winningBalance: amount(u.winningBalance || 0) + d.winning, totalBalance: totals(u) + total }),
-        create(db, "refund_operations", matchId + "-" + uid, { matchId, userId: uid, amount: total, createdAt: stamp() }),
-        create(db, "passbook", "CANCEL-" + matchId + "-" + uid, { userId: uid, type: "MATCH_CANCELLED", amount: total, title: "Match Cancelled - Entry Fee Refunded", reason, operationId: "CANCEL-" + matchId + "-" + uid, createdAt: stamp() }),
-        create(db, "notifications", "CANCEL-" + matchId + "-" + uid, { userId: uid, title: "Match Cancelled", desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.", createdAt: stamp() }),
-      ] };
-    });
+  const refundUids = [...byUid.keys()];
+  for (let offset = 0; offset < refundUids.length; offset += 100) {
+    const chunk = refundUids.slice(offset, offset + 100);
+    let committed = false;
+    for (let attempt = 0; attempt < 3 && !committed; attempt++) {
+      const refundIds = chunk.map((uid) => matchId + "-" + uid);
+      const [users, refunds] = await Promise.all([
+        db.batchGet("users", chunk),
+        db.batchGet("refund_operations", refundIds),
+      ]);
+      const userById = new Map(users.filter((row) => row.exists).map((row) => [row.id, row]));
+      const refundById = new Set(refunds.filter((row) => row.exists).map((row) => row.id));
+      const writes = [];
+      for (const uid of chunk) {
+        if (refundById.has(matchId + "-" + uid)) continue;
+        const user = userById.get(uid);
+        if (!user) fail(404, "Player not found: " + uid);
+        const d = byUid.get(uid), total = d.system + d.deposit + d.winning, u = user.data;
+        writes.push(
+          db.updateWrite("users", uid, {
+            systemBalance: amount(u.systemBalance || 0) + d.system,
+            depositBalance: amount(u.depositBalance || 0) + d.deposit,
+            winningBalance: amount(u.winningBalance || 0) + d.winning,
+            totalBalance: totals(u) + total,
+          }, { merge: true, updateTime: user.updateTime }),
+          create(db, "refund_operations", matchId + "-" + uid, { matchId, userId: uid, amount: total, createdAt: stamp() }),
+          create(db, "passbook", "CANCEL-" + matchId + "-" + uid, {
+            userId: uid, type: "MATCH_CANCELLED", amount: total,
+            title: "Match Cancelled - Entry Fee Refunded", reason,
+            operationId: "CANCEL-" + matchId + "-" + uid, createdAt: stamp(),
+          }),
+          create(db, "notifications", "CANCEL-" + matchId + "-" + uid, {
+            userId: uid, title: "Match Cancelled",
+            desc: "Match " + matchId + " cancelled. " + total + " Coins refunded.",
+            createdAt: stamp(),
+          }),
+        );
+      }
+      if (!writes.length) { committed = true; break; }
+      try {
+        await db.commit(writes);
+        committed = true;
+      } catch (error) {
+        if (![400, 409].includes(error.status) || attempt === 2) throw error;
+      }
+    }
+    if (!committed) fail(503, "Refund batch could not be committed; retry cancellation safely.");
   }
   await transaction(db, async (tx) => {
     const match = await db.get("matches", matchId, tx); if (!match.exists) fail(404, "Match not found.");
