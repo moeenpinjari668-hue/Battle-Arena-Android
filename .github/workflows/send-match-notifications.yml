@@ -3,7 +3,7 @@ name: Send Battle Arena Push Notifications
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '*/5 * * * *'
 
 permissions:
   contents: read
@@ -41,6 +41,73 @@ jobs:
             const db = admin.firestore();
             const messaging = admin.messaging();
             const FV = admin.firestore.FieldValue;
+
+            // GitHub's free scheduled runner supplies the five-minute timer
+            // without requiring Firebase Scheduler billing.
+            const now = Date.now();
+            const upcoming = await db.collection('matches')
+              .where('status', '==', 'UPCOMING')
+              .orderBy('scheduledAt', 'asc')
+              .limit(300).get();
+            for (const matchDoc of upcoming.docs) {
+              const match = matchDoc.data();
+              const scheduled = match.scheduledAt && typeof match.scheduledAt.toMillis === 'function'
+                ? match.scheduledAt.toMillis() : 0;
+              if (!scheduled) continue;
+              const mode = String(match.mode || '').toLowerCase();
+              const titleText = String(match.title || '').toLowerCase();
+              const capacity = Number(match.totalSlots || 0);
+              const lead = mode.includes('bermuda') || titleText.includes('bermuda') ||
+                capacity === 20 || capacity === 48 ? 10 : 5;
+              if (scheduled - now > lead * 60000) continue;
+
+              const matchId = matchDoc.id;
+              const startId = `MATCH-START-${matchId}-${scheduled}`;
+              const startNotice = db.collection('notifications').doc(startId);
+              const startJob = db.collection('push_notifications').doc(startId);
+              await db.runTransaction(async tx => {
+                const [noticeSnap, jobSnap] = await Promise.all([tx.get(startNotice), tx.get(startJob)]);
+                if (!noticeSnap.exists) tx.create(startNotice, {
+                  userId: 'ALL', title: '⏳ MATCH STARTING SOON!',
+                  desc: `${match.title || matchId} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
+                  cat: 'MATCH', read: false, createdAt: FV.serverTimestamp()
+                });
+                if (!jobSnap.exists) tx.create(startJob, {
+                  target: 'ALL', userIds: [], title: '⏳ MATCH STARTING SOON!',
+                  body: `${match.title || matchId} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
+                  matchId, status: 'PENDING', createdAt: FV.serverTimestamp()
+                });
+              });
+
+              if (scheduled - now <= 5 * 60000) {
+                const secret = await db.collection('match_secrets').doc(matchId).get();
+                if (secret.exists) {
+                  const entries = await db.collection('match_entries')
+                    .where('matchId', '==', matchId).get();
+                  const joinedIds = [...new Set(entries.docs
+                    .map(d => String(d.data().userId || '')).filter(Boolean))];
+                  for (const uid of joinedIds) {
+                    const roomId = `ROOM-READY-${matchId}-${uid}`;
+                    const noticeRef = db.collection('notifications').doc(roomId);
+                    const pushRef = db.collection('push_notifications').doc(roomId);
+                    await db.runTransaction(async tx => {
+                      const [noticeSnap, pushSnap] = await Promise.all([tx.get(noticeRef), tx.get(pushRef)]);
+                      if (!noticeSnap.exists) tx.create(noticeRef, {
+                        userId: uid, title: '🔐 ROOM DETAILS RELEASED',
+                        desc: `Room details for ${matchId} are available. Open Battle Arena to view them securely.`,
+                        cat: 'MATCH', read: false, matchId, createdAt: FV.serverTimestamp()
+                      });
+                      if (!pushSnap.exists) tx.create(pushRef, {
+                        target: 'USERS', userIds: [uid], title: '🔐 ROOM DETAILS RELEASED',
+                        body: `Room details for ${matchId} are available. Open Battle Arena to view them securely.`,
+                        matchId, status: 'PENDING', createdAt: FV.serverTimestamp()
+                      });
+                    });
+                  }
+                }
+              }
+            }
+
             const jobs = await db.collection('push_notifications')
               .where('status', '==', 'PENDING').limit(30).get();
             console.log(`Found ${jobs.size} pending push jobs.`);
