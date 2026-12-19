@@ -258,6 +258,14 @@ exports.onMatchUpdated = onDocumentWritten({
     const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     await queueGlobalNotice(`MATCH-RESCHEDULED-${id}-${newSchedule}`, '📢 MATCH RESCHEDULED',
       `${after.title || id} has a new match time: ${when}. Please check the app for details.`, id);
+    const mode = String(after.mode || '').toLowerCase();
+    const title = String(after.title || '').toLowerCase();
+    const capacity = Number(after.totalSlots || 0);
+    const leadMinutes = mode.includes('bermuda') || title.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
+    if (newSchedule - Date.now() <= leadMinutes * 60000) {
+      await queueGlobalNotice(`MATCH-START-${id}-${newSchedule}`, '⏳ MATCH STARTING SOON!',
+        `${after.title || id} starts soon. Map: ${after.map || 'TBA'}. Open Battle Arena and get ready!`, id);
+    }
   }
 
   if (newStatus !== 'UPCOMING' || oldStatus === 'CANCELLED' || newStatus === 'CANCELLED') return;
