@@ -65,6 +65,17 @@ class SecureBackend {
     });
   }
 
+  Future<Map<String, dynamic>> adminNotifyMatchPlayers({
+    required String matchId,
+    required String title,
+    required String body,
+  }) => _call('adminNotifyMatchPlayers', {
+    'matchId': matchId,
+    'title': title,
+    'body': body,
+    'operationId': newOperationId('MATCH_NOTICE'),
+  });
+
   Future<void> adminReviewDeposit({required String requestId, required bool approve, String reason = ''}) async {
     await _call('adminReviewDeposit', {'requestId': requestId, 'decision': approve ? 'APPROVE' : 'REJECT', 'reason': reason});
   }
