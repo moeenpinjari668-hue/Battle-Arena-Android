@@ -173,10 +173,13 @@ export async function runScheduledBackendMaintenance(env) {
     throw new Error("Scheduled backend maintenance skipped: Worker Firebase configuration is missing.");
   }
   const db = dbFor(env), now = Date.now();
-  const result = await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const scheduleBackfill = await dispatchProtectedOperation(
     env, "/v1/adminBackfillMatchSchedules", { sub: "cloudflare-cron", admin: true }, {},
   ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
+  const scheduleReady = scheduleBackfill.completed === true || scheduleBackfill.alreadyCompleted === true;
+  const result = scheduleReady
+    ? await runScheduledResultTimeBackfill(env).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }))
+    : { deferred: true, reason: "legacy schedule backfill is still running" };
   const matches = await processMatchStartJobs(db, now)
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const roomReady = await processRoomReady(db, now)
