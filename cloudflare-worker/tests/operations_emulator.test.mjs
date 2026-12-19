@@ -178,7 +178,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await seed("match_entries", "m-cancel__user_player-2", { matchId: "m-cancel", userId: "player-2", slot: 1, walletDebit: debit });
   await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Test cancellation" });
   assert.equal((await read("users", "player-2")).data.depositBalance, 25);
-  assert.equal((await read("push_notifications", "MATCH-CANCELLED-PUSH-m-cancel")).data.status, "PENDING");
+  assert.equal((await read("push_notifications", "MATCH-CANCELLED-PUSH-m-cancel-player-2")).data.status, "PENDING");
   assert.deepEqual((await read("push_notifications", "MATCH-CANCELLED-PUSH-m-cancel")).data.userIds, ["player-2"]);
   assert.equal((await read("push_notifications", "MATCH-CANCELLED-m-cancel")).data.status, "PENDING");
   const repeatCancel = await dispatchProtectedOperation(env, "/v1/adminCancelMatch", adminClaims, { matchId: "m-cancel", reason: "Retry" });
