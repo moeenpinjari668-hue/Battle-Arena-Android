@@ -29,6 +29,12 @@ jobs:
         run: flutter pub get
       - name: Analyze migrated SecureBackend
         run: flutter analyze lib/secure_backend.dart
+      - name: Verify Flutter does not write backend-owned collections directly
+        run: |
+          if grep -nE "collection\\(['\\"](matches|match_secrets|match_entries|match_roster|leaderboard|notifications|push_notifications)['\\"]\\).*\\.(set|update|delete)\\(" lib/main.dart; then
+            echo "Direct client write to a Worker-owned collection found."
+            exit 1
+          fi
       - name: Set up Java 17 for Android build
         uses: actions/setup-java@v4
         with:
