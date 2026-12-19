@@ -6133,7 +6133,9 @@ class WalletRequestHistoryScreen extends StatelessWidget {
             final statusColor = rejected ? AppColors.red : (complete ? AppColors.green : AppColors.orange);
             final dateValue = data['createdAt'] ?? data['timestamp'];
             final dateText = dateValue is Timestamp ? dateValue.toDate().toString().substring(0, 16) : 'Date not available';
-            final reference = isDeposit ? String(data['utr'] ?? '') : String(data['upiId'] ?? '');
+            final reference = isDeposit
+                ? String(data['utr'] ?? '')
+                : String(data['transactionReference'] ?? data['upiId'] ?? '');
             final reason = String(data['reviewReason'] ?? data['rejectReason'] ?? '').trim();
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
@@ -7207,11 +7209,55 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
   }
 
   void _approveWithdrawal(BuildContext context, DocumentSnapshot doc) async {
+    final referenceCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('CONFIRM WITHDRAWAL PAYMENT', style: TextStyle(color: AppColors.gold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Enter the bank / UPI transaction reference after sending the payout.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: referenceCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: const InputDecoration(
+                labelText: 'Payout UTR / Transaction ID',
+                hintText: 'Enter payment reference',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('CANCEL')),
+          ElevatedButton(
+            onPressed: () {
+              if (referenceCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                  const SnackBar(content: Text('Payout reference is required.')),
+                );
+                return;
+              }
+              Navigator.pop(dialogContext, true);
+            },
+            child: const Text('MARK AS PAID'),
+          ),
+        ],
+      ),
+    );
+    final reference = referenceCtrl.text.trim();
+    referenceCtrl.dispose();
+    if (confirmed != true || !context.mounted) return;
+
     try {
       await SecureBackend.instance.adminReviewWithdrawal(
         requestId: doc.id,
         approve: true,
         reason: 'Payout marked as paid by admin',
+        transactionReference: reference,
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
