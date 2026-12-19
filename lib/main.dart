@@ -8348,7 +8348,7 @@ class ProfileScreen extends StatelessWidget {
             name = data['name'] ?? user?.email?.split('@').first ?? 'Warrior';
             phone = data['phone'] ?? 'Not provided';
             referralCode = (data['myReferralCode'] ?? data['username'] ?? name).toString().toUpperCase();
-            totalMatches = ((data['totalMatches'] ?? 0) as num).toInt();
+            totalMatches = ((data['totalMatchesPlayed'] ?? data['totalMatches'] ?? 0) as num).toInt();
             totalWins = ((data['totalWins'] ?? 0) as num).toInt();
             system = ((data['systemBalance'] ?? 0) as num).toDouble();
             deposit = ((data['depositBalance'] ?? 0) as num).toDouble();
@@ -9043,7 +9043,7 @@ class StatisticsScreen extends StatelessWidget {
         stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
         builder: (context, snapshot) {
           int matches = 0; int wins = 0; int kills = 0; double wonPrize = 0.0;
-          if (snapshot.hasData && snapshot.data!.exists) { final data = snapshot.data!.data() as Map<String, dynamic>; matches = ((data['totalMatches'] ?? 0) as num).toInt(); wins = ((data['totalWins'] ?? 0) as num).toInt(); kills = ((data['totalKills'] ?? 0) as num).toInt(); wonPrize = ((data['totalWonCoins'] ?? 0) as num).toDouble(); }
+          if (snapshot.hasData && snapshot.data!.exists) { final data = snapshot.data!.data() as Map<String, dynamic>; matches = ((data['totalMatchesPlayed'] ?? data['totalMatches'] ?? 0) as num).toInt(); wins = ((data['totalWins'] ?? 0) as num).toInt(); kills = ((data['totalKills'] ?? 0) as num).toInt(); wonPrize = ((data['totalWonCoins'] ?? 0) as num).toDouble(); }
           final avgKills = matches > 0 ? (kills / matches).toStringAsFixed(2) : '0.00';
           final winRate = matches > 0 ? ((wins / matches) * 100).toStringAsFixed(1) : '0.0';
           
