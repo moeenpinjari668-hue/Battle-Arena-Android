@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/automated-notifications
+      - bugfix/**
   pull_request:
     branches:
       - main
