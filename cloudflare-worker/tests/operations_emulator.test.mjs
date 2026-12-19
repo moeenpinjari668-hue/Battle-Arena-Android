@@ -331,6 +331,12 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("push_notifications", "MATCH-NEW-m-admin-create")).data.status, "PENDING");
   const preEditMatch = (await read("matches", "m-admin-create")).data;
   await db.commit([db.updateWrite("matches", "m-admin-create", { roomId: "legacy-secret", roomPassword: "legacy-password" }, { merge: true })]);
+  await seed("match_secrets", "m-admin-create", {
+    matchId: "m-admin-create", roomId: "ROOM-OLD", roomPassword: "PASS-OLD",
+  });
+  await seed("room_ready_jobs", "m-admin-create", {
+    status: "PENDING", scheduledAt: newSchedule, notifiedUserIds: ["player-1"],
+  });
   await seed("match_entries", "m-admin-create__slot_1", {
     matchId: "m-admin-create", userId: "player-1", slot: 1,
   });
@@ -345,6 +351,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     (await read("matches", "m-admin-create")).data.scheduledAt.getTime());
   assert.equal((await read("matches", "m-admin-create")).data.roomId, null);
   assert.equal((await read("matches", "m-admin-create")).data.roomPassword, null);
+  assert.equal((await read("match_secrets", "m-admin-create")).data.roomPassword, "PASS-OLD");
+  assert.equal((await read("room_ready_jobs", "m-admin-create")).data.scheduledAt.getTime(),
+    (await read("matches", "m-admin-create")).data.scheduledAt.getTime());
+  assert.deepEqual((await read("room_ready_jobs", "m-admin-create")).data.notifiedUserIds, []);
   const rescheduledJobs = await db.query("push_notifications", {
     where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-admin-create" } } },
     limit: 20,
@@ -353,6 +363,13 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const editedSchedule = (await read("matches", "m-admin-create")).data.scheduledAt.getTime();
   const privateRescheduleId = "MATCH-RESCHEDULED-PUSH-m-admin-create-" + editedSchedule + "-player-1";
   assert.equal((await read("push_notifications", privateRescheduleId)).exists, true);
+  await dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+    matchId: "m-admin-create", title: "Admin Create Updated", map: "Kalahari",
+    matchTime: "Today, 10:00 PM", scheduledAt: new Date(Date.now() + 4 * 3600000),
+    entryFee: 25, prizePool: 120, perKill: 12, clearRoomSecrets: true,
+  });
+  assert.equal((await read("match_secrets", "m-admin-create")).exists, false);
+  assert.equal((await read("room_ready_jobs", "m-admin-create")).data.status, "CANCELLED");
   await dispatchProtectedOperation(env, "/v1/adminCloneMatch", adminClaims, {
     sourceMatchId: "m-admin-create", newMatchId: "m-admin-clone",
   });
