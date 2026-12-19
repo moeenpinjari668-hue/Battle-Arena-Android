@@ -9159,7 +9159,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         setState(() {
           _readIds
             ..clear()
-            ..addAll(snapshot.docs.map((doc) => String(doc.data()['notificationId'] ?? '')));
+            ..addAll(snapshot.docs.map((doc) => (doc.data()['notificationId'] ?? '').toString()));
         });
       }, onError: (error) {
         debugPrint('Notification read markers failed: $error');
