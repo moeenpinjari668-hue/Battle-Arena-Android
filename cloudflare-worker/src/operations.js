@@ -467,7 +467,23 @@ async function adminCancelMatch(db, claims, input) {
     const status = String(match.data.status || "").toUpperCase();
     if (status === "CANCELLED") { alreadyCancelled = true; return { writes: [] }; }
     if (status === "RESULTED") fail(412, "A resulted match cannot be cancelled.");
-    return { writes: [update(db, "matches", matchId, { status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp() })] };
+    const writes = [];
+    if (status !== "CANCELLING") writes.push(update(db, "matches", matchId, {
+      status: "CANCELLING", cancelReason: reason, cancellationStartedAt: stamp(),
+    }));
+    const scheduled = validDate(match.data.scheduledAt)?.getTime()
+      || parseLegacyMatchSchedule(match.data.matchTime, match.data.createdAt)?.getTime() || 0;
+    if (scheduled) {
+      const startId = "MATCH-START-" + matchId + "-" + scheduled;
+      const [job, notice] = await Promise.all([
+        db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+      ]);
+      if (job.exists && job.data.status === "PENDING") {
+        writes.push(update(db, "push_notifications", startId, { status: "CANCELLED", cancelledAt: stamp() }));
+        if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+      }
+    }
+    return { writes };
   });
   if (alreadyCancelled) {
     const cancelledSchedule = validDate(matchBefore?.scheduledAt)?.getTime()
