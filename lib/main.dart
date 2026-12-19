@@ -6320,7 +6320,10 @@ class AdminAnalyticsCard extends StatelessWidget {
       matches.where('status', isEqualTo: 'RESULTED').count().get(),
       matches.where('status', isEqualTo: 'CANCELLED').count().get(),
     ]);
-    return results.map((item) => item.count ?? 0).toList();
+    final players = await FirebaseFirestore.instance.collection('users').count().get();
+    final analytics = await FirebaseFirestore.instance.collection('settings').doc('battle_arena_analytics').get();
+    final prize = (analytics.data()?['totalPrizeDistributed'] as num?)?.toInt() ?? 0;
+    return [...results.map((item) => item.count ?? 0), players.count ?? 0, prize];
   }
 
   @override
@@ -6328,9 +6331,9 @@ class AdminAnalyticsCard extends StatelessWidget {
     return FutureBuilder<List<int>>(
       future: _loadCounts(),
       builder: (context, snapshot) {
-        final counts = snapshot.data ?? const [0, 0, 0, 0, 0];
-        const labels = ['TOTAL MATCHES', 'UPCOMING', 'LIVE', 'RESULTED', 'CANCELLED'];
-        const colors = [AppColors.cyan, AppColors.gold, AppColors.green, AppColors.cyan, AppColors.red];
+        final counts = snapshot.data ?? const [0, 0, 0, 0, 0, 0, 0];
+        const labels = ['TOTAL MATCHES', 'UPCOMING', 'LIVE', 'RESULTED', 'CANCELLED', 'PLAYERS', 'PRIZE DISTRIBUTED'];
+        const colors = [AppColors.cyan, AppColors.gold, AppColors.green, AppColors.cyan, AppColors.red, AppColors.cyan, AppColors.gold];
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
