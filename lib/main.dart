@@ -2731,6 +2731,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
               filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
               matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+              scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
               status: currentStatus,
               roomId: data['roomId'] ?? 'TBD',
               roomPassword: data['roomPassword'] ?? 'TBD',
@@ -3268,6 +3269,7 @@ class ModeContestsScreen extends StatelessWidget {
                   totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
                   filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
                   matchTime: data['matchTime'] ?? 'Today, 10:00 PM',
+                  scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
                   status: data['status'] ?? 'UPCOMING',
                   roomId: data['roomId'] ?? 'TBD',
                   roomPassword: data['roomPassword'] ?? 'TBD',
@@ -6230,6 +6232,7 @@ class _AdminResultsListState extends State<AdminResultsList> {
           totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48,
           filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0,
           matchTime: data['matchTime'] ?? '',
+          scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
           status: data['status'] ?? 'UPCOMING',
           roomId: data['roomId'] ?? 'TBD',
           roomPassword: data['roomPassword'] ?? 'TBD',
@@ -7272,7 +7275,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.green, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', scheduledAt: d['scheduledAt'] is Timestamp ? (d['scheduledAt'] as Timestamp).toDate() : null, status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 Navigator.push(context, MaterialPageRoute(builder: (_) => MatchResultEntryScreen(match: m)));
                               }, 
                               child: const Text('RESULT', style: TextStyle(fontSize: 11))
@@ -7280,7 +7283,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () {
-                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
+                                final m = TournamentMatch(id: doc.id, title: d['title'] ?? '', mode: d['mode'] ?? '', map: d['map'] ?? '', version: 'FF MAX', banner: d['banner'] ?? 'assets/banner_01.png', prizePool: (d['prizePool'] as num?)?.toInt() ?? 0, perKill: (d['perKill'] as num?)?.toInt() ?? 0, entryFee: (d['entryFee'] as num?)?.toInt() ?? 0, totalSlots: (d['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (d['filledSlots'] as num?)?.toInt() ?? 0, matchTime: d['matchTime'] ?? '', scheduledAt: d['scheduledAt'] is Timestamp ? (d['scheduledAt'] as Timestamp).toDate() : null, status: d['status'] ?? 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD', resultNote: d['resultNote']);
                                 _editMatchDialog(context, m);
                               }, 
                               child: const Text('EDIT', style: TextStyle(fontSize: 11))
@@ -8229,7 +8232,8 @@ class MyMatchesScreen extends StatelessWidget {
                     myMatches.add(TournamentMatch(
                       id: id, title: data['title'] ?? '', mode: data['mode'] ?? '', map: data['map'] ?? '', version: 'FF MAX', banner: data['banner'] ?? mData.banner, 
                       prizePool: (data['prizePool'] as num?)?.toInt() ?? 0, perKill: (data['perKill'] as num?)?.toInt() ?? 0, entryFee: (data['entryFee'] as num?)?.toInt() ?? 0, 
-                      totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '', 
+                      totalSlots: (data['totalSlots'] as num?)?.toInt() ?? 48, filledSlots: (data['filledSlots'] as num?)?.toInt() ?? 0, matchTime: data['matchTime'] ?? '',
+                      scheduledAt: data['scheduledAt'] is Timestamp ? (data['scheduledAt'] as Timestamp).toDate() : null,
                       status: data['status'] ?? 'UPCOMING', roomId: data['roomId'] ?? 'TBD', roomPassword: data['roomPassword'] ?? 'TBD', rejectReason: data['cancelReason'], resultTime: data['resultTime'], resultNote: data['resultNote']
                     ));
                   }
