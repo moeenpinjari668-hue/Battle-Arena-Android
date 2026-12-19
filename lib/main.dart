@@ -3270,28 +3270,6 @@ class _PagedResultedMatchesListState extends State<PagedResultedMatchesList> {
     }
   }
 
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  bool _matchesFilters(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
-    final data = doc.data();
-    final title = (data['title'] ?? '').toString().toLowerCase();
-    final id = doc.id.toLowerCase();
-    final mode = (data['mode'] ?? '').toString().toUpperCase();
-    if (_searchQuery.isNotEmpty && !title.contains(_searchQuery) && !id.contains(_searchQuery)) return false;
-    if (_modeFilter != 'ALL' && mode != _modeFilter.toUpperCase()) return false;
-    if (_dateFilter != 'ALL') {
-      final schedule = data['scheduledAt'];
-      if (schedule is! Timestamp) return false;
-      final days = int.tryParse(_dateFilter) ?? 0;
-      if (DateTime.now().difference(schedule.toDate()).inDays > days) return false;
-    }
-    return true;
-  }
-
   Future<void> _loadNextPage() async {
     if (_loading || !_hasMore) return;
     setState(() { _loading = true; _error = null; });
@@ -6401,6 +6379,28 @@ class _AdminResultsListState extends State<AdminResultsList> {
     SecureBackend.instance.adminBackfillMatchSchedules().catchError((error) {
       debugPrint('Legacy match schedule migration failed: $error');
     }).whenComplete(_loadNextPage);
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  bool _matchesFilters(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    final title = (data['title'] ?? '').toString().toLowerCase();
+    final id = doc.id.toLowerCase();
+    final mode = (data['mode'] ?? '').toString().toUpperCase();
+    if (_searchQuery.isNotEmpty && !title.contains(_searchQuery) && !id.contains(_searchQuery)) return false;
+    if (_modeFilter != 'ALL' && mode != _modeFilter.toUpperCase()) return false;
+    if (_dateFilter != 'ALL') {
+      final schedule = data['scheduledAt'];
+      if (schedule is! Timestamp) return false;
+      final days = int.tryParse(_dateFilter) ?? 0;
+      if (DateTime.now().difference(schedule.toDate()).inDays > days) return false;
+    }
+    return true;
   }
 
   Future<void> _loadNextPage() async {
