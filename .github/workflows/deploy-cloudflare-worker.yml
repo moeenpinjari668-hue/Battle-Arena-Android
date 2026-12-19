@@ -32,16 +32,16 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
 
-      - name: Verify Firebase service-account secret exists in Cloudflare
+      - name: Sync Firebase service-account secret to Cloudflare Worker
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           set -e
-          output="$(npx --yes wrangler@4 secret list --config cloudflare-worker/wrangler.toml)"
-          printf '%s\n' "$output"
-          printf '%s' "$output" | grep -q 'FIREBASE_SERVICE_ACCOUNT' || {
-            echo "Missing Cloudflare Worker secret FIREBASE_SERVICE_ACCOUNT."
-            echo "Add it in Cloudflare Dashboard > Workers & Pages > battle-arena-backend > Settings > Variables and Secrets."
+          test -n "$FIREBASE_SERVICE_ACCOUNT" || {
+            echo "Missing GitHub secret FIREBASE_SERVICE_ACCOUNT; cannot configure the Worker Firestore service account."
             exit 1
           }
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | npx --yes wrangler@4 secret put FIREBASE_SERVICE_ACCOUNT --config cloudflare-worker/wrangler.toml
 
       - name: Deploy Worker
         run: npx --yes wrangler@4 deploy --config cloudflare-worker/wrangler.toml
