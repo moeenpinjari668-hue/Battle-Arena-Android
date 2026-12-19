@@ -3450,12 +3450,6 @@ class ModeContestsScreen extends StatelessWidget {
 
             final ongoing = myModeMatches.where((m) => m.status == 'ONGOING').toList();
             final upcoming = myModeMatches.where((m) => m.status == 'UPCOMING').toList();
-            final resulted = myModeMatches.where((m) => m.status == 'RESULTED').toList()
-              ..sort((a, b) {
-                final aTime = _matchScheduleDate(a) ?? DateTime.fromMillisecondsSinceEpoch(0);
-                final bTime = _matchScheduleDate(b) ?? DateTime.fromMillisecondsSinceEpoch(0);
-                return bTime.compareTo(aTime);
-              });
 
             return TabBarView(
               children: [
