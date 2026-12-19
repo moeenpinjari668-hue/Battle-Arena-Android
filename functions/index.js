@@ -122,6 +122,51 @@ async function queuePrivatePush(id, userId, title, body, matchId = '') {
     });
   });
 }
+function parseLegacyMatchSchedule(matchTime, createdAt) {
+  const value = String(matchTime || '').trim();
+  const time = /(\\d{1,2})[:.](\\d{2})\\s*([ap]m)?/i.exec(value);
+  if (!time) return null;
+  let hour = Number(time[1]);
+  const minute = Number(time[2]);
+  const period = String(time[3] || '').toUpperCase();
+  if (period === 'PM' && hour !== 12) hour += 12;
+  if (period === 'AM' && hour === 12) hour = 0;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+
+  const explicit = /(20\\d{2})[-/](\\d{1,2})[-/](\\d{1,2})/.exec(value);
+  let year, month, day;
+  if (explicit) {
+    year = Number(explicit[1]); month = Number(explicit[2]); day = Number(explicit[3]);
+  } else {
+    const base = createdAt && typeof createdAt.toDate === 'function' ? createdAt.toDate() : new Date();
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(base);
+    const part = (type) => Number(parts.find((p) => p.type === type)?.value || 0);
+    year = part('year'); month = part('month'); day = part('day');
+    const lower = value.toLowerCase();
+    let daysToAdd = lower.includes('tomorrow') ? 1 : 0;
+    if (!lower.includes('today') && !lower.includes('tonight') && !lower.includes('tomorrow')) {
+      const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+      const target = weekdays.findIndex((name) => lower.includes(name));
+      if (target >= 0) {
+        const baseWeekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+        daysToAdd = (target - baseWeekday + 7) % 7;
+        if (daysToAdd === 0) {
+          const baseDate = new Date(Date.UTC(year, month - 1, day, hour, minute));
+          const baseTime = createdAt && typeof createdAt.toMillis === 'function' ? createdAt.toMillis() : Date.now();
+          if (baseDate.getTime() - 330 * 60000 < baseTime) daysToAdd = 7;
+        }
+      }
+    }
+    const next = new Date(Date.UTC(year, month - 1, day + daysToAdd));
+    year = next.getUTCFullYear(); month = next.getUTCMonth() + 1; day = next.getUTCDate();
+  }
+  if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  // Convert India wall-clock time to UTC milliseconds.
+  return TS.fromMillis(Date.UTC(year, month - 1, day, hour, minute) - 330 * 60000);
+}
+
 async function participantIds(matchId) {
   const snap = await db.collection('match_entries').where('matchId', '==', matchId).limit(300).get();
   return [...new Set(snap.docs.map((doc) => doc.data().userId).filter(Boolean))];
@@ -750,6 +795,41 @@ exports.adminCancelMatch = onCall({ region: REGION, timeoutSeconds: 540 }, async
     tx.update(matchRef, { status: 'CANCELLED', cancelReason: reason, cancelledAt: serverTime() });
   });
   return { ok: true, refundedParticipants: participants.size };
+});
+
+exports.adminBackfillMatchSchedules = onCall({ region: REGION, timeoutSeconds: 540 }, async (request) => {
+  requireAdmin(request);
+  const markerRef = db.collection('settings').doc('match_schedule_backfill_v1');
+  const marker = await markerRef.get();
+  if (marker.exists && marker.data().completed === true) return { ok: true, updated: 0, alreadyCompleted: true };
+
+  let cursor = null;
+  let scanned = 0;
+  let updated = 0;
+  for (let pageNumber = 0; pageNumber < 25; pageNumber += 1) {
+    let query = db.collection('matches').where('status', 'in', ['RESULTED', 'CANCELLED']).limit(400);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    const batch = db.batch();
+    let pageUpdates = 0;
+    for (const doc of page.docs) {
+      scanned += 1;
+      const data = doc.data();
+      if (data.scheduledAt && typeof data.scheduledAt.toMillis === 'function') continue;
+      const schedule = parseLegacyMatchSchedule(data.matchTime, data.createdAt) || data.createdAt || data.resultPublishedAt;
+      if (schedule && typeof schedule.toMillis === 'function') {
+        batch.update(doc.ref, { scheduledAt: schedule, scheduleBackfilledAt: serverTime() });
+        pageUpdates += 1;
+      }
+    }
+    if (pageUpdates > 0) await batch.commit();
+    updated += pageUpdates;
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 400) break;
+  }
+  await markerRef.set({ completed: true, scanned, updated, completedAt: serverTime() }, { merge: true });
+  return { ok: true, scanned, updated };
 });
 
 exports.adminSettleMatch = onCall({ region: REGION }, async (request) => {
