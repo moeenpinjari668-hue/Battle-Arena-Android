@@ -11,6 +11,7 @@ on:
       - 'firestore.indexes.json'
       - 'firebase.json'
       - '.firebaserc'
+      - '.github/workflows/deploy-firebase-production.yml'
 
 permissions:
   contents: read
