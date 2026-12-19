@@ -188,25 +188,25 @@ async function deliverPage(db, env, id, job) {
 
 export async function dispatchPendingPushJobs(env) {
   const db = dbFor(env);
-  const pending = await db.query("push_notifications", {
-    where: { fieldFilter: {
-      field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
-    } },
-    orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
+  const staleCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
+  const processing = await db.query("push_notifications", {
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
+      { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: staleCutoff.toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
     limit: 1,
   });
-  let row = pending[0] || null;
+  let row = processing[0] || null;
   if (!row) {
-    const staleCutoff = new Date(Date.now() - PROCESSING_LEASE_MS);
-    const processing = await db.query("push_notifications", {
-      where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PROCESSING" } } },
-        { fieldFilter: { field: { fieldPath: "processingAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: staleCutoff.toISOString() } } },
-      ] } },
-      orderBy: [{ field: { fieldPath: "processingAt" }, direction: "ASCENDING" }],
+    const pending = await db.query("push_notifications", {
+      where: { fieldFilter: {
+        field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" },
+      } },
+      orderBy: [{ field: { fieldPath: "createdAt" }, direction: "ASCENDING" }],
       limit: 1,
     });
-    row = processing[0] || null;
+    row = pending[0] || null;
   }
   if (!row) return { scanned: 0, outcomes: [] };
   const job = await claimJob(db, row.id);
@@ -215,7 +215,8 @@ export async function dispatchPendingPushJobs(env) {
     return { scanned: 1, outcomes: [await deliverPage(db, env, row.id, job)] };
   } catch (error) {
     await db.commit([db.updateWrite("push_notifications", row.id, {
-      status: "FAILED_REVIEW", error: errorText(error), reviewReason: "Worker failed while processing a recipient page; check provider logs before retrying.",
+      status: "FAILED_REVIEW", error: errorText(error),
+      reviewReason: "Worker failed while processing a recipient page; check provider logs before retrying.",
       reviewAt: new Date(),
     }, { merge: true })]).catch(() => {});
     return { scanned: 1, outcomes: [{ id: row.id, status: "FAILED_REVIEW" }] };
