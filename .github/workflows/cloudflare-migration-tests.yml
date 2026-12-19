@@ -1,6 +1,9 @@
 name: Cloudflare Migration Validation
 
 on:
+  push:
+    branches:
+      - bugfix/**
   pull_request:
     branches:
       - main
