@@ -65,3 +65,11 @@ test('admin announcements use an authenticated callable and never write push job
   assert.match(main, /SecureBackend\.instance\.adminNotifyMatchPlayers\(/);
   assert.doesNotMatch(main, /collection\(['"]push_notifications['"]\)\.(?:doc|add)\(/);
 });
+
+test('stale push claims are flagged for review and are never blindly retried', () => {
+  const dispatcher = read('.github/workflows/send-match-notifications.yml');
+  assert.match(dispatcher, /status', 'PROCESSING/);
+  assert.match(dispatcher, /status: 'FAILED_REVIEW'/);
+  assert.match(dispatcher, /delivery outcome may be partial/);
+  assert.doesNotMatch(dispatcher, /status: 'PENDING'.*FAILED_REVIEW/s);
+});
