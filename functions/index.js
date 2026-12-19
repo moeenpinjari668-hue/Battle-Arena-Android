@@ -324,6 +324,12 @@ exports.onMatchUpdated = onDocumentWritten({
     const when = new Date(newSchedule).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
     await queueGlobalNotice(`MATCH-RESCHEDULED-${id}-${newSchedule}`, '📢 MATCH RESCHEDULED',
       `${after.title || id} has a new match time: ${when}. Please check the app for details.`, id);
+    const joinedIds = await participantIds(id);
+    for (const uid of joinedIds) {
+      await queuePrivatePush(`MATCH-RESCHEDULED-PUSH-${id}-${newSchedule}-${uid}`, uid,
+        '📢 YOUR MATCH HAS BEEN RESCHEDULED',
+        `${after.title || id} has a new match time: ${when}. Please check Battle Arena for the updated schedule.`, id);
+    }
     const mode = String(after.mode || '').toLowerCase();
     const title = String(after.title || '').toLowerCase();
     const capacity = Number(after.totalSlots || 0);
