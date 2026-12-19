@@ -7205,7 +7205,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           'saveImageToGallery',
                           {
                             'bytes': base64Decode(base64String),
-                            'fileName': 'BattleArena_Deposit_\${safeUtr}_\${DateTime.now().millisecondsSinceEpoch}.\${extension}',
+                            'fileName': 'BattleArena_Deposit_${safeUtr}_${DateTime.now().millisecondsSinceEpoch}.${extension}',
                             'mimeType': mimeType,
                           },
                         );
