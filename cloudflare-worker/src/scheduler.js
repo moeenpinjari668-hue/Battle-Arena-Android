@@ -63,75 +63,91 @@ async function cancelStartNotice(db, id, scheduledMs) {
     throw error;
   }
 }
-async function processUpcomingMatches(db, now) {
-  const saved = await db.get("system_cursors", "match_schedule_cron");
-  let cursor = saved.exists && saved.data.lastId && dateValue(saved.data.lastScheduledAt)
-    ? { id: saved.data.lastId, data: { scheduledAt: dateValue(saved.data.lastScheduledAt) } } : null;
-  let scanned = 0, started = 0, notices = 0, hasMore = false;
-  for (let pageNo = 0; pageNo < 10; pageNo++) {
-    const query = {
-      where: { compositeFilter: { op: "AND", filters: [
-        { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "UPCOMING" } } },
-        { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
-      ] } },
-      orderBy: [
-        { field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" },
-        { field: { fieldPath: "__name__" }, direction: "ASCENDING" },
-      ],
-      limit: 200,
-    };
-    if (cursor) query.startAt = { values: [
-      { timestampValue: cursor.data.scheduledAt.toISOString() },
-      { referenceValue: ref(db, "matches", cursor.id) },
-    ], before: false };
-    const page = await db.query("matches", query);
-    if (!page.length) break;
-    for (const row of page) {
-      scanned++;
-      const scheduled = dateValue(row.data.scheduledAt);
-      if (!scheduled) continue;
-      const ms = scheduled.getTime();
-      if (ms <= now) {
-        const tx = await db.beginTransaction();
-        try {
-          const current = await db.get("matches", row.id, tx);
-          if (current.exists && String(current.data.status || "").toUpperCase() === "UPCOMING") {
-            const currentSchedule = dateValue(current.data.scheduledAt);
-            if (currentSchedule && currentSchedule.getTime() <= now) {
-              const startId = "MATCH-START-" + row.id + "-" + currentSchedule.getTime();
-              const [job, notice] = await Promise.all([
-                db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
-              ]);
-              const writes = [db.updateWrite("matches", row.id, {
-                status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
-              }, { merge: true })];
-              if (job.exists && job.data.status === "PENDING") {
-                writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
-                if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
-              }
-              await db.commit(writes, tx);
-              started++;
-            } else await db.rollback(tx);
-          } else await db.rollback(tx);
-        } catch (error) {
-          await db.rollback(tx).catch(() => {});
-          throw error;
-        }
-      } else if (String(row.data.status || "").toUpperCase() === "UPCOMING" &&
-          ms - now <= leadMinutes(row.data) * 60000) {
-        await createStartNotice(db, row.id, row.data, ms);
-        notices++;
-      }
+async function processMatchStartJobs(db, now) {
+  const page = await db.query("match_start_jobs", {
+    where: { compositeFilter: { op: "AND", filters: [
+      { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "PENDING" } } },
+      { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 10 * 60000).toISOString() } } },
+    ] } },
+    orderBy: [{ field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" }],
+    limit: 1,
+  });
+  if (!page.length) return { scanned: 0, started: 0, notices: 0 };
+  const row = page[0], tx = await db.beginTransaction();
+  try {
+    const [match, currentJob] = await Promise.all([
+      db.get("matches", row.id, tx), db.get("match_start_jobs", row.id, tx),
+    ]);
+    if (!currentJob.exists || currentJob.data.status !== "PENDING") {
+      await db.rollback(tx);
+      return { scanned: 1, started: 0, notices: 0, skipped: true };
     }
-    cursor = page[page.length - 1];
-    if (page.length < 200) { cursor = null; break; }
-    if (pageNo === 9) hasMore = true;
+    const status = String(match.data?.status || "").toUpperCase();
+    const scheduled = match.exists ? dateValue(match.data.scheduledAt) : null;
+    const queuedSchedule = dateValue(currentJob.data.scheduledAt);
+    if (!match.exists || match.data.isDeleted === true || status !== "UPCOMING" || !scheduled || !queuedSchedule) {
+      await db.commit([db.updateWrite("match_start_jobs", row.id, {
+        status: "CANCELLED", cancelledAt: new Date(), skipReason: !match.exists ? "match-missing" : "not-upcoming",
+      }, { merge: true })], tx);
+      return { scanned: 1, started: 0, notices: 0, skipped: true };
+    }
+    if (scheduled.getTime() !== queuedSchedule.getTime()) {
+      await db.commit([db.updateWrite("match_start_jobs", row.id, {
+        scheduledAt: scheduled, updatedAt: new Date(),
+      }, { merge: true })], tx);
+      return { scanned: 1, started: 0, notices: 0, resynced: true };
+    }
+    const startId = "MATCH-START-" + row.id + "-" + scheduled.getTime();
+    const [push, notice] = await Promise.all([
+      db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+    ]);
+    const writes = [];
+    if (scheduled.getTime() <= now) {
+      writes.push(
+        db.updateWrite("matches", row.id, {
+          status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
+        }, { merge: true }),
+        db.updateWrite("match_start_jobs", row.id, {
+          status: "COMPLETED", completedAt: new Date(),
+        }, { merge: true }),
+      );
+      if (push.exists && push.data.status === "PENDING") {
+        writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
+        if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+      }
+      await db.commit(writes, tx);
+      return { scanned: 1, started: 1, notices: 0 };
+    }
+    const lead = leadMinutes(match.data);
+    if (scheduled.getTime() - now > lead * 60000) {
+      await db.rollback(tx);
+      return { scanned: 1, started: 0, notices: 0, waiting: true };
+    }
+    const title = "⏳ MATCH STARTING SOON!";
+    const body = String(match.data.title || row.id) + " starts soon. Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
+    if (!notice.exists) writes.push(db.createWrite("notifications", startId, {
+      userId: "ALL", title, desc: body, cat: "MATCH", color: "cyan",
+      matchId: row.id, read: false, createdAt: new Date(),
+    }));
+    if (!push.exists) writes.push(db.createWrite("push_notifications", startId, {
+      title, body, target: "ALL", userIds: [], matchId: row.id,
+      status: "PENDING", createdAt: new Date(), sourceEventId: startId,
+    }));
+    else if (push.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", startId, {
+      title, body, target: "ALL", userIds: [], matchId: row.id,
+      status: "PENDING", createdAt: new Date(), sourceEventId: startId, cancelledAt: null,
+    }, { merge: true }));
+    writes.push(db.updateWrite("match_start_jobs", row.id, {
+      status: "COMPLETED", completedAt: new Date(),
+    }, { merge: true }));
+    await db.commit(writes, tx);
+    return { scanned: 1, started: 0, notices: 1 };
+  } catch (error) {
+    await db.rollback(tx).catch(() => {});
+    throw error;
   }
-  await db.commit([db.setWrite("system_cursors", "match_schedule_cron", cursor && hasMore
-    ? { lastId: cursor.id, lastScheduledAt: cursor.data.scheduledAt, updatedAt: new Date() }
-    : { lastId: "", lastScheduledAt: null, updatedAt: new Date() })]);
-  return { scanned, started, notices, hasMore };
 }
+
 async function processRoomReady(db, now) {
   const page = await db.query("room_ready_jobs", {
     where: { compositeFilter: { op: "AND", filters: [
@@ -211,7 +227,7 @@ export async function runScheduledBackendMaintenance(env) {
   const scheduleBackfill = await dispatchProtectedOperation(
     env, "/v1/adminBackfillMatchSchedules", { sub: "cloudflare-cron", admin: true }, {},
   ).catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
-  const matches = await processUpcomingMatches(db, now)
+  const matches = await processMatchStartJobs(db, now)
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
   const roomReady = await processRoomReady(db, now)
     .catch((error) => ({ failed: String(error?.message || error).slice(0, 300) }));
