@@ -29,6 +29,8 @@ jobs:
         run: flutter pub get
       - name: Analyze migrated SecureBackend
         run: flutter analyze lib/secure_backend.dart
+      - name: Compile Android app in debug mode
+        run: flutter build apk --debug --target-platform android-arm64
       - name: Check Worker JavaScript syntax
         run: |
           for file in cloudflare-worker/src/*.js; do
