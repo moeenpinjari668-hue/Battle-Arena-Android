@@ -1170,16 +1170,11 @@ async function adminCreateMatch(db, claims, input) {
       title: "🔥 NEW MATCH AVAILABLE!", body: newBody,
       target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId,
     }),
+    create(db, "match_start_jobs", id, {
+      matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+      createdAt: stamp(), updatedAt: stamp(),
+    }),
   ];
-  const lead = matchLeadMinutes(payload);
-  if (payload.scheduledAt.getTime() - Date.now() <= lead * 60000) {
-    const startId = "MATCH-START-" + id + "-" + payload.scheduledAt.getTime();
-    const startBody = payload.title + " starts soon. Map: " + payload.map + ". Open Battle Arena and get ready!";
-    writes.push(
-      create(db, "notifications", startId, { userId: "ALL", title: "⏳ MATCH STARTING SOON!", desc: startBody, cat: "MATCH", read: false, createdAt: stamp() }),
-      create(db, "push_notifications", startId, { title: "⏳ MATCH STARTING SOON!", body: startBody, target: "ALL", userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: startId }),
-    );
-  }
   await db.commit(writes);
   return { ok: true, matchId: id };
 }
@@ -1255,7 +1250,14 @@ async function adminUpdateMatch(db, claims, input) {
   const upcoming = String(current.data.status || "").toUpperCase() === "UPCOMING";
   const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
   const priorRescheduleNotice = await db.get("notifications", globalId);
-  const rescheduled = upcoming && oldSchedule > 0 && (oldSchedule !== newSchedule || priorRescheduleNotice.exists);
+  const scheduleChanged = upcoming && oldSchedule !== newSchedule;
+  const rescheduled = upcoming && oldSchedule > 0 && (scheduleChanged || priorRescheduleNotice.exists);
+  if (scheduleChanged) {
+    const startJob = await db.get("match_start_jobs", id);
+    const startData = { matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt, updatedAt: stamp() };
+    writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
+      create(db, "match_start_jobs", id, { ...startData, createdAt: stamp() }));
+  }
   if (rescheduled) {
     if (oldSchedule !== newSchedule) {
       const oldJobId = "MATCH-START-" + id + "-" + oldSchedule;
@@ -1289,14 +1291,6 @@ async function adminUpdateMatch(db, claims, input) {
     const body = String(current.data.title || id) + " has a new match time: " + when + ". Please check Battle Arena for the updated schedule.";
     await queuePrivateMatchPush(db, "MATCH-RESCHEDULED-PUSH-" + id + "-" + newSchedule,
       joined, "📢 YOUR MATCH HAS BEEN RESCHEDULED", body, id);
-    const lead = String(current.data.mode || "").toLowerCase().includes("bermuda") ||
-      String(current.data.title || "").toLowerCase().includes("bermuda") ||
-      Number(current.data.totalSlots || 0) === 20 || Number(current.data.totalSlots || 0) === 48 ? 10 : 5;
-    if (newSchedule - Date.now() <= lead * 60000) {
-      const startId = "MATCH-START-" + id + "-" + newSchedule;
-      const startBody = String(current.data.title || id) + " starts soon. Map: " + String(current.data.map || "TBA") + ". Open Battle Arena and get ready!";
-      await queueGlobalMatchNotice(db, startId, "⏳ MATCH STARTING SOON!", startBody, id);
-    }
   }
   return { ok: true, matchId: id };
 }
@@ -1318,16 +1312,11 @@ async function adminCloneMatch(db, claims, input) {
     create(db, "matches", newId, data),
     create(db, "notifications", noticeId, { userId: "ALL", title: "🔥 NEW MATCH AVAILABLE!", desc: body, cat: "MATCH", color: "cyan", matchId: newId, read: false, createdAt: stamp() }),
     create(db, "push_notifications", noticeId, { title: "🔥 NEW MATCH AVAILABLE!", body, target: "ALL", userIds: [], matchId: newId, status: "PENDING", createdAt: stamp(), sourceEventId: noticeId }),
+    create(db, "match_start_jobs", newId, {
+      matchId: newId, status: "PENDING", scheduledAt: validDate(data.scheduledAt),
+      createdAt: stamp(), updatedAt: stamp(),
+    }),
   ];
-  const clonedSchedule = validDate(data.scheduledAt);
-  if (clonedSchedule && clonedSchedule.getTime() - Date.now() <= matchLeadMinutes(data) * 60000) {
-    const startId = "MATCH-START-" + newId + "-" + clonedSchedule.getTime();
-    const startBody = String(data.title || newId) + " starts soon. Map: " + String(data.map || "TBA") + ". Open Battle Arena and get ready!";
-    writes.push(
-      create(db, "notifications", startId, { userId: "ALL", title: "⏳ MATCH STARTING SOON!", desc: startBody, cat: "MATCH", read: false, createdAt: stamp() }),
-      create(db, "push_notifications", startId, { title: "⏳ MATCH STARTING SOON!", body: startBody, target: "ALL", userIds: [], matchId: newId, status: "PENDING", createdAt: stamp(), sourceEventId: startId }),
-    );
-  }
   await db.commit(writes);
   return { ok: true, matchId: newId };
 }
