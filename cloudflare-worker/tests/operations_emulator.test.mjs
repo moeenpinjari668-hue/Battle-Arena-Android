@@ -4,6 +4,7 @@ import { FirestoreRest } from "../src/firestore_rest.js";
 import { dispatchProtectedOperation, backfillRelativeResultTimes } from "../src/operations.js";
 import { createPlayerProfile } from "../src/profile.js";
 import { recordInstallAttribution } from "../src/attribution.js";
+import { processMatchStartJobs, processRoomReady } from "../src/scheduler.js";
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 const projectId = process.env.FIREBASE_PROJECT_ID || "demo-battle-arena-worker";
@@ -383,4 +384,57 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("match_start_jobs", "m-admin-soon")).data.status, "PENDING");
   assert.equal((await read("match_start_jobs", "m-admin-soon")).data.notifyAt.getTime(), soonSchedule.getTime() - 5 * 60000);
   assert.equal((await read("push_notifications", "MATCH-START-m-admin-soon-" + soonSchedule.getTime())).exists, false);
+
+  await db.commit([db.updateWrite("match_start_jobs", "m-admin-soon", { status: "CANCELLED" }, { merge: true })]);
+  const startNoticeSchedule = new Date(Date.now() + 4 * 60000);
+  await seed("matches", "m-start-notice-test", {
+    title: "Start Notice Test", mode: "SOLO", map: "Bermuda", status: "UPCOMING",
+    totalSlots: 10, scheduledAt: startNoticeSchedule, isDeleted: false,
+  });
+  await seed("match_start_jobs", "m-start-notice-test", {
+    matchId: "m-start-notice-test", status: "PENDING", scheduledAt: startNoticeSchedule,
+    notifyAt: new Date(Date.now() - 1000),
+  });
+  const startResult = await processMatchStartJobs(db, Date.now());
+  assert.equal(startResult.notices, 1);
+  const startNoticeId = "MATCH-START-m-start-notice-test-" + startNoticeSchedule.getTime();
+  assert.equal((await read("notifications", startNoticeId)).exists, true);
+  assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "COMPLETED");
+
+  const dueSchedule = new Date(Date.now() - 60000);
+  await seed("matches", "m-start-due-test", {
+    title: "Start Due Test", status: "UPCOMING", scheduledAt: dueSchedule,
+    totalSlots: 10, isDeleted: false,
+  });
+  await seed("match_start_jobs", "m-start-due-test", {
+    matchId: "m-start-due-test", status: "PENDING", scheduledAt: dueSchedule,
+    notifyAt: new Date(Date.now() - 6 * 60000),
+  });
+  const dueResult = await processMatchStartJobs(db, Date.now());
+  assert.equal(dueResult.started, 1);
+  assert.equal((await read("matches", "m-start-due-test")).data.status, "ONGOING");
+
+  const roomSchedule = new Date(Date.now() + 2 * 60000);
+  await seed("matches", "m-room-ready-test", {
+    title: "Room Ready Test", status: "UPCOMING", scheduledAt: roomSchedule,
+    totalSlots: 10, isDeleted: false,
+  });
+  await seed("match_entries", "m-room-ready-test__p1", { matchId: "m-room-ready-test", userId: "player-1" });
+  await seed("match_entries", "m-room-ready-test__p2", { matchId: "m-room-ready-test", userId: "player-2" });
+  await seed("room_ready_jobs", "m-room-ready-test", {
+    status: "PENDING", scheduledAt: roomSchedule, notifiedUserIds: [],
+  });
+  const roomResult = await processRoomReady(db, Date.now());
+  assert.equal(roomResult.done, true);
+  assert.equal((await read("notifications", "ROOM-READY-m-room-ready-test-player-1")).exists, true);
+  assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-1")).data.userIds[0], "player-1");
+  assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-2")).exists, true);
+
+  await seed("match_entries", "m-room-ready-test__p3", { matchId: "m-room-ready-test", userId: "player-3" });
+  await db.commit([db.updateWrite("room_ready_jobs", "m-room-ready-test", { status: "PENDING" }, { merge: true })]);
+  await processRoomReady(db, Date.now());
+  assert.equal((await read("notifications", "ROOM-READY-m-room-ready-test-player-3")).exists, true);
+  assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-3")).exists, true);
+  assert.equal((await read("room_ready_jobs", "m-room-ready-test")).data.notifiedUserIds.length, 3);
 });
