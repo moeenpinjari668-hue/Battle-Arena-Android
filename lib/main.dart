@@ -7076,18 +7076,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                           );
                         }
 
-                        await FirebaseFirestore.instance.collection('matches').doc(match.id).set({
-                          'title': newTitle,
-                          'map': newMap,
-                          'entryFee': newEntry,
-                          'prizePool': newPrize,
-                          'perKill': newKill,
-                          'matchTime': newTime,
-                          'scheduledAt': Timestamp.fromDate(parsedSchedule),
-                          'roomId': FieldValue.delete(),
-                          'roomPassword': FieldValue.delete(),
-                          'updatedAt': FieldValue.serverTimestamp(),
-                        }, SetOptions(merge: true));
+                        await SecureBackend.instance.adminUpdateMatch(
+                          matchId: match.id, title: newTitle, map: newMap,
+                          entryFee: newEntry, prizePool: newPrize, perKill: newKill,
+                          matchTime: newTime, scheduledAt: parsedSchedule,
+                        );
 
                         if (context.mounted) {
                           Navigator.pop(ctx);
@@ -7563,7 +7556,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           label: const Text('CLONE', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 10)), 
           onPressed: () {
             final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-            FirebaseFirestore.instance.collection('matches').doc(newId).set({...d, 'status': 'UPCOMING', 'filledSlots': 0, 'matchTime': 'TBD', 'createdAt': FieldValue.serverTimestamp(), 'isDeleted': false});
+            SecureBackend.instance.adminCloneMatch(sourceMatchId: doc.id, newMatchId: newId);
             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cloned! Please edit the time.')));
           }
         ),
@@ -7593,7 +7586,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.red, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
                               onPressed: () async {
   try {
-    await doc.reference.update({'isDeleted': true});
+    await SecureBackend.instance.adminSoftDeleteMatch(doc.id);
     _logAdminAction('Deleted Match ${doc.id}');
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('Match Deleted from Admin Panel!')));
   } catch (e) {
@@ -7627,7 +7620,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                             ),
                             ElevatedButton(
                               style: ElevatedButton.styleFrom(backgroundColor: AppColors.orange, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(horizontal: 10)), 
-                              onPressed: d['status'] == 'UPCOMING' ? () => doc.reference.update({'status': 'ONGOING'}) : () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match already live or completed!'))), 
+                              onPressed: d['status'] == 'UPCOMING' ? () async { try { await SecureBackend.instance.adminSetMatchLive(doc.id); } catch (e) { if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e'))); } } : () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match already live or completed!'))), 
                               child: const Text('SET LIVE', style: TextStyle(fontSize: 11))
                             ),
                             ElevatedButton(
@@ -7940,18 +7933,18 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     }
                     final newId = 'BA-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
                     final modeData = kGameModes.firstWhere((m) => m.title == _selectedCreateMode);
-                    await FirebaseFirestore.instance.collection('matches').doc(newId).set({
-                      'title': _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(), 
-                      'mode': _selectedCreateMode!.toUpperCase(), 
-                      'map': _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(), 
-                      'version': 'FF MAX', 'banner': modeData.banner,
-                      'prizePool': int.tryParse(_createPrizeCtrl.text) ?? 100, 'perKill': int.tryParse(_createPerKillCtrl.text) ?? 10, 'entryFee': int.tryParse(_createEntryCtrl.text) ?? 20,
-                      'totalSlots': int.tryParse(_createSlotsCtrl.text) ?? 48,
-                      'matchTime': _createTimeCtrl.text.trim(),
-                      'scheduledAt': Timestamp.fromDate(parsedSchedule),
-                      'status': 'UPCOMING',
-                      'createdAt': FieldValue.serverTimestamp(), 'updatedAt': FieldValue.serverTimestamp(), 'filledSlots': 0,
-                    });
+                    await SecureBackend.instance.adminCreateMatch(
+                      matchId: newId,
+                      title: _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
+                      mode: _selectedCreateMode!.toUpperCase(),
+                      map: _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
+                      matchTime: _createTimeCtrl.text.trim(), scheduledAt: parsedSchedule,
+                      entryFee: int.tryParse(_createEntryCtrl.text) ?? 20,
+                      prizePool: int.tryParse(_createPrizeCtrl.text) ?? 100,
+                      perKill: int.tryParse(_createPerKillCtrl.text) ?? 10,
+                      totalSlots: int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      banner: modeData.banner,
+                    );
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
                     _logAdminAction('Created Match $newId');
                     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(backgroundColor: AppColors.green, content: Text('✅ Match Created Successfully!')));
