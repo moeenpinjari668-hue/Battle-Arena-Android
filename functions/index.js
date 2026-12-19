@@ -124,7 +124,7 @@ async function queuePrivatePush(id, userId, title, body, matchId = '') {
 }
 function parseLegacyMatchSchedule(matchTime, createdAt) {
   const value = String(matchTime || '').trim();
-  const time = /(\\d{1,2})[:.](\\d{2})\\s*([ap]m)?/i.exec(value);
+  const time = /(\d{1,2})[:.](\d{2})\s*([ap]m)?/i.exec(value);
   if (!time) return null;
   let hour = Number(time[1]);
   const minute = Number(time[2]);
@@ -133,7 +133,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
   if (period === 'AM' && hour === 12) hour = 0;
   if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
 
-  const explicit = /(20\\d{2})[-/](\\d{1,2})[-/](\\d{1,2})/.exec(value);
+  const explicit = /(20\d{2})[-/](\d{1,2})[-/](\d{1,2})/.exec(value);
   let year, month, day;
   if (explicit) {
     year = Number(explicit[1]); month = Number(explicit[2]); day = Number(explicit[3]);
