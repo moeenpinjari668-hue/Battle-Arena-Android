@@ -233,8 +233,9 @@ async function getReferralStats(db, uid, claims) {
   for (const row of rows) {
     const createdAt = validDate(row.data.createdAt);
     if (createdAt && createdAt.getTime() >= todayStart) todayReferrals++;
-    if (String(row.data.status || "").toUpperCase() === "REWARDED") coinsEarned += amount(row.data.bonus || 0, "referral bonus");
-    else if (String(row.data.status || "").toUpperCase() === "PENDING") pendingReferrals++;
+    const bonus = amount(row.data.bonus || 0, "referral bonus");
+    if (bonus > 0) coinsEarned += bonus;
+    if (String(row.data.status || "").toUpperCase() === "PENDING") pendingReferrals++;
   }
   return { ok: true, totalReferrals: rows.length, todayReferrals, coinsEarned, pendingReferrals, truncated: rows.length === 500 };
 }
