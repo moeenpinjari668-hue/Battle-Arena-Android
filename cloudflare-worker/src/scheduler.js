@@ -38,6 +38,10 @@ async function createStartNotice(db, id, match, scheduledMs) {
     target: "ALL", userIds: [], title, body, matchId: id, status: "PENDING",
     createdAt: new Date(), sourceEventId: noticeId,
   }));
+  else if (job.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", noticeId, {
+    target: "ALL", userIds: [], title, body, matchId: id, status: "PENDING",
+    createdAt: new Date(), sourceEventId: noticeId, cancelledAt: null,
+  }, { merge: true }));
   if (writes.length) await db.commit(writes);
 }
 async function cancelStartNotice(db, id, scheduledMs) {
