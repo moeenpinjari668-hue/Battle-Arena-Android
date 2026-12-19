@@ -925,14 +925,14 @@ async function adminBackfillMatchSchedules(db, claims) {
 }
 
 
-function matchPayload(input, claims) {
+function matchPayload(input, claims, { requireFuture = true } = {}) {
   const title = text(input.title, "match title", 120);
   const mode = text(input.mode, "game mode", 80);
   const map = text(input.map, "map", 100);
   const matchTime = text(input.matchTime, "match time", 100);
   const scheduledAt = validDate(input.scheduledAt);
   if (!scheduledAt) fail(400, "Invalid match schedule.");
-  if (scheduledAt.getTime() <= Date.now()) fail(412, "Match schedule must be in the future.");
+  if (requireFuture && scheduledAt.getTime() <= Date.now()) fail(412, "Match schedule must be in the future.");
   const integer = (value, field, fallback, min = 0, max = 10000000) => {
     const n = value === undefined || value === null ? fallback : Number(value);
     if (!Number.isInteger(n) || n < min || n > max) fail(400, "Invalid " + field + ".");
@@ -965,7 +965,7 @@ async function adminUpdateMatch(db, claims, input) {
   const id = text(input.matchId, "matchId", 120);
   const current = await db.get("matches", id);
   if (!current.exists) fail(404, "Match not found.");
-  const payload = matchPayload(input, claims);
+  const payload = matchPayload({ ...input, mode: current.data.mode || "SOLO" }, claims, { requireFuture: String(current.data.status || "").toUpperCase() === "UPCOMING" });
   delete payload.mode; // Existing edit form does not change game mode.
   delete payload.version;
   delete payload.banner;
