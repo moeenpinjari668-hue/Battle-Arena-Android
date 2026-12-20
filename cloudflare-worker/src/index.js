@@ -1,6 +1,7 @@
 import { createPlayerProfile } from "./profile.js";
 import { dispatchProtectedOperation } from "./operations.js";
 import { runScheduledBackendMaintenance } from "./scheduler.js";
+import { consumeMatchPushQueue } from "./match_push.js";
 import { recordInstallAttribution } from "./attribution.js";
 import { FirestoreRest } from "./firestore_rest.js";
 import { serviceToken } from "./profile.js";
@@ -172,6 +173,9 @@ async function handle(request, env) {
 }
 
 export default {
+  async queue(batch, env) {
+    await consumeMatchPushQueue(batch, env);
+  },
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(runScheduledBackendMaintenance(env).catch((error) => {
       console.error("[scheduled-maintenance] failed", String(error?.message || error).slice(0, 500));
