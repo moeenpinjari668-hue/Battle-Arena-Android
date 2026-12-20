@@ -82,6 +82,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(referralStats.totalReferrals, 2);
   assert.equal(referralStats.todayReferrals, 1);
   assert.equal(referralStats.coinsEarned, 10);
+  await seed("referral_claims", "player-5", {
+    referredUid: "player-5", referrerUid: "player-2", code: "PLAYER2-REF",
+    bonus: 5, status: "PENDING", createdAt: new Date(),
+  });
+  const referralStatsWithPending = await dispatchProtectedOperation(env, "/v1/getReferralStats", { sub: "player-2" }, {});
+  assert.equal(referralStatsWithPending.totalReferrals, 3);
+  assert.equal(referralStatsWithPending.pendingReferrals, 1);
+  assert.equal(referralStatsWithPending.coinsEarned, 10);
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
@@ -255,14 +263,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-3")).data.status, "PENDING");
   assert.equal((await read("notifications", "RESULT-m-settle-player-3")).data.cat, "RESULT");
   const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
-  const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
-  const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
+  const firstPlace = rosterRows.find((row) => row.data.displayName === "PLAYER ONE");
+  const secondPlace = rosterRows.find((row) => row.data.displayName === "PLAYER TWO");
   assert.equal(firstPlace.data.result, "WIN");
   assert.equal(secondPlace.data.result, "LOSS");
   assert.equal(secondPlace.data.prizeWon, 5);
   assert.equal((await read("passbook", "WIN-m-settle-player-2")).data.amount, 5);
   assert.equal(rosterRows.length, 3);
-  assert.ok(rosterRows.some((row) => row.data.userId === "player-1" && row.data.gameUid === "111111"));
+  assert.ok(rosterRows.every((row) => row.data.userId === undefined && row.data.gameUid === undefined));
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardRows.length, 3);
   const playerOneBoard = boardRows.find((row) => row.data.userId === "player-1");
@@ -272,14 +280,15 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await db.commit([db.updateWrite("users", "player-2", { joinedMatches: [] }, { merge: true })]);
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, { ...settlementInput, results: [] });
   assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
-  const repairedRoster = await db.query("match_roster", { where: { compositeFilter: { op: "AND", filters: [
-    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } },
-    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: "player-2" } } },
-  ] } }, limit: 1 });
-  assert.equal(repairedRoster.length, 1);
-  assert.equal(repairedRoster[0].data.gameUid, "222222");
-  assert.equal(repairedRoster[0].data.result, "LOSS");
-  assert.equal(repairedRoster[0].data.prizeWon, 5);
+  const repairedRoster = await db.query("match_roster", { where: { fieldFilter: {
+    field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" },
+  } }, limit: 10 });
+  const repairedPlayerTwo = repairedRoster.find((row) => row.data.displayName === "PLAYER TWO");
+  assert.ok(repairedPlayerTwo);
+  assert.equal(repairedPlayerTwo.data.userId, undefined);
+  assert.equal(repairedPlayerTwo.data.gameUid, undefined);
+  assert.equal(repairedPlayerTwo.data.result, "LOSS");
+  assert.equal(repairedPlayerTwo.data.prizeWon, 5);
   const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalKills, 5);
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalWonCoins, 10);
@@ -476,7 +485,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const startNoticeId = "MATCH-START-m-start-notice-test-" + persistedStartSchedule.getTime();
   assert.equal((await read("notifications", startNoticeId)).exists, true);
   assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.notifyAt.getTime(), persistedStartSchedule.getTime());
+  const noticeAtStart = await processMatchStartJobs(db, persistedStartSchedule.getTime() + 1000);
+  assert.equal(noticeAtStart.started, 1);
+  assert.equal((await read("matches", "m-start-notice-test")).data.status, "ONGOING");
   assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "COMPLETED");
+  assert.equal((await read("notifications", startNoticeId)).exists, true);
+  assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
 
   const roomSchedule = new Date(Date.now() + 2 * 60000);
   await seed("matches", "m-room-ready-test", {
@@ -500,4 +516,43 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("notifications", "ROOM-READY-m-room-ready-test-player-3")).exists, true);
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-3")).exists, true);
   assert.equal((await read("room_ready_jobs", "m-room-ready-test")).data.notifiedUserIds.length, 3);
+});
+
+
+test("admin match capacity updates allow four-group slots but never cut off occupied slots", { skip: !host, timeout: 120_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-capacity", admin: true };
+  const now = Date.now();
+  await db.commit([
+    db.createWrite("matches", "m-capacity", {
+      title: "Duo BR Full Map Tournament", mode: "DUO BR FULL MAP TOURNAMENT",
+      status: "UPCOMING", scheduledAt: new Date(now + 3600000),
+      matchTime: "Test schedule", totalSlots: 48, filledSlots: 2,
+      entryFee: 30, prizePool: 1000, perKill: 25,
+    }),
+    db.createWrite("match_entries", "m-capacity__slot_4", {
+      matchId: "m-capacity", userId: "player-capacity", slot: 4,
+    }),
+  ]);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+      matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+      matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+      entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 3,
+    }),
+    (error) => error.status === 412,
+  );
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 48);
+  const updated = await dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+    matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+    matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+    entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 4,
+  });
+  assert.equal(updated.ok, true);
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
 });

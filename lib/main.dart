@@ -553,18 +553,18 @@ class LeaderboardEntry {
 
 final List<GameModeItem> kGameModes = [
   const GameModeItem(title: 'Solo Survival Bermuda', banner: 'assets/banner_01.png', coverBanner: 'assets/cover_banner_01.png', subtitle: '48 Players • Bermuda Full Map'),
-  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banmer_02.png', coverBanner: 'assets/cover_banner_02.png', subtitle: '48 Players • Bermuda Full Map'),
+  const GameModeItem(title: 'Duo BR Full Map Tournament', banner: 'assets/banmer_02.png', coverBanner: 'assets/cover_banner_02.png', subtitle: '4 Players • 2 Groups • 2 Slots Each'),
   const GameModeItem(title: 'Lone Wolf 10₹ Tournament', banner: 'assets/banner_03.png', coverBanner: 'assets/cover_banner_03.png', subtitle: '2 Players • Lone Wolf'),
   const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.png', coverBanner: 'assets/cover_banner_04.png', subtitle: '2 Players • One Tap'),
   const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.png', coverBanner: 'assets/cover_banner_05.png', subtitle: '2 Players • Clash Squad'),
   const GameModeItem(title: 'LW Headshot Tournament', banner: 'assets/banner_06.png', coverBanner: 'assets/cover_banner_06.png', subtitle: '2 Players • Headshot Only'),
-  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', coverBanner: 'assets/cover_banner_07.png', subtitle: '4 Players • Clash Squad'),
+  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', coverBanner: 'assets/cover_banner_07.png', subtitle: '4 Players • 2 Groups • 2 Slots Each'),
   const GameModeItem(title: 'Free Match', banner: 'assets/banner_08.png', coverBanner: 'assets/cover_banner_08.png', subtitle: '48 Players • Free Entry'),
 ];
 
 final List<TournamentMatch> kMatches = [
   TournamentMatch(id: 'BA-101', title: 'Solo Survival Bermuda', mode: 'Solo Survival Bermuda', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banner_01.png', prizePool: 800, perKill: 20, entryFee: 20, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
-  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banmer_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 48, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
+  TournamentMatch(id: 'BA-102', title: 'Duo BR Full Map Tournament', mode: 'Duo BR Full Map Tournament', map: 'Bermuda Full Map', version: 'FF MAX', banner: 'assets/banmer_02.png', prizePool: 1000, perKill: 25, entryFee: 30, totalSlots: 4, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-103', title: 'Lone Wolf 10₹ Tournament', mode: 'Lone Wolf 10₹ Tournament', map: 'Iron Cage', version: 'FF MAX', banner: 'assets/banner_03.png', prizePool: 20, perKill: 0, entryFee: 10, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-104', title: 'CS 1v1 OneTap Tournament', mode: 'CS 1v1 OneTap Tournament', map: 'CS Bermuda', version: 'FF MAX', banner: 'assets/banner_04.png', prizePool: 120, perKill: 30, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
   TournamentMatch(id: 'BA-105', title: 'Clash Squad 1v1 Tournament', mode: 'Clash Squad 1v1 Tournament', map: 'CS Iron Cage', version: 'FF MAX', banner: 'assets/banner_05.png', prizePool: 100, perKill: 25, entryFee: 40, totalSlots: 2, filledSlots: 0, matchTime: 'TBD', status: 'UPCOMING', roomId: 'TBD', roomPassword: 'TBD'),
@@ -574,6 +574,20 @@ final List<TournamentMatch> kMatches = [
 ];
 
 String _normalizeModeKey(String value) => value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+int _defaultSlotsForMode(String mode) {
+  final key = _normalizeModeKey(mode);
+  if (key == 'duobrfullmaptournament' || key == 'clashsquad2v2tournament') return 4;
+  if (key.contains('lonewolf') || key.contains('cs1v1') || key.contains('clashsquad1v1') || key.contains('onetap') || key.contains('lwheadshot')) return 2;
+  return 48;
+}
+
+bool _usesTwoGroupSlotLayout(TournamentMatch match) {
+  final mode = _normalizeModeKey(match.mode);
+  final title = _normalizeModeKey(match.title);
+  return mode == 'duobrfullmaptournament' || title == 'duobrfullmaptournament' ||
+      mode == 'clashsquad2v2tournament' || title == 'clashsquad2v2tournament';
+}
 
 bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
   final selected = _normalizeModeKey(mode.title);
@@ -5123,25 +5137,23 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
             ),
             const SizedBox(height: 16),
 
-            if (widget.match.banner == 'assets/banmer_02.png' ||
-                widget.match.banner == 'assets/banner_07.png')
+            if (_usesTwoGroupSlotLayout(widget.match) && widget.match.totalSlots == 4)
               Column(
-                children: List.generate(widget.match.totalSlots, (i) {
+                children: List.generate(4, (i) {
                   final slotNum = i + 1;
+                  final groupName = slotNum <= 2 ? 'GROUP A' : 'GROUP B';
+                  final groupSlot = ((slotNum - 1) % 2) + 1;
                   final isBooked = slotsMap.containsKey(slotNum);
                   final ign = slotsMap[slotNum];
                   return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _buildSlotRow(
-                        slotNum,
-                        'Slot #$slotNum',
-                        isBooked,
-                        ign,
-                        cardHeight: 52,
-                        bottomMargin: 0,
-                      ),
-                      if (slotNum < widget.match.totalSlots)
-                        SizedBox(height: slotNum.isEven ? 52 : 8),
+                      if (slotNum == 1 || slotNum == 3)
+                        Padding(
+                          padding: EdgeInsets.only(top: slotNum == 3 ? 18 : 0, bottom: 8),
+                          child: Text(groupName, style: const TextStyle(color: AppColors.gold, fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+                        ),
+                      _buildSlotRow(slotNum, '$groupName • SLOT $groupSlot', isBooked, ign, cardHeight: 52, bottomMargin: 8),
                     ],
                   );
                 }),
@@ -7032,6 +7044,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
     final entryCtrl = TextEditingController(text: match.entryFee.toString());
     final prizeCtrl = TextEditingController(text: match.prizePool.toString());
     final perKillCtrl = TextEditingController(text: match.perKill.toString());
+    final slotsCtrl = TextEditingController(text: match.totalSlots.toString());
     final timeCtrl = TextEditingController(text: match.matchTime);
     final roomCtrl = TextEditingController(text: match.roomId);
     final passCtrl = TextEditingController(text: match.roomPassword);
@@ -7086,9 +7099,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                   children: [
                     Expanded(child: TextField(controller: perKillCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Per Kill (Coins)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                     const SizedBox(width: 12),
-                    Expanded(child: TextField(controller: timeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Match Time', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
+                    Expanded(child: TextField(controller: slotsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Total Slots', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8))))),
                   ],
                 ),
+                const SizedBox(height: 12),
+                TextField(controller: timeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: InputDecoration(labelText: 'Match Time', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)))),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -7108,6 +7123,11 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       final newEntry = int.tryParse(entryCtrl.text.trim()) ?? match.entryFee;
                       final newPrize = int.tryParse(prizeCtrl.text.trim()) ?? match.prizePool;
                       final newKill = int.tryParse(perKillCtrl.text.trim()) ?? match.perKill;
+                      final newSlots = int.tryParse(slotsCtrl.text.trim());
+                      if (newSlots == null || newSlots < 1 || newSlots > 100) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Total slots must be between 1 and 100.')));
+                        return;
+                      }
                       final newTime = timeCtrl.text.trim().isEmpty ? match.matchTime : timeCtrl.text.trim();
                       final newRoom = roomCtrl.text.trim();
                       final newPass = passCtrl.text.trim();
@@ -7136,7 +7156,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                         await SecureBackend.instance.adminUpdateMatch(
                           matchId: match.id, title: newTitle, map: newMap,
                           entryFee: newEntry, prizePool: newPrize, perKill: newKill,
-                          matchTime: newTime, scheduledAt: parsedSchedule,
+                          totalSlots: newSlots, matchTime: newTime, scheduledAt: parsedSchedule,
                           clearRoomSecrets: newRoom.isEmpty,
                         );
 
@@ -8024,7 +8044,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       entryFee: int.tryParse(_createEntryCtrl.text) ?? 20,
                       prizePool: int.tryParse(_createPrizeCtrl.text) ?? 100,
                       perKill: int.tryParse(_createPerKillCtrl.text) ?? 10,
-                      totalSlots: int.tryParse(_createSlotsCtrl.text) ?? 48,
+                      totalSlots: int.tryParse(_createSlotsCtrl.text) ?? _defaultSlotsForMode(_selectedCreateMode!),
                       banner: modeData.banner,
                     );
                     _createTimeCtrl.clear(); _createTitleCtrl.clear(); _createMapCtrl.clear(); _createEntryCtrl.clear(); _createPrizeCtrl.clear(); _createPerKillCtrl.clear(); _createSlotsCtrl.clear();
@@ -8105,11 +8125,24 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             icon: const Icon(Icons.refresh, color: AppColors.cyan),
             onPressed: () async {
               try {
-                final result = await SecureBackend.instance.adminBackfillLeaderboard();
+                var result = <String, dynamic>{};
+                for (var page = 0; page < 25; page++) {
+                  result = await SecureBackend.instance.adminBackfillLeaderboard();
+                  if (result['alreadyRunning'] == true ||
+                      result['alreadyCompleted'] == true ||
+                      result['hasMore'] != true) {
+                    break;
+                  }
+                }
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(result['alreadyRunning'] == true ? 'Leaderboard rebuild is already running.' : result['alreadyCompleted'] == true ? 'Leaderboard is already up to date.' : 'Leaderboard refreshed: ${result['written'] ?? 0} players.')),
-                  );
+                  final message = result['alreadyRunning'] == true
+                      ? 'Leaderboard rebuild is already running.'
+                      : result['alreadyCompleted'] == true
+                          ? 'Leaderboard is already up to date.'
+                          : result['hasMore'] == true
+                              ? 'Leaderboard rebuild paused; run again to continue.'
+                              : 'Leaderboard refreshed: ${result['writtenTotal'] ?? result['written'] ?? 0} players.';
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
                 }
               } catch (error) {
                 if (context.mounted) {
@@ -8637,8 +8670,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text('Leaderboard could not be loaded: ${snapshot.error}', style: const TextStyle(color: AppColors.textSecondary)),
+                  ));
+                }
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
-                
+
                 List<LeaderboardEntry> realList = [];
                 for (var doc in snapshot.data!.docs) {
                   final data = doc.data() as Map<String, dynamic>;

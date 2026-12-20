@@ -66,7 +66,7 @@ export async function processMatchStartJobs(db, now) {
           status: "COMPLETED", completedAt: new Date(),
         }, { merge: true }),
       );
-      if (push.exists && push.data.status === "PENDING") {
+      if (push.exists && push.data.status === "PENDING" && !currentJob.data.noticeSentAt) {
         writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
         if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
       }
@@ -87,8 +87,10 @@ export async function processMatchStartJobs(db, now) {
       title, body, target: "ALL", userIds: [], matchId: row.id,
       status: "PENDING", createdAt: new Date(), sourceEventId: startId, cancelledAt: null,
     }, { merge: true }));
+    // Keep the job pending for the actual match start. The first pass sends
+    // the advance notice; the second pass changes the match to ONGOING.
     writes.push(db.updateWrite("match_start_jobs", row.id, {
-      status: "COMPLETED", completedAt: new Date(),
+      status: "PENDING", notifyAt: scheduled, noticeSentAt: new Date(), updatedAt: new Date(),
     }, { merge: true }));
     await db.commit(writes, tx);
     return { scanned: 1, started: 0, notices: 1 };
