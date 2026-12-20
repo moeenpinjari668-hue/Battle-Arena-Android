@@ -835,3 +835,41 @@ test("leaderboard backfill preserves existing stats and derives missing legacy s
   assert.equal(currentBoard.data.totalKills, 20);
   assert.equal(currentBoard.data.totalWonCoins, 800);
 });
+
+test("leaderboard backfill paginates all source rows beyond one Firestore page", { skip: !host, timeout: 90_000 }, async () => {
+  const isolatedProjectId = projectId + "-leaderboard-source-pagination";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: isolatedProjectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-leaderboard-source-pagination", admin: true };
+  const uid = "source-pagination-player";
+  await db.commit([db.createWrite("users", uid, {
+    uid, username: "SOURCE PAGINATION PLAYER", role: "player", isAdmin: false, isBlocked: false,
+  })]);
+  for (let start = 0; start < 405; start += 200) {
+    const writes = [];
+    for (let i = start; i < Math.min(start + 200, 405); i++) {
+      writes.push(
+        db.createWrite("match_entries", uid + "__match-" + String(i).padStart(3, "0"), {
+          userId: uid, matchId: "match-" + i, kills: 1, prizeWon: 1,
+        }),
+        db.createWrite("passbook", "win-" + String(i).padStart(3, "0"), {
+          userId: uid, type: "MATCH_WON", amount: 1,
+        }),
+      );
+    }
+    await db.commit(writes);
+  }
+
+  const result = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(result.completed, true);
+  const user = await db.get("users", uid);
+  assert.equal(user.data.totalKills, 405);
+  assert.equal(user.data.totalWonCoins, 405);
+  const board = await db.get("leaderboard", createHash("sha256").update(uid).digest("hex"));
+  assert.equal(board.data.totalKills, 405);
+  assert.equal(board.data.totalWonCoins, 405);
+});
