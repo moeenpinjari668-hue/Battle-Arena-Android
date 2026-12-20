@@ -82,6 +82,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(referralStats.totalReferrals, 2);
   assert.equal(referralStats.todayReferrals, 1);
   assert.equal(referralStats.coinsEarned, 10);
+  await seed("referral_claims", "player-5", {
+    referredUid: "player-5", referrerUid: "player-2", code: "PLAYER2-REF",
+    bonus: 5, status: "PENDING", createdAt: new Date(),
+  });
+  const referralStatsWithPending = await dispatchProtectedOperation(env, "/v1/getReferralStats", { sub: "player-2" }, {});
+  assert.equal(referralStatsWithPending.totalReferrals, 3);
+  assert.equal(referralStatsWithPending.pendingReferrals, 1);
+  assert.equal(referralStatsWithPending.coinsEarned, 10);
   console.log("Worker emulator checkpoint: registration/referral passed");
   await seed("matches", "m-join", {
     title: "Join Test", status: "UPCOMING", scheduledAt: new Date(now + 3600000),
