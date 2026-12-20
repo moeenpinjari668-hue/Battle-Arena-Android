@@ -1,11 +1,11 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { initializeApp, applicationDefault } = require("firebase-admin/app");
-const { getFirestore, AggregateField } = require("firebase-admin/firestore");
+const { getFirestore, FieldPath } = require("firebase-admin/firestore");
 
 const PROJECT_ID = "moeen-3fe9f";
 const COLLECTIONS = [
-  "users", "matches", "match_entries", "match_roster", "leaderboard",
+  "matches", "match_entries", "match_roster", "leaderboard",
   "passbook", "deposit_requests", "deposits", "withdrawals",
   "referral_claims", "referral_codes", "notifications",
   "push_notifications", "wallet_operations", "match_secrets",
@@ -23,15 +23,32 @@ async function snapshot() {
   await Promise.all(COLLECTIONS.map(async (name) => {
     counts[name] = await count(db.collection(name));
   }));
-  const wallet = await db.collection("users").aggregate({
-    depositBalance: AggregateField.sum("depositBalance"),
-    winningBalance: AggregateField.sum("winningBalance"),
-    systemBalance: AggregateField.sum("systemBalance"),
-    totalBalance: AggregateField.sum("totalBalance"),
-  }).get();
-  const [roleAdmins, flagAdmins, pendingDeposits, pendingWithdrawals] = await Promise.all([
-    count(db.collection("users").where("role", "==", "admin")),
-    count(db.collection("users").where("isAdmin", "==", true)),
+
+  // Scan users in bounded pages instead of using a multi-field aggregate query.
+  // This avoids requiring a new composite index solely for the audit.
+  const walletTotals = { depositBalance: 0, winningBalance: 0, systemBalance: 0, totalBalance: 0 };
+  let userCount = 0, adminRoleCount = 0, adminFlagCount = 0, cursor = null;
+  while (true) {
+    let query = db.collection("users").orderBy(FieldPath.documentId()).limit(1000);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    if (page.empty) break;
+    for (const doc of page.docs) {
+      const user = doc.data();
+      userCount++;
+      if (user.role === "admin") adminRoleCount++;
+      if (user.isAdmin === true) adminFlagCount++;
+      for (const field of Object.keys(walletTotals)) {
+        const value = Number(user[field] || 0);
+        if (Number.isFinite(value)) walletTotals[field] += value;
+      }
+    }
+    cursor = page.docs[page.docs.length - 1];
+    if (page.size < 1000) break;
+  }
+  counts.users = userCount;
+
+  const [pendingDeposits, pendingWithdrawals] = await Promise.all([
     count(db.collection("deposit_requests").where("status", "==", "PENDING")),
     count(db.collection("withdrawals").where("status", "==", "PENDING")),
   ]);
@@ -40,9 +57,9 @@ async function snapshot() {
     projectId: PROJECT_ID,
     capturedAt: new Date().toISOString(),
     counts,
-    walletTotals: wallet.data(),
-    adminRoleCount: roleAdmins,
-    adminFlagCount: flagAdmins,
+    walletTotals,
+    adminRoleCount,
+    adminFlagCount,
     pendingDepositCount: pendingDeposits,
     pendingWithdrawalCount: pendingWithdrawals,
   };
