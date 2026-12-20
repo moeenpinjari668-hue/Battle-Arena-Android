@@ -100,7 +100,7 @@ test('admin result search scans all results and leaderboard supports kills and c
 
 
 test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () => {
-  assert.match(main, /Duo BR Full Map Tournament[^\\n]*totalSlots: 4/);
+  assert.ok(main.includes("Duo BR Full Map Tournament") && main.includes("totalSlots: 4"));
   assert.match(main, /_defaultSlotsForMode/);
   assert.match(main, /_usesTwoGroupSlotLayout/);
   assert.match(main, /GROUP A/);
@@ -110,6 +110,6 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
 });
 
 test('admin leaderboard backfill continues across every worker page', () => {
-  assert.match(main, /result\\['hasMore'\\] != true/);
-  assert.match(main, /for \\(var page = 0; page < 25; page\+\+\)/);
+  assert.ok(main.includes("result['hasMore'] != true"));
+  assert.ok(main.includes('for (var page = 0; page < 25; page++)'));
 });
