@@ -113,3 +113,10 @@ test('admin leaderboard backfill continues across every worker page', () => {
   assert.ok(main.includes("result['hasMore'] != true"));
   assert.ok(main.includes('for (var page = 0; page < 25; page++)'));
 });
+
+
+test('public match roster never exposes player UID or game UID in settlement writes', () => {
+  const worker = read('cloudflare-worker/src/operations.js');
+  assert.doesNotMatch(worker, /setMerge\(db, "match_roster"[\s\S]{0,600}?userId:/);
+  assert.doesNotMatch(worker, /setMerge\(db, "match_roster"[\s\S]{0,600}?gameUid:/);
+});
