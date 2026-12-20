@@ -180,6 +180,9 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Run Flutter/backend contract regression tests
+        run: node --test tests/flutter_backend_contract.test.js
+
       - name: Verify required Battle Arena images
         run: |
           set -e
