@@ -788,15 +788,15 @@ test("leaderboard backfill preserves existing stats and derives missing legacy s
     db.createWrite("leaderboard", hash(existingUid), {
       displayName: "EXISTING BOARD USER", totalKills: 12, totalWonCoins: 450,
     }),
-    db.createWrite("match_entries", existingUid + "__m1", { userId: existingUid, matchId: "m1", kills: 3 }),
-    db.createWrite("match_entries", existingUid + "__m2", { userId: existingUid, matchId: "m2", kills: 4 }),
+    db.createWrite("match_entries", existingUid + "__m1", { userId: existingUid, matchId: "m1", kills: 3, prizeWon: 200 }),
+    db.createWrite("match_entries", existingUid + "__m2", { userId: existingUid, matchId: "m2", kills: 4, prizeWon: 300 }),
     db.createWrite("passbook", "existing-win-1", { userId: existingUid, type: "MATCH_WON", amount: 200 }),
     db.createWrite("passbook", "existing-win-2", { userId: existingUid, type: "MATCH_WON", amount: 300 }),
 
     db.createWrite("users", derivedUid, {
       uid: derivedUid, username: "DERIVED USER", role: "player", isAdmin: false, isBlocked: false,
     }),
-    db.createWrite("match_entries", derivedUid + "__m1", { userId: derivedUid, matchId: "m1", kills: 5 }),
+    db.createWrite("match_entries", derivedUid + "__m1", { userId: derivedUid, matchId: "m1", kills: 5, prizeWon: 125 }),
     db.createWrite("passbook", "derived-win-1", { userId: derivedUid, type: "MATCH_WON", amount: 125 }),
 
     db.createWrite("users", currentUid, {
@@ -806,7 +806,7 @@ test("leaderboard backfill preserves existing stats and derives missing legacy s
     db.createWrite("leaderboard", hash(currentUid), {
       displayName: "CURRENT USER", totalKills: 10, totalWonCoins: 500,
     }),
-    db.createWrite("match_entries", currentUid + "__m1", { userId: currentUid, matchId: "m1", kills: 6 }),
+    db.createWrite("match_entries", currentUid + "__m1", { userId: currentUid, matchId: "m1", kills: 6, prizeWon: 300 }),
     db.createWrite("passbook", "current-win-1", { userId: currentUid, type: "MATCH_WON", amount: 300 }),
   ];
   await db.commit(writes);
