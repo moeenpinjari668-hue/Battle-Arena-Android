@@ -7236,13 +7236,35 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () async {
                       try {
-                        final extension = screenshotName.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-                        final mimeType = extension == 'png' ? 'image/png' : 'image/jpeg';
+                        final imageBytes = base64Decode(base64String);
+                        var extension = 'jpg';
+                        var mimeType = 'image/jpeg';
+                        if (imageBytes.length >= 8 &&
+                            imageBytes[0] == 0x89 && imageBytes[1] == 0x50 &&
+                            imageBytes[2] == 0x4E && imageBytes[3] == 0x47) {
+                          extension = 'png';
+                          mimeType = 'image/png';
+                        } else if (imageBytes.length >= 12 &&
+                            String.fromCharCodes(imageBytes.sublist(0, 4)) == 'RIFF' &&
+                            String.fromCharCodes(imageBytes.sublist(8, 12)) == 'WEBP') {
+                          extension = 'webp';
+                          mimeType = 'image/webp';
+                        } else if (imageBytes.length >= 12 &&
+                            String.fromCharCodes(imageBytes.sublist(4, 8)) == 'ftyp') {
+                          final brand = String.fromCharCodes(imageBytes.sublist(8, 12));
+                          if (brand == 'avif' || brand == 'avis') {
+                            extension = 'avif';
+                            mimeType = 'image/avif';
+                          } else {
+                            extension = brand == 'mif1' ? 'heif' : 'heic';
+                            mimeType = brand == 'mif1' ? 'image/heif' : 'image/heic';
+                          }
+                        }
                         final safeUtr = utr.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
                         final savedUri = await const MethodChannel('battle_arena/gallery').invokeMethod<String>(
                           'saveImageToGallery',
                           {
-                            'bytes': base64Decode(base64String),
+                            'bytes': imageBytes,
                             'fileName': 'BattleArena_Deposit_${safeUtr}_${DateTime.now().millisecondsSinceEpoch}.${extension}',
                             'mimeType': mimeType,
                           },
