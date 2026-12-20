@@ -194,7 +194,7 @@ test('referral statistics always retain all three metric cards and allow authent
   assert.match(main, /_buildReferralMetric\("TODAY'S REFERRALS"/);
   assert.match(main, /_buildReferralMetric\('COINS EARNED'/);
   assert.doesNotMatch(main, /if \(stats\.hasError\) \{[\s\S]{0,220}Referral statistics are temporarily unavailable/);
-  const statsBlock = worker.slice(worker.indexOf('async function getReferralStats'), worker.indexOf('async function submitDeposit'));
+  const statsBlock = workerOperations.slice(worker.indexOf('async function getReferralStats'), worker.indexOf('async function submitDeposit'));
   assert.match(statsBlock, /claims\?\.sub !== uid/);
   assert.doesNotMatch(statsBlock, /player\(claims\)/);
 });
