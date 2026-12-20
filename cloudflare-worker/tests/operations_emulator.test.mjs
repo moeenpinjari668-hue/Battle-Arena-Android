@@ -308,7 +308,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(leaderboardBackfill.ok, true);
   assert.ok(leaderboardBackfill.scanned >= 3);
   assert.equal(leaderboardBackfill.completed, true);
-  assert.equal((await read("settings", "leaderboard_backfill_v1")).data.status, "COMPLETED");
+  assert.equal((await read("settings", "leaderboard_backfill_v2")).data.status, "COMPLETED");
   const legacyBoard = await db.query("leaderboard", { limit: 20 });
   assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
   assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));
@@ -686,14 +686,14 @@ test("leaderboard backfill paginates beyond 100 users and completes without an e
   const first = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
   assert.equal(first.scanned, 100);
   assert.equal(first.hasMore, true);
-  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v1", {
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
     leaseUntil: new Date(Date.now() - 1000),
   }, { merge: true })]);
 
   const second = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
   assert.equal(second.scanned, 100);
   assert.equal(second.hasMore, true);
-  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v1", {
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
     leaseUntil: new Date(Date.now() - 1000),
   }, { merge: true })]);
 
@@ -703,7 +703,7 @@ test("leaderboard backfill paginates beyond 100 users and completes without an e
   assert.equal(third.hasMore, false);
   const board = await db.query("leaderboard", { limit: 300 });
   assert.equal(board.length, 205);
-  const marker = await db.get("settings", "leaderboard_backfill_v1");
+  const marker = await db.get("settings", "leaderboard_backfill_v2");
   assert.equal(marker.data.status, "COMPLETED");
   assert.equal(marker.data.scannedTotal, 205);
 });
