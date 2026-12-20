@@ -505,7 +505,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     status: "PENDING", scheduledAt: roomSchedule, notifiedUserIds: [],
   });
   const roomResult = await processRoomReady(db, Date.now());
-  assert.equal(roomResult.done, true);
+  assert.equal(roomResult.completed, 1);
   assert.equal((await read("notifications", "ROOM-READY-m-room-ready-test-player-1")).exists, true);
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-1")).data.userIds[0], "player-1");
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-2")).exists, true);
