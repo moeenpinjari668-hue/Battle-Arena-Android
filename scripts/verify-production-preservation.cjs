@@ -353,6 +353,8 @@ async function main() {
       before.usersWithTotalWonCoinsField !== after.usersWithTotalWonCoinsField ||
       JSON.stringify(before.configuredAdminIdentityAudit || {}) !== JSON.stringify(after.configuredAdminIdentityAudit || {}) ||
       JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
+      JSON.stringify(before.allMatchCapacity || []) !== JSON.stringify(after.allMatchCapacity || []) ||
+      JSON.stringify(before.walletMismatchLedger || []) !== JSON.stringify(after.walletMismatchLedger || []) ||
       (before.authAdminClaimAudit === "available" && (
         before.authAdminClaimCount !== after.authAdminClaimCount ||
         before.adminProfileWithoutClaimCount !== after.adminProfileWithoutClaimCount ||
