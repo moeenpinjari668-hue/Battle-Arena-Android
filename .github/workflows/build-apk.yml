@@ -215,7 +215,7 @@ jobs:
           body: |
             Battle Arena Android v1.0.6.
             Includes exact Duo BR/Clash Squad 2v2 slot enforcement, referral-code repair,
-            leaderboard pagination and production safety diagnostics.
+            leaderboard pagination, three-card referral statistics and remembered match IGN/Game UID.
           files: build/app/outputs/flutter-apk/app-release.apk
           draft: false
           prerelease: false
