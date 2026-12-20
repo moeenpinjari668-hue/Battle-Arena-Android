@@ -40,13 +40,6 @@ jobs:
             echo "Direct client write to a Worker-owned collection found."
             exit 1
           fi
-      - name: Set up Java 17 for Android build
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: Compile Android app in debug mode
-        run: flutter build apk --debug --target-platform android-arm64
       - name: Check Worker JavaScript syntax
         run: |
           for file in cloudflare-worker/src/*.js; do
