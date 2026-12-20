@@ -607,3 +607,48 @@ test("existing profiles receive a safe referral code repair without overwriting 
   assert.equal((await db.get("referral_codes", "TAKEN-CODE")).data.uid, "another-player");
   assert.equal((await db.get("referral_codes", conflict.referralCode)).data.uid, "legacy-conflict");
 });
+
+
+test("adminCreateMatch enforces exactly four slots for Duo BR and Clash Squad 2v2", { skip: !host, timeout: 30_000 }, async () => {
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const adminClaims = { sub: "admin-slot-test", admin: true };
+  const future = new Date(Date.now() + 60 * 60 * 1000);
+  const base = {
+    title: "Duo BR Full Map Tournament",
+    mode: "DUO BR FULL MAP TOURNAMENT",
+    map: "Bermuda Full Map",
+    matchTime: "Today, 01:00 PM",
+    scheduledAt: future,
+    entryFee: 0,
+    prizePool: 100,
+    perKill: 5,
+  };
+  const created = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base, matchId: "m-duo-default",
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await db.get("matches", "m-duo-default")).data.totalSlots, 4);
+
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+      ...base, matchId: "m-duo-invalid", totalSlots: 8,
+    }),
+    (error) => error.status === 400 && /exactly four slots/.test(error.message),
+  );
+  assert.equal((await db.get("matches", "m-duo-invalid")).exists, false);
+
+  const clash = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base,
+    matchId: "m-cs2v2-default",
+    title: "Clash Squad 2v2 Tournament",
+    mode: "CLASH SQUAD 2V2 TOURNAMENT",
+    totalSlots: 4,
+  });
+  assert.equal(clash.ok, true);
+  assert.equal((await db.get("matches", "m-cs2v2-default")).data.totalSlots, 4);
+});
