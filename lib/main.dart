@@ -8125,11 +8125,24 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
             icon: const Icon(Icons.refresh, color: AppColors.cyan),
             onPressed: () async {
               try {
-                final result = await SecureBackend.instance.adminBackfillLeaderboard();
+                var result = <String, dynamic>{};
+                for (var page = 0; page < 25; page++) {
+                  result = await SecureBackend.instance.adminBackfillLeaderboard();
+                  if (result['alreadyRunning'] == true ||
+                      result['alreadyCompleted'] == true ||
+                      result['hasMore'] != true) {
+                    break;
+                  }
+                }
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(result['alreadyRunning'] == true ? 'Leaderboard rebuild is already running.' : result['alreadyCompleted'] == true ? 'Leaderboard is already up to date.' : 'Leaderboard refreshed: ${result['written'] ?? 0} players.')),
-                  );
+                  final message = result['alreadyRunning'] == true
+                      ? 'Leaderboard rebuild is already running.'
+                      : result['alreadyCompleted'] == true
+                          ? 'Leaderboard is already up to date.'
+                          : result['hasMore'] == true
+                              ? 'Leaderboard rebuild paused; run again to continue.'
+                              : 'Leaderboard refreshed: ${result['writtenTotal'] ?? result['written'] ?? 0} players.';
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
                 }
               } catch (error) {
                 if (context.mounted) {
@@ -8657,8 +8670,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             child: StreamBuilder<QuerySnapshot>(
               stream: FirebaseFirestore.instance.collection('leaderboard').snapshots(),
               builder: (context, snapshot) {
+                if (snapshot.hasError) {
+                  return Center(child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text('Leaderboard could not be loaded: ${snapshot.error}', style: const TextStyle(color: AppColors.textSecondary)),
+                  ));
+                }
                 if (!snapshot.hasData) return const Center(child: PremiumLoadingView(compact: true));
-                
+
                 List<LeaderboardEntry> realList = [];
                 for (var doc in snapshot.data!.docs) {
                   final data = doc.data() as Map<String, dynamic>;
