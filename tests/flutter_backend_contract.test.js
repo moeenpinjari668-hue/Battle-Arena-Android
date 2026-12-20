@@ -130,3 +130,18 @@ test('four-slot Duo BR and Clash Squad matches queue low-slot notifications', ()
   const worker = read('cloudflare-worker/src/operations.js');
   assert.match(worker, /capacity === 4 \? \[2, 1\]/);
 });
+
+
+test('referral UI never displays or shares a fabricated fallback code', () => {
+  assert.doesNotMatch(main, /String referralCode = 'ARENA2026'/);
+  assert.match(main, /final hasReferralCode = referralCode\.isNotEmpty/);
+  assert.match(main, /onPressed: hasReferralCode \?/);
+});
+
+test('legacy profile ensureProfile repairs missing referral-code mappings idempotently', () => {
+  const profile = read('cloudflare-worker/src/profile.js');
+  assert.match(profile, /stored\.myReferralCode/);
+  assert.match(profile, /db\.createWrite\("referral_codes", repairedCode/);
+  assert.match(profile, /referralCodeRepaired/);
+  assert.match(profile, /candidateSnap\.data\.uid === uid/);
+});
