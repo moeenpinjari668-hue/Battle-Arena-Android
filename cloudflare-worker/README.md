@@ -4,7 +4,7 @@
 
 This Worker is the Firebase Spark-compatible backend for Battle Arena. Flutter calls the Worker with a Firebase Authentication ID token. The Worker verifies the token, checks the Firebase Admin custom claim for privileged operations, and uses a Cloudflare Worker secret to access Firestore REST and Firebase Cloud Messaging HTTP v1.
 
-Firebase Cloud Functions are not required by this architecture. The Worker and its one-minute Cron replace the Firestore-trigger behavior.
+Firebase Cloud Functions are not required by this architecture. The Worker and its one-minute Cron replace the Firestore-trigger behavior. The existing Cloudflare Queue consumer remains wired for queued room-ready player notifications.
 
 ## Implemented API surface
 
@@ -19,12 +19,12 @@ Admin routes require the verified Firebase custom claim `admin: true`. Player ro
 
 ## Firestore-trigger replacement
 
-The Worker Cron runs every minute and processes bounded batches:
+The Worker Cron runs every minute and processes bounded batches, while the configured Queue consumer handles queued room-ready push deliveries:
 
 1. Push jobs use transactional claims and deterministic job IDs to reduce duplicate delivery. Ambiguous transport failures are marked `FAILED_REVIEW` rather than automatically resent.
 2. Match creation and rescheduling write durable `match_start_jobs` outbox records. Cron creates start-soon notices when the match enters its configured lead window.
 3. Join operations create threshold-based low-slot notices. Cancellation refunds use refund markers and Firestore update-time preconditions.
-4. Room-secret updates create `room_ready_jobs`; Cron creates notices when the room-access window opens. Room ID/password are not placed in push payloads.
+4. Room-secret updates create `room_ready_jobs`; Cron creates notices when the room-access window opens. The Queue consumer processes room-ready delivery messages with deterministic per-match/player delivery markers. Room ID/password are not placed in push payloads.
 5. Profile creation, result settlement and block/unblock operations maintain the public leaderboard projection.
 
 Large notification fan-outs are processed over multiple Cron cycles to stay within bounded per-invocation work. See source and tests for exact limits and state transitions.
@@ -42,7 +42,7 @@ Large notification fan-outs are processed over multiple Cron cycles to stay with
 
 The deployment workflow is `.github/workflows/deploy-cloudflare-worker.yml`. It validates the GitHub secrets, syncs `FIREBASE_SERVICE_ACCOUNT` to the Worker, deploys with Wrangler, and checks `/ready` for Firestore reachability.
 
-The latest recorded deployment attempt reached credential validation but failed while syncing the Firebase service-account secret because Cloudflare returned `Invalid access token` (error code `9109`). The Worker deploy and live readiness check were therefore skipped. A valid Cloudflare API token with permission to manage Workers and Worker secrets is required before retrying this workflow.
+The latest deployment attempt successfully authenticated to Cloudflare and uploaded the Firebase service-account secret, but Worker version creation failed because an existing Queue consumer had no corresponding `queue()` handler. The Worker source now exports that handler and delegates messages to the existing idempotent room-ready delivery processor. The deployment must still pass its live `/ready` check before production cutover.
 
 Firebase production rules/indexes deployment is handled separately by `.github/workflows/deploy-firebase-production.yml`. That workflow deploys Firestore rules and indexes only; it does not deploy Cloud Functions or modify application collections. It must run successfully before claiming production rules/indexes are deployed.
 
@@ -56,7 +56,7 @@ These code-level protections do not prove that production data is unchanged or c
 
 ## Free-tier constraints
 
-This design avoids Firebase Cloud Functions and Cloudflare Queues, but it is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is intentionally bounded per Cron invocation; large jobs take multiple cycles.
+This design avoids Firebase Cloud Functions, but uses a configured Cloudflare Queue consumer for room-ready push delivery. It is not unlimited. Cloudflare Worker request/Cron quotas, Firestore quotas and FCM rate limits still apply. Push delivery is intentionally bounded per Cron invocation; large jobs take multiple cycles.
 
 ## Validation
 
