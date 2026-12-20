@@ -1595,7 +1595,7 @@ async function adminUpdateMatch(db, claims, input) {
       userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId, cancelledAt: null,
     }));
   }
-  await db.commit(writes);
+  if (writes.length) await db.commit(writes);
   if (rescheduled) {
     const entries = await db.query("match_entries", queryEq("matchId", id, 300));
     const joined = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
