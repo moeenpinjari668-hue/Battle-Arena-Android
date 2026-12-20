@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - bugfix/leaderboard-backfill-v3
   workflow_run:
     workflows:
       - Deploy Battle Arena Cloudflare Worker
