@@ -27,9 +27,10 @@ async function snapshot() {
     counts[name] = await count(db.collection(name));
   }));
 
-  const [matchSnapshot, entrySnapshot] = await Promise.all([
+  const [matchSnapshot, entrySnapshot, leaderboardSnapshot] = await Promise.all([
     db.collection("matches").get(),
     db.collection("match_entries").get(),
+    db.collection("leaderboard").get(),
   ]);
   const entriesByMatch = new Map();
   for (const entry of entrySnapshot.docs) {
@@ -39,15 +40,12 @@ async function snapshot() {
     entriesByMatch.get(matchId).push(entry.data());
   }
   const normalizeMode = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const groupedMatchCapacity = matchSnapshot.docs.flatMap((doc) => {
+  const allMatchCapacity = matchSnapshot.docs.map((doc) => {
     const match = doc.data();
-    const mode = normalizeMode(match.mode), title = normalizeMode(match.title);
-    if (!["duobrfullmaptournament", "clashsquad2v2tournament"].includes(mode) &&
-        !["duobrfullmaptournament", "clashsquad2v2tournament"].includes(title)) return [];
     const entries = entriesByMatch.get(doc.id) || [];
     const slots = [...new Set(entries.map((row) => Number(row.slot))
       .filter((slot) => Number.isInteger(slot) && slot > 0))].sort((a, b) => a - b);
-    return [{
+    return {
       matchId: doc.id,
       title: String(match.title || ""),
       mode: String(match.mode || ""),
@@ -61,8 +59,32 @@ async function snapshot() {
       capacityValid: Number(match.totalSlots || 0) === 4 &&
         Number(match.filledSlots || 0) === slots.length && slots.length <= 4 &&
         (!slots.length || slots[slots.length - 1] <= 4),
-    }];
+    };
   }).sort((a, b) => a.matchId.localeCompare(b.matchId));
+  const groupedMatchCapacity = allMatchCapacity.filter((match) => {
+    const mode = normalizeMode(match.mode), title = normalizeMode(match.title);
+    return [mode, title].some((key) =>
+      (key.includes("duobr") && key.includes("fullmap")) ||
+      (key.includes("clashsquad") && key.includes("2v2"))
+    );
+  });
+  const leaderboardStats = {
+    count: leaderboardSnapshot.size,
+    withTotalKills: leaderboardSnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "totalKills")).length,
+    nonzeroTotalKills: leaderboardSnapshot.docs.filter((doc) => Number(doc.get("totalKills") || 0) > 0).length,
+    totalKillsSum: leaderboardSnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("totalKills") || 0), 0),
+    maxTotalKills: leaderboardSnapshot.docs.reduce((max, doc) => Math.max(max, Number(doc.get("totalKills") || 0)), 0),
+    withTotalWonCoins: leaderboardSnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "totalWonCoins")).length,
+    nonzeroTotalWonCoins: leaderboardSnapshot.docs.filter((doc) => Number(doc.get("totalWonCoins") || 0) > 0).length,
+    totalWonCoinsSum: leaderboardSnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("totalWonCoins") || 0), 0),
+    maxTotalWonCoins: leaderboardSnapshot.docs.reduce((max, doc) => Math.max(max, Number(doc.get("totalWonCoins") || 0)), 0),
+  };
+  const matchEntryStats = {
+    count: entrySnapshot.size,
+    withKills: entrySnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "kills")).length,
+    nonzeroKills: entrySnapshot.docs.filter((doc) => Number(doc.get("kills") || 0) > 0).length,
+    totalKills: entrySnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("kills") || 0), 0),
+  };
 
   // Scan users in bounded pages instead of using a multi-field aggregate query.
   // This avoids requiring a new composite index solely for the audit.
