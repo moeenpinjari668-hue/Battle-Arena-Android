@@ -313,6 +313,10 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const legacyBoard = await db.query("leaderboard", { limit: 20 });
   assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
   assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));
+  // Each settled participant has mirrored slot/user match_entries documents.
+  // Backfill must count one result per match+user, not double the statistics.
+  assert.equal((await read("users", "player-1")).data.totalKills, 5);
+  assert.equal((await read("users", "player-1")).data.totalWonCoins, 10);
 
   await seed("settings", "battle_arena_analytics", { totalPrizeDistributed: 2 });
   await seed("passbook", "BACKFILL_WIN_1", { userId: "player-1", type: "MATCH_WON", amount: 12, createdAt: new Date(now - 86400000) });
