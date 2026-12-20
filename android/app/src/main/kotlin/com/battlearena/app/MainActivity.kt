@@ -26,7 +26,7 @@ class MainActivity : FlutterActivity() {
                     "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"
                 )
                 if (bytes == null || bytes.isEmpty() || fileName.isNullOrBlank() ||
-                    mimeType !in supportedImageTypes) {
+                    (mimeType == null || mimeType !in supportedImageTypes)) {
                     result.error("INVALID_IMAGE", "Image data is missing or invalid.", null)
                     return@setMethodCallHandler
                 }
