@@ -707,3 +707,52 @@ test("leaderboard backfill paginates beyond 100 users and completes without an e
   assert.equal(marker.data.status, "COMPLETED");
   assert.equal(marker.data.scannedTotal, 205);
 });
+
+
+test("scheduler processes multiple due match-start and room-ready jobs in one cron pass", { skip: !host, timeout: 60_000 }, async () => {
+  const isolatedProjectId = projectId + "-scheduler-batch";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const now = Date.now();
+  const scheduledAt = new Date(now + 4 * 60 * 1000);
+  const writes = [];
+  for (let i = 1; i <= 3; i++) {
+    const id = "batch-match-" + i;
+    writes.push(
+      db.createWrite("matches", id, {
+        title: "Batch Match " + i, mode: "DUO BR FULL MAP TOURNAMENT",
+        status: "UPCOMING", scheduledAt, totalSlots: 4, filledSlots: 1,
+      }),
+      db.createWrite("match_start_jobs", id, {
+        matchId: id, status: "PENDING", scheduledAt,
+        notifyAt: new Date(now - 60_000),
+      }),
+      db.createWrite("room_ready_jobs", id, {
+        matchId: id, status: "PENDING", scheduledAt, notifiedUserIds: [],
+      }),
+      db.createWrite("match_secrets", id, { roomId: "ROOM-" + i, roomPassword: "PASS-" + i }),
+      db.createWrite("match_entries", id + "__player", { matchId: id, userId: "batch-player-" + i, slot: 1 }),
+    );
+  }
+  await db.commit(writes);
+
+  const startSummary = await processMatchStartJobs(db, now);
+  assert.equal(startSummary.scanned, 3);
+  assert.equal(startSummary.notices, 3);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await db.get("push_notifications", "MATCH-START-batch-match-" + i + "-" + scheduledAt.getTime())).exists, true);
+  }
+
+  const roomSummary = await processRoomReady(db, now);
+  assert.equal(roomSummary.scanned, 3);
+  assert.equal(roomSummary.queued, 3);
+  assert.equal(roomSummary.completed, 3);
+  for (let i = 1; i <= 3; i++) {
+    const id = "batch-match-" + i;
+    assert.equal((await db.get("room_ready_jobs", id)).data.status, "COMPLETED");
+    assert.equal((await db.get("push_notifications", "ROOM-READY-" + id + "-batch-player-" + i)).exists, true);
+  }
+});
