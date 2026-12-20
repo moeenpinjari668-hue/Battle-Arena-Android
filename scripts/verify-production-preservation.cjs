@@ -5,6 +5,7 @@ const { getFirestore, FieldPath } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 
 const PROJECT_ID = "moeen-3fe9f";
+const CONFIGURED_ADMIN_EMAIL = "adminpanel95841620@gmail.com";
 const uidHash = (uid) => crypto.createHash("sha256").update(String(uid)).digest("hex").slice(0, 12);
 const COLLECTIONS = [
   "matches", "match_entries", "match_roster", "leaderboard",
@@ -69,6 +70,8 @@ async function snapshot() {
   let referralCodeProfileCount = 0, referralCodeMissingCount = 0;
   const walletMismatchUsers = [];
   const adminProfileUidHashes = [];
+  let configuredAdminProfileFound = false;
+  let configuredAdminProfileFlag = false;
   let walletMismatchNet = 0, walletMismatchAbsTotal = 0, cursor = null;
   const adminProfileUids = new Set();
   while (true) {
@@ -79,6 +82,10 @@ async function snapshot() {
     for (const doc of page.docs) {
       const user = doc.data();
       userCount++;
+      if (String(user.email || "").toLowerCase() === CONFIGURED_ADMIN_EMAIL) {
+        configuredAdminProfileFound = true;
+        configuredAdminProfileFlag = user.role === "admin" || user.isAdmin === true;
+      }
       if (user.role === "admin") adminRoleCount++;
       if (user.isAdmin === true) adminFlagCount++;
       if (user.role === "admin" || user.isAdmin === true) {
@@ -146,6 +153,8 @@ async function snapshot() {
   let adminProfileWithoutClaimUidHashes = [];
   let authClaimWithoutProfileUidHashes = [];
   let authAdminUidHashes = [];
+  let configuredAdminAuthUserFound = false;
+  let configuredAdminAuthHasClaim = false;
   try {
     let pageToken;
     authAdminClaimCount = 0;
@@ -153,6 +162,10 @@ async function snapshot() {
     do {
       const page = await getAuth(app).listUsers(1000, pageToken);
       for (const user of page.users) {
+        if (String(user.email || "").toLowerCase() === CONFIGURED_ADMIN_EMAIL) {
+          configuredAdminAuthUserFound = true;
+          configuredAdminAuthHasClaim = user.customClaims?.admin === true;
+        }
         if (user.customClaims?.admin === true) {
           authAdminClaimCount++;
           authAdminUids.add(user.uid);
@@ -193,6 +206,12 @@ async function snapshot() {
     groupedMatchCapacity,
     adminProfileUidHashes,
     authAdminUidHashes,
+    configuredAdminIdentityAudit: {
+      profileFound: configuredAdminProfileFound,
+      profileHasAdminFlag: configuredAdminProfileFlag,
+      authUserFound: configuredAdminAuthUserFound,
+      authHasAdminClaim: configuredAdminAuthHasClaim,
+    },
     adminProfileWithoutClaimUidHashes,
     authClaimWithoutProfileUidHashes,
     adminRoleCount,
@@ -228,6 +247,7 @@ async function main() {
       groupedMatchCapacity: data.groupedMatchCapacity,
       adminProfileUidHashes: data.adminProfileUidHashes,
       authAdminUidHashes: data.authAdminUidHashes,
+      configuredAdminIdentityAudit: data.configuredAdminIdentityAudit,
       adminProfileWithoutClaimUidHashes: data.adminProfileWithoutClaimUidHashes,
       authClaimWithoutProfileUidHashes: data.authClaimWithoutProfileUidHashes }, null, 2));
     return;
