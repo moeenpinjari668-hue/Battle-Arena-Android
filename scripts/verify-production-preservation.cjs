@@ -271,6 +271,12 @@ async function main() {
       before.walletMismatchCount !== after.walletMismatchCount ||
       before.walletMismatchNet !== after.walletMismatchNet ||
       before.walletMismatchAbsTotal !== after.walletMismatchAbsTotal ||
+      JSON.stringify(before.walletMismatchUsers || []) !== JSON.stringify(after.walletMismatchUsers || []) ||
+      before.referralCodeProfileCount !== after.referralCodeProfileCount ||
+      before.referralCodeMissingCount !== after.referralCodeMissingCount ||
+      before.usersWithTotalKillsField !== after.usersWithTotalKillsField ||
+      before.usersWithTotalWonCoinsField !== after.usersWithTotalWonCoinsField ||
+      JSON.stringify(before.configuredAdminIdentityAudit || {}) !== JSON.stringify(after.configuredAdminIdentityAudit || {}) ||
       JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
       (before.authAdminClaimAudit === "available" && (
         before.authAdminClaimCount !== after.authAdminClaimCount ||
