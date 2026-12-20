@@ -556,3 +556,54 @@ test("admin match capacity updates allow four-group slots but never cut off occu
   assert.equal(updated.ok, true);
   assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
 });
+
+
+test("existing profiles receive a safe referral code repair without overwriting another owner", { skip: !host, timeout: 30_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  await db.commit([
+    db.createWrite("users", "legacy-no-code", {
+      uid: "legacy-no-code", name: "Legacy Player", username: "LEGACY PLAYER",
+      role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("users", "legacy-unmapped", {
+      uid: "legacy-unmapped", name: "Old Code Player", username: "OLD CODE PLAYER",
+      myReferralCode: "OLD-CODE", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("users", "legacy-conflict", {
+      uid: "legacy-conflict", name: "Conflict User", username: "CONFLICT USER",
+      myReferralCode: "TAKEN-CODE", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("referral_codes", "TAKEN-CODE", { uid: "another-player" }),
+  ]);
+
+  const first = await createPlayerProfile(env, "legacy-no-code", { sub: "legacy-no-code" }, {
+    name: "Legacy Player", phone: "Not Provided",
+  });
+  assert.equal(first.created, false);
+  assert.match(first.referralCode, /^LEGACYPLAYER-[A-Z0-9]+$/);
+  assert.equal((await db.get("users", "legacy-no-code")).data.myReferralCode, first.referralCode);
+  assert.equal((await db.get("referral_codes", first.referralCode)).data.uid, "legacy-no-code");
+
+  const retry = await createPlayerProfile(env, "legacy-no-code", { sub: "legacy-no-code" }, {
+    name: "Legacy Player", phone: "Not Provided",
+  });
+  assert.equal(retry.referralCode, first.referralCode);
+
+  const unmapped = await createPlayerProfile(env, "legacy-unmapped", { sub: "legacy-unmapped" }, {
+    name: "Old Code Player", phone: "Not Provided",
+  });
+  assert.equal(unmapped.referralCode, "OLD-CODE");
+  assert.equal((await db.get("referral_codes", "OLD-CODE")).data.uid, "legacy-unmapped");
+
+  const conflict = await createPlayerProfile(env, "legacy-conflict", { sub: "legacy-conflict" }, {
+    name: "Conflict User", phone: "Not Provided",
+  });
+  assert.notEqual(conflict.referralCode, "TAKEN-CODE");
+  assert.equal((await db.get("referral_codes", "TAKEN-CODE")).data.uid, "another-player");
+  assert.equal((await db.get("referral_codes", conflict.referralCode)).data.uid, "legacy-conflict");
+});
