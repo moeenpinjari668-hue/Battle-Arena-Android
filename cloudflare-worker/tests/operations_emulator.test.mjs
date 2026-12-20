@@ -476,6 +476,11 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   const startNoticeId = "MATCH-START-m-start-notice-test-" + persistedStartSchedule.getTime();
   assert.equal((await read("notifications", startNoticeId)).exists, true);
   assert.equal((await read("push_notifications", startNoticeId)).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "PENDING");
+  assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.notifyAt.getTime(), persistedStartSchedule.getTime());
+  const noticeAtStart = await processMatchStartJobs(db, persistedStartSchedule.getTime() + 1000);
+  assert.equal(noticeAtStart.started, 1);
+  assert.equal((await read("matches", "m-start-notice-test")).data.status, "ONGOING");
   assert.equal((await read("match_start_jobs", "m-start-notice-test")).data.status, "COMPLETED");
 
   const roomSchedule = new Date(Date.now() + 2 * 60000);
