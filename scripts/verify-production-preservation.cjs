@@ -57,8 +57,9 @@ async function snapshot() {
       entryCount: entries.length,
       uniqueOccupiedSlots: slots.length,
       highestOccupiedSlot: slots.length ? slots[slots.length - 1] : 0,
+      filledSlotsMatchesUniqueSlots: Number(match.filledSlots || 0) === slots.length,
       capacityValid: Number(match.totalSlots || 0) === 4 &&
-        Number(match.filledSlots || 0) <= 4 && slots.length <= 4 &&
+        Number(match.filledSlots || 0) === slots.length && slots.length <= 4 &&
         (!slots.length || slots[slots.length - 1] <= 4),
     }];
   }).sort((a, b) => a.matchId.localeCompare(b.matchId));
