@@ -1371,8 +1371,10 @@ function normalizedMode(value) {
   return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 function requiresFourGroupedSlots(mode, title) {
-  const groupedModes = new Set(["duobrfullmaptournament", "clashsquad2v2tournament"]);
-  return groupedModes.has(normalizedMode(mode)) || groupedModes.has(normalizedMode(title));
+  return [normalizedMode(mode), normalizedMode(title)].some((key) =>
+    (key.includes("duobr") && key.includes("fullmap")) ||
+    (key.includes("clashsquad") && key.includes("2v2"))
+  );
 }
 function matchPayload(input, claims, { requireFuture = true } = {}) {
   const title = text(input.title, "match title", 120);
