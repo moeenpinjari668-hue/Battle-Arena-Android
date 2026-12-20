@@ -1366,6 +1366,13 @@ async function adminBackfillMatchSchedules(db, claims) {
   return { ok: true, scanned, updated, completed, hasMore };
 }
 
+function normalizedMode(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function requiresFourGroupedSlots(mode, title) {
+  const groupedModes = new Set(["duobrfullmaptournament", "clashsquad2v2tournament"]);
+  return groupedModes.has(normalizedMode(mode)) || groupedModes.has(normalizedMode(title));
+}
 function matchPayload(input, claims, { requireFuture = true } = {}) {
   const title = text(input.title, "match title", 120);
   const mode = text(input.mode, "game mode", 80);
@@ -1379,6 +1386,11 @@ function matchPayload(input, claims, { requireFuture = true } = {}) {
     if (!Number.isInteger(n) || n < min || n > max) fail(400, "Invalid " + field + ".");
     return n;
   };
+  const groupedMode = requiresFourGroupedSlots(mode, title);
+  const totalSlots = integer(input.totalSlots, "total slots", groupedMode ? 4 : 48, 1, 100);
+  if (groupedMode && totalSlots !== 4) {
+    fail(400, "Duo BR and Clash Squad 2v2 matches must use exactly four slots (two per group).");
+  }
   return {
     title, mode, map, matchTime, scheduledAt,
     version: text(input.version || "FF MAX", "version", 40),
@@ -1386,7 +1398,7 @@ function matchPayload(input, claims, { requireFuture = true } = {}) {
     entryFee: integer(input.entryFee, "entry fee", 20),
     prizePool: integer(input.prizePool, "prize pool", 100),
     perKill: integer(input.perKill, "per kill", 10),
-    totalSlots: integer(input.totalSlots, "total slots", 48, 1, 100),
+    totalSlots,
     updatedAt: stamp(), updatedBy: claims.sub,
   };
 }
