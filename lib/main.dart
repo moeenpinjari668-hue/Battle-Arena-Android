@@ -8216,7 +8216,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
           final claims=snap.data!.docs.map((d)=>d.data()).toList();
           final countToday=claims.where((d){final v=d['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
-          final bonus=claims.fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
+          final bonus=claims.where((d)=>(d['status']??'').toString().toUpperCase()=='REWARDED').fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
           return Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus • total / today count'),trailing:Text('${bonus.toStringAsFixed(0)} / $countToday',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
         },
       ),
