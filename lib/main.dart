@@ -4769,7 +4769,7 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
     }
   }
 
-  void _joinPositionDialog(int slotNumber, String positionLabel) {
+  Future<void> _joinPositionDialog(int slotNumber, String positionLabel) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
       showCustomDialog(
@@ -4782,11 +4782,14 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
       return;
     }
 
-    final ignCtrl = TextEditingController();
-    final uidCtrl = TextEditingController();
+    final prefs = await SharedPreferences.getInstance();
+    final ignKey = 'battle_arena_last_ign_${user.uid}';
+    final uidKey = 'battle_arena_last_game_uid_${user.uid}';
+    final ignCtrl = TextEditingController(text: prefs.getString(ignKey) ?? '');
+    final uidCtrl = TextEditingController(text: prefs.getString(uidKey) ?? '');
     _acceptRules = false;
 
-    showModalBottomSheet(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -4966,6 +4969,10 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
                             slot: slotNumber,
                             position: positionLabel,
                           );
+                          // Remember the latest successfully used game identity for
+                          // this signed-in account. Both fields remain editable next time.
+                          await prefs.setString(ignKey, ign);
+                          await prefs.setString(uidKey, uidVal);
 
                           await _scheduleMatchNotifications(widget.match);
                           if (!mounted) return;
@@ -5032,6 +5039,8 @@ class _SelectPositionScreenState extends State<SelectPositionScreen> {
         );
       },
     );
+    ignCtrl.dispose();
+    uidCtrl.dispose();
   }
 
   @override
@@ -8865,16 +8874,16 @@ class EarnScreen extends StatelessWidget {
                     final total = (data['totalReferrals'] as num?)?.toInt() ?? 0;
                     final today = (data['todayReferrals'] as num?)?.toInt() ?? 0;
                     final coins = (data['coinsEarned'] as num?)?.toInt() ?? 0;
-                    if (stats.hasError) {
-                      return const Text('Referral statistics are temporarily unavailable.',
-                        style: TextStyle(color: AppColors.textMuted, fontSize: 11));
-                    }
+                    final loading = stats.connectionState == ConnectionState.waiting;
+                    final totalLabel = stats.hasError ? '—' : (loading ? '…' : total.toString());
+                    final todayLabel = stats.hasError ? '—' : (loading ? '…' : today.toString());
+                    final coinsLabel = stats.hasError ? '—' : (loading ? '…' : coins.toString());
                     return Row(children: [
-                      Expanded(child: _buildReferralMetric('TOTAL REFERRALS', total.toString(), AppColors.cyan)),
+                      Expanded(child: _buildReferralMetric('TOTAL REFERRALS', totalLabel, AppColors.cyan)),
                       const SizedBox(width: 8),
-                      Expanded(child: _buildReferralMetric("TODAY'S REFERRALS", today.toString(), AppColors.gold)),
+                      Expanded(child: _buildReferralMetric("TODAY'S REFERRALS", todayLabel, AppColors.gold)),
                       const SizedBox(width: 8),
-                      Expanded(child: _buildReferralMetric('COINS EARNED', coins.toString(), AppColors.green)),
+                      Expanded(child: _buildReferralMetric('COINS EARNED', coinsLabel, AppColors.green)),
                     ]);
                   },
                 ),
