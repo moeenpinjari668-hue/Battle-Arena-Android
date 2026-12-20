@@ -124,3 +124,9 @@ test('public match roster never exposes player UID or game UID in settlement wri
     assert.ok(!write.includes('gameUid:'), 'Public roster must not contain gameUid.');
   }
 });
+
+
+test('four-slot Duo BR and Clash Squad matches queue low-slot notifications', () => {
+  const worker = read('cloudflare-worker/src/operations.js');
+  assert.match(worker, /capacity === 4 \? \[2, 1\]/);
+});
