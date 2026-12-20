@@ -1117,6 +1117,22 @@ function cursorQuery(collection, filters, cursor, limit = 400, orderByName = tru
 function docReference(db, collection, id) {
   return "projects/" + db.projectId + "/databases/(default)/documents/" + collection + "/" + id;
 }
+async function queryAllRowsByDocumentName(db, collection, filters, pageSize = 400, maxPages = 25) {
+  const rows = [];
+  let cursor = null;
+  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
+    const page = await db.query(collection, cursorQuery(
+      collection,
+      filters,
+      cursor ? docReference(db, collection, cursor) : null,
+      pageSize,
+    ));
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+    cursor = page[page.length - 1].id;
+  }
+  fail(503, "Leaderboard source data exceeds the safe backfill scan limit; no partial statistics were written.");
+}
 function parseLegacyMatchSchedule(matchTime, createdAt) {
   const value = String(matchTime || "").trim();
   const time = /(\d{1,2})[:.](\d{2})\s*([ap]m)?/i.exec(value);
@@ -1156,7 +1172,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  const markerId = "leaderboard_backfill_v2";
+  const markerId = "leaderboard_backfill_v3";
   const lock = await transaction(db, async (tx) => {
     const snapshot = await db.get("settings", markerId, tx);
     const marker = snapshot.data || {};
@@ -1179,6 +1195,46 @@ async function adminBackfillLeaderboard(db, claims) {
   if (lock.result.skip === "completed") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyCompleted: true, hasMore: false };
   if (lock.result.skip === "running") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyRunning: true, hasMore: true };
 
+  const [entryRows, winRows] = await Promise.all([
+    queryAllRowsByDocumentName(db, "match_entries"),
+    queryAllRowsByDocumentName(db, "passbook", queryEq("type", "MATCH_WON", 400).where),
+  ]);
+  const killsByUser = new Map();
+  const prizeByUser = new Map();
+  // joinMatch stores a slot row and a user-index row for the same participant.
+  // Collapse those mirrors by matchId+userId before aggregating, otherwise
+  // every settled match would count the same kills and prize twice.
+  const resultByMatchUser = new Map();
+  for (const entry of entryRows) {
+    const uid = String(entry.data.userId || "");
+    const matchId = String(entry.data.matchId || "");
+    if (!uid || !matchId) continue;
+    const kills = Number(entry.data.kills || 0);
+    const prize = Number(entry.data.prizeWon || 0);
+    const key = matchId + "|" + uid;
+    const previous = resultByMatchUser.get(key) || { uid, kills: 0, prize: 0 };
+    resultByMatchUser.set(key, {
+      uid,
+      kills: Number.isFinite(kills) && kills > previous.kills ? kills : previous.kills,
+      prize: Number.isFinite(prize) && prize > previous.prize ? prize : previous.prize,
+    });
+  }
+  for (const result of resultByMatchUser.values()) {
+    if (result.kills > 0) killsByUser.set(result.uid, (killsByUser.get(result.uid) || 0) + result.kills);
+    if (result.prize > 0) prizeByUser.set(result.uid, (prizeByUser.get(result.uid) || 0) + result.prize);
+  }
+  const wonByUser = new Map();
+  for (const row of winRows) {
+    const uid = String(row.data.userId || "");
+    const amount = Number(row.data.amount || 0);
+    if (!uid || !Number.isFinite(amount) || amount <= 0) continue;
+    wonByUser.set(uid, (wonByUser.get(uid) || 0) + amount);
+  }
+  const statValue = (value) => {
+    const number = Number(value || 0);
+    return Number.isFinite(number) && number > 0 ? number : 0;
+  };
+
   let cursor = lock.result.cursor || null;
   let scanned = 0, written = 0, removed = 0, pages = 0, completed = false;
   const pageSize = 100;
@@ -1191,15 +1247,28 @@ async function adminBackfillLeaderboard(db, claims) {
     for (const row of pageRows) {
       scanned++;
       const user = row.data, id = await hash(row.id);
+      const existing = await db.get("leaderboard", id);
       if (user.isAdmin === true || user.role === "admin" || user.isBlocked === true) {
-        const existing = await db.get("leaderboard", id);
         if (existing.exists) { writes.push(db.deleteWrite("leaderboard", id)); removed++; }
       } else {
+        const totalKills = Math.max(
+          statValue(user.totalKills),
+          statValue(existing.data?.totalKills),
+          statValue(killsByUser.get(row.id)),
+        );
+        const totalWonCoins = Math.max(
+          statValue(user.totalWonCoins),
+          statValue(existing.data?.totalWonCoins),
+          statValue(wonByUser.get(row.id)),
+          statValue(prizeByUser.get(row.id)),
+        );
         writes.push(setMerge(db, "leaderboard", id, {
           displayName: String(user.username || user.name || "Player").slice(0, 80),
-          totalKills: Number(user.totalKills || 0), totalWonCoins: Number(user.totalWonCoins || 0),
-          updatedAt: stamp(),
+          totalKills, totalWonCoins, updatedAt: stamp(),
         }));
+        if (user.totalKills !== totalKills || user.totalWonCoins !== totalWonCoins) {
+          writes.push(db.updateWrite("users", row.id, { totalKills, totalWonCoins }, { merge: true }));
+        }
         written++;
       }
     }
@@ -1232,6 +1301,7 @@ async function adminBackfillLeaderboard(db, claims) {
     removedTotal: lock.result.removedTotal + removed,
   };
 }
+
 async function adminBackfillPrizeAnalytics(db, claims) {
   admin(claims);
   const lockResult = await transaction(db, async (tx) => {

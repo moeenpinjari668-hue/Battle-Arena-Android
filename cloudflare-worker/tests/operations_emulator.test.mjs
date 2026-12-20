@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { FirestoreRest } from "../src/firestore_rest.js";
 import { dispatchProtectedOperation, backfillRelativeResultTimes } from "../src/operations.js";
@@ -308,10 +309,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(leaderboardBackfill.ok, true);
   assert.ok(leaderboardBackfill.scanned >= 3);
   assert.equal(leaderboardBackfill.completed, true);
-  assert.equal((await read("settings", "leaderboard_backfill_v2")).data.status, "COMPLETED");
+  assert.equal((await read("settings", "leaderboard_backfill_v3")).data.status, "COMPLETED");
   const legacyBoard = await db.query("leaderboard", { limit: 20 });
   assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
   assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));
+  // Each settled participant has mirrored slot/user match_entries documents.
+  // Backfill must count one result per match+user, not double the statistics.
+  assert.equal((await read("users", "player-1")).data.totalKills, 5);
+  assert.equal((await read("users", "player-1")).data.totalWonCoins, 10);
 
   await seed("settings", "battle_arena_analytics", { totalPrizeDistributed: 2 });
   await seed("passbook", "BACKFILL_WIN_1", { userId: "player-1", type: "MATCH_WON", amount: 12, createdAt: new Date(now - 86400000) });
@@ -695,14 +700,14 @@ test("leaderboard backfill paginates beyond 100 users and completes without an e
   const first = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
   assert.equal(first.scanned, 100);
   assert.equal(first.hasMore, true);
-  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v3", {
     leaseUntil: new Date(Date.now() - 1000),
   }, { merge: true })]);
 
   const second = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
   assert.equal(second.scanned, 100);
   assert.equal(second.hasMore, true);
-  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v3", {
     leaseUntil: new Date(Date.now() - 1000),
   }, { merge: true })]);
 
@@ -712,7 +717,7 @@ test("leaderboard backfill paginates beyond 100 users and completes without an e
   assert.equal(third.hasMore, false);
   const board = await db.query("leaderboard", { limit: 300 });
   assert.equal(board.length, 205);
-  const marker = await db.get("settings", "leaderboard_backfill_v2");
+  const marker = await db.get("settings", "leaderboard_backfill_v3");
   assert.equal(marker.data.status, "COMPLETED");
   assert.equal(marker.data.scannedTotal, 205);
 });
@@ -764,4 +769,107 @@ test("scheduler processes multiple due match-start and room-ready jobs in one cr
     assert.equal((await db.get("room_ready_jobs", id)).data.status, "COMPLETED");
     assert.equal((await db.get("push_notifications", "ROOM-READY-" + id + "-batch-player-" + i)).exists, true);
   }
+});
+
+
+test("leaderboard backfill preserves existing stats and derives missing legacy stats from entries and passbook", { skip: !host, timeout: 60_000 }, async () => {
+  const isolatedProjectId = projectId + "-leaderboard-derived-stats";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: isolatedProjectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-leaderboard-derived-test", admin: true };
+  const hash = (uid) => createHash("sha256").update(uid).digest("hex");
+  const existingUid = "legacy-existing-board-user";
+  const derivedUid = "legacy-derived-only-user";
+  const currentUid = "current-stats-user";
+  const writes = [
+    db.createWrite("users", existingUid, {
+      uid: existingUid, username: "EXISTING BOARD USER", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("leaderboard", hash(existingUid), {
+      displayName: "EXISTING BOARD USER", totalKills: 12, totalWonCoins: 450,
+    }),
+    db.createWrite("match_entries", existingUid + "__m1", { userId: existingUid, matchId: "m1", kills: 3, prizeWon: 200 }),
+    db.createWrite("match_entries", existingUid + "__m2", { userId: existingUid, matchId: "m2", kills: 4, prizeWon: 300 }),
+    db.createWrite("passbook", "existing-win-1", { userId: existingUid, type: "MATCH_WON", amount: 200 }),
+    db.createWrite("passbook", "existing-win-2", { userId: existingUid, type: "MATCH_WON", amount: 300 }),
+
+    db.createWrite("users", derivedUid, {
+      uid: derivedUid, username: "DERIVED USER", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("match_entries", derivedUid + "__m1", { userId: derivedUid, matchId: "m1", kills: 5, prizeWon: 125 }),
+    db.createWrite("passbook", "derived-win-1", { userId: derivedUid, type: "MATCH_WON", amount: 125 }),
+
+    db.createWrite("users", currentUid, {
+      uid: currentUid, username: "CURRENT USER", role: "player", isAdmin: false, isBlocked: false,
+      totalKills: 20, totalWonCoins: 800,
+    }),
+    db.createWrite("leaderboard", hash(currentUid), {
+      displayName: "CURRENT USER", totalKills: 10, totalWonCoins: 500,
+    }),
+    db.createWrite("match_entries", currentUid + "__m1", { userId: currentUid, matchId: "m1", kills: 6, prizeWon: 300 }),
+    db.createWrite("passbook", "current-win-1", { userId: currentUid, type: "MATCH_WON", amount: 300 }),
+  ];
+  await db.commit(writes);
+
+  const result = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(result.completed, true);
+  const existingBoard = await db.get("leaderboard", hash(existingUid));
+  assert.equal(existingBoard.data.totalKills, 12);
+  assert.equal(existingBoard.data.totalWonCoins, 500);
+  const existingUser = await db.get("users", existingUid);
+  assert.equal(existingUser.data.totalKills, 12);
+  assert.equal(existingUser.data.totalWonCoins, 500);
+
+  const derivedBoard = await db.get("leaderboard", hash(derivedUid));
+  assert.equal(derivedBoard.data.totalKills, 5);
+  assert.equal(derivedBoard.data.totalWonCoins, 125);
+  const derivedUser = await db.get("users", derivedUid);
+  assert.equal(derivedUser.data.totalKills, 5);
+  assert.equal(derivedUser.data.totalWonCoins, 125);
+
+  const currentBoard = await db.get("leaderboard", hash(currentUid));
+  assert.equal(currentBoard.data.totalKills, 20);
+  assert.equal(currentBoard.data.totalWonCoins, 800);
+});
+
+test("leaderboard backfill paginates all source rows beyond one Firestore page", { skip: !host, timeout: 90_000 }, async () => {
+  const isolatedProjectId = projectId + "-leaderboard-source-pagination";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: isolatedProjectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-leaderboard-source-pagination", admin: true };
+  const uid = "source-pagination-player";
+  await db.commit([db.createWrite("users", uid, {
+    uid, username: "SOURCE PAGINATION PLAYER", role: "player", isAdmin: false, isBlocked: false,
+  })]);
+  for (let start = 0; start < 405; start += 200) {
+    const writes = [];
+    for (let i = start; i < Math.min(start + 200, 405); i++) {
+      writes.push(
+        db.createWrite("match_entries", uid + "__match-" + String(i).padStart(3, "0"), {
+          userId: uid, matchId: "match-" + i, kills: 1, prizeWon: 1,
+        }),
+        db.createWrite("passbook", "win-" + String(i).padStart(3, "0"), {
+          userId: uid, type: "MATCH_WON", amount: 1,
+        }),
+      );
+    }
+    await db.commit(writes);
+  }
+
+  const result = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(result.completed, true);
+  const user = await db.get("users", uid);
+  assert.equal(user.data.totalKills, 405);
+  assert.equal(user.data.totalWonCoins, 405);
+  const board = await db.get("leaderboard", createHash("sha256").update(uid).digest("hex"));
+  assert.equal(board.data.totalKills, 405);
+  assert.equal(board.data.totalWonCoins, 405);
 });

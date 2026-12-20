@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - bugfix/leaderboard-backfill-v3
   workflow_run:
     workflows:
       - Deploy Battle Arena Cloudflare Worker
@@ -195,6 +196,22 @@ jobs:
       - name: Build release APK for ARM32 and ARM64
         run: flutter build apk --release --target-platform android-arm,android-arm64
 
+      - name: Verify APK signature, package version, and supported ABIs
+        run: |
+          set -euo pipefail
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          AAPT="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.example.moeen.app' versionCode='12' versionName='1.6.4'"
+          unzip -Z1 "$APK" | grep -Fx "lib/armeabi-v7a/libapp.so"
+          unzip -Z1 "$APK" | grep -Fx "lib/arm64-v8a/libapp.so"
+          echo "Signed APK metadata and both required ARM ABIs verified."
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
@@ -204,13 +221,13 @@ jobs:
           retention-days: 14
 
       - name: Publish signed APK as GitHub release
-        if: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: build and publish Battle Arena v1.6.3 APK') }}"
+        if: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: build and publish Battle Arena v1.6.4 APK') }}"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.3
-          name: Battle Arena v1.6.3
+          tag_name: v1.6.4
+          name: Battle Arena v1.6.4
           body: |
-            Battle Arena Android v1.6.3.
+            Battle Arena Android v1.6.4.
             Includes exact Duo BR/Clash Squad 2v2 slot enforcement, referral-code repair,
             leaderboard pagination and production safety diagnostics.
           files: build/app/outputs/flutter-apk/app-release.apk

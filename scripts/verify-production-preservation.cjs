@@ -27,9 +27,10 @@ async function snapshot() {
     counts[name] = await count(db.collection(name));
   }));
 
-  const [matchSnapshot, entrySnapshot] = await Promise.all([
+  const [matchSnapshot, entrySnapshot, leaderboardSnapshot] = await Promise.all([
     db.collection("matches").get(),
     db.collection("match_entries").get(),
+    db.collection("leaderboard").get(),
   ]);
   const entriesByMatch = new Map();
   for (const entry of entrySnapshot.docs) {
@@ -39,15 +40,12 @@ async function snapshot() {
     entriesByMatch.get(matchId).push(entry.data());
   }
   const normalizeMode = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const groupedMatchCapacity = matchSnapshot.docs.flatMap((doc) => {
+  const allMatchCapacity = matchSnapshot.docs.map((doc) => {
     const match = doc.data();
-    const mode = normalizeMode(match.mode), title = normalizeMode(match.title);
-    if (!["duobrfullmaptournament", "clashsquad2v2tournament"].includes(mode) &&
-        !["duobrfullmaptournament", "clashsquad2v2tournament"].includes(title)) return [];
     const entries = entriesByMatch.get(doc.id) || [];
     const slots = [...new Set(entries.map((row) => Number(row.slot))
       .filter((slot) => Number.isInteger(slot) && slot > 0))].sort((a, b) => a - b);
-    return [{
+    return {
       matchId: doc.id,
       title: String(match.title || ""),
       mode: String(match.mode || ""),
@@ -61,8 +59,32 @@ async function snapshot() {
       capacityValid: Number(match.totalSlots || 0) === 4 &&
         Number(match.filledSlots || 0) === slots.length && slots.length <= 4 &&
         (!slots.length || slots[slots.length - 1] <= 4),
-    }];
+    };
   }).sort((a, b) => a.matchId.localeCompare(b.matchId));
+  const groupedMatchCapacity = allMatchCapacity.filter((match) => {
+    const mode = normalizeMode(match.mode), title = normalizeMode(match.title);
+    return [mode, title].some((key) =>
+      (key.includes("duobr") && key.includes("fullmap")) ||
+      (key.includes("clashsquad") && key.includes("2v2"))
+    );
+  });
+  const leaderboardStats = {
+    count: leaderboardSnapshot.size,
+    withTotalKills: leaderboardSnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "totalKills")).length,
+    nonzeroTotalKills: leaderboardSnapshot.docs.filter((doc) => Number(doc.get("totalKills") || 0) > 0).length,
+    totalKillsSum: leaderboardSnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("totalKills") || 0), 0),
+    maxTotalKills: leaderboardSnapshot.docs.reduce((max, doc) => Math.max(max, Number(doc.get("totalKills") || 0)), 0),
+    withTotalWonCoins: leaderboardSnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "totalWonCoins")).length,
+    nonzeroTotalWonCoins: leaderboardSnapshot.docs.filter((doc) => Number(doc.get("totalWonCoins") || 0) > 0).length,
+    totalWonCoinsSum: leaderboardSnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("totalWonCoins") || 0), 0),
+    maxTotalWonCoins: leaderboardSnapshot.docs.reduce((max, doc) => Math.max(max, Number(doc.get("totalWonCoins") || 0)), 0),
+  };
+  const matchEntryStats = {
+    count: entrySnapshot.size,
+    withKills: entrySnapshot.docs.filter((doc) => Object.prototype.hasOwnProperty.call(doc.data(), "kills")).length,
+    nonzeroKills: entrySnapshot.docs.filter((doc) => Number(doc.get("kills") || 0) > 0).length,
+    totalKills: entrySnapshot.docs.reduce((sum, doc) => sum + Number(doc.get("kills") || 0), 0),
+  };
 
   // Scan users in bounded pages instead of using a multi-field aggregate query.
   // This avoids requiring a new composite index solely for the audit.
@@ -72,6 +94,7 @@ async function snapshot() {
   let usersWithTotalKillsField = 0, usersWithTotalWonCoinsField = 0;
   let usersWithNonzeroTotalKills = 0, usersWithNonzeroTotalWonCoins = 0;
   const walletMismatchUsers = [];
+  const walletMismatchUidByHash = new Map();
   const adminProfileUidHashes = [];
   let configuredAdminProfileFound = false;
   let configuredAdminProfileFlag = false;
@@ -104,8 +127,10 @@ async function snapshot() {
         walletMismatchCount++;
         walletMismatchNet += walletDelta;
         walletMismatchAbsTotal += Math.abs(walletDelta);
+        const mismatchHash = uidHash(doc.id);
+        walletMismatchUidByHash.set(mismatchHash, doc.id);
         walletMismatchUsers.push({
-          uidHash: uidHash(doc.id),
+          uidHash: mismatchHash,
           depositBalance: Number(user.depositBalance || 0),
           winningBalance: Number(user.winningBalance || 0),
           systemBalance: Number(user.systemBalance || 0),
@@ -146,6 +171,37 @@ async function snapshot() {
   };
   const passbookTypeTotals = aggregateByType(passbookSnapshot);
   const walletOperationTypeTotals = aggregateByType(walletOperationSnapshot);
+  const passbookMatchWonRows = passbookSnapshot.docs.filter((doc) => String(doc.get("type") || "") === "MATCH_WON");
+  const passbookMatchWonStats = {
+    count: passbookMatchWonRows.length,
+    amountTotal: passbookMatchWonRows.reduce((sum, doc) => sum + Number(doc.get("amount") || 0), 0),
+    uniqueUsers: new Set(passbookMatchWonRows.map((doc) => String(doc.get("userId") || "")).filter(Boolean)).size,
+  };
+  const walletMismatchLedger = walletMismatchUsers.map((mismatch) => {
+    const uid = walletMismatchUidByHash.get(mismatch.uidHash);
+    const summarize = (docs) => {
+      const byType = {};
+      for (const doc of docs) {
+        const data = doc.data();
+        if (String(data.userId || data.uid || "") !== uid) continue;
+        const type = String(data.type || "UNKNOWN");
+        if (!byType[type]) byType[type] = { count: 0, amountTotal: 0 };
+        byType[type].count++;
+        const value = Number(data.amount ?? data.delta ?? 0);
+        if (Number.isFinite(value)) byType[type].amountTotal += value;
+      }
+      return byType;
+    };
+    const passbookByType = summarize(passbookSnapshot.docs);
+    const walletOperationsByType = summarize(walletOperationSnapshot.docs);
+    return {
+      uidHash: mismatch.uidHash,
+      passbookEntryCount: Object.values(passbookByType).reduce((sum, item) => sum + item.count, 0),
+      passbookByType,
+      walletOperationCount: Object.values(walletOperationsByType).reduce((sum, item) => sum + item.count, 0),
+      walletOperationsByType,
+    };
+  });
 
   // Custom claims are the actual Worker admin authorization source. Audit them
   // when the service account has Firebase Authentication read permission.
@@ -211,6 +267,11 @@ async function snapshot() {
     passbookTypeTotals,
     walletOperationTypeTotals,
     groupedMatchCapacity,
+    allMatchCapacity,
+    leaderboardStats,
+    matchEntryStats,
+    passbookMatchWonStats,
+    walletMismatchLedger,
     adminProfileUidHashes,
     authAdminUidHashes,
     configuredAdminIdentityAudit: {
@@ -256,6 +317,11 @@ async function main() {
       passbookTypeTotals: data.passbookTypeTotals,
       walletOperationTypeTotals: data.walletOperationTypeTotals,
       groupedMatchCapacity: data.groupedMatchCapacity,
+      allMatchCapacity: data.allMatchCapacity,
+      leaderboardStats: data.leaderboardStats,
+      matchEntryStats: data.matchEntryStats,
+      passbookMatchWonStats: data.passbookMatchWonStats,
+      walletMismatchLedger: data.walletMismatchLedger,
       adminProfileUidHashes: data.adminProfileUidHashes,
       authAdminUidHashes: data.authAdminUidHashes,
       configuredAdminIdentityAudit: data.configuredAdminIdentityAudit,
@@ -287,6 +353,8 @@ async function main() {
       before.usersWithTotalWonCoinsField !== after.usersWithTotalWonCoinsField ||
       JSON.stringify(before.configuredAdminIdentityAudit || {}) !== JSON.stringify(after.configuredAdminIdentityAudit || {}) ||
       JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
+      JSON.stringify(before.allMatchCapacity || []) !== JSON.stringify(after.allMatchCapacity || []) ||
+      JSON.stringify(before.walletMismatchLedger || []) !== JSON.stringify(after.walletMismatchLedger || []) ||
       (before.authAdminClaimAudit === "available" && (
         before.authAdminClaimCount !== after.authAdminClaimCount ||
         before.adminProfileWithoutClaimCount !== after.adminProfileWithoutClaimCount ||
