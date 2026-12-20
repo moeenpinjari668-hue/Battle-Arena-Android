@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { initializeApp, applicationDefault } = require("firebase-admin/app");
 const { getFirestore, FieldPath } = require("firebase-admin/firestore");
+const { getAuth } = require("firebase-admin/auth");
 
 const PROJECT_ID = "moeen-3fe9f";
 const COLLECTIONS = [
@@ -52,6 +53,25 @@ async function snapshot() {
     count(db.collection("deposit_requests").where("status", "==", "PENDING")),
     count(db.collection("withdrawals").where("status", "==", "PENDING")),
   ]);
+
+  // Custom claims are the actual Worker admin authorization source. Audit them
+  // when the service account has Firebase Authentication read permission.
+  let authAdminClaimCount = null;
+  let authAdminClaimAudit = "unavailable";
+  try {
+    let pageToken;
+    authAdminClaimCount = 0;
+    do {
+      const page = await getAuth(app).listUsers(1000, pageToken);
+      authAdminClaimCount += page.users.filter((user) => user.customClaims?.admin === true).length;
+      pageToken = page.pageToken;
+    } while (pageToken);
+    authAdminClaimAudit = "available";
+  } catch (error) {
+    console.log("Auth custom-claim audit unavailable: " + String(error?.code || error?.message || error).slice(0, 180));
+    authAdminClaimCount = null;
+  }
+
   await app.delete();
   return {
     projectId: PROJECT_ID,
@@ -60,6 +80,8 @@ async function snapshot() {
     walletTotals,
     adminRoleCount,
     adminFlagCount,
+    authAdminClaimCount,
+    authAdminClaimAudit,
     pendingDepositCount: pendingDeposits,
     pendingWithdrawalCount: pendingWithdrawals,
   };
@@ -88,7 +110,9 @@ async function main() {
       before.adminRoleCount !== after.adminRoleCount ||
       before.adminFlagCount !== after.adminFlagCount ||
       before.pendingDepositCount !== after.pendingDepositCount ||
-      before.pendingWithdrawalCount !== after.pendingWithdrawalCount;
+      before.pendingWithdrawalCount !== after.pendingWithdrawalCount ||
+      before.authAdminClaimAudit !== after.authAdminClaimAudit ||
+      (before.authAdminClaimAudit === "available" && before.authAdminClaimCount !== after.authAdminClaimCount);
     if (!changes.length && !changed) {
       console.log("PASS: tracked production counts, wallet aggregates, admin counts and pending-payment counts were unchanged during the deployment window.");
     } else {
