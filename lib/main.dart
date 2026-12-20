@@ -8793,7 +8793,9 @@ class EarnScreen extends StatelessWidget {
           final hasReferralCode = referralCode.isNotEmpty;
           final referralCodeLabel = hasReferralCode
               ? referralCode
-              : snapshot.hasError ? 'CODE UNAVAILABLE' : 'LOADING…';
+              : snapshot.connectionState == ConnectionState.waiting
+                  ? 'LOADING…'
+                  : 'CODE UNAVAILABLE';
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
