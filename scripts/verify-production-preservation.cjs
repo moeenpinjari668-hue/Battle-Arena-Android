@@ -270,14 +270,15 @@ async function main() {
       before.authAdminClaimAudit !== after.authAdminClaimAudit ||
       before.walletMismatchCount !== after.walletMismatchCount ||
       before.walletMismatchNet !== after.walletMismatchNet ||
-      before.walletMismatchAbsTotal !== after.walletMismatchAbsTotal ||\n      JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
+      before.walletMismatchAbsTotal !== after.walletMismatchAbsTotal ||
+      JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
       (before.authAdminClaimAudit === "available" && (
         before.authAdminClaimCount !== after.authAdminClaimCount ||
         before.adminProfileWithoutClaimCount !== after.adminProfileWithoutClaimCount ||
         before.authClaimWithoutProfileCount !== after.authClaimWithoutProfileCount
       ));
     if (!changes.length && !changed) {
-      console.log("PASS: tracked production counts, wallet totals, admin document flags and pending-payment counts were unchanged during the deployment window.");
+      console.log("PASS: tracked production counts, wallet totals, admin flags, grouped match capacities and pending-payment counts were unchanged during the deployment window.");
       if (before.authAdminClaimAudit !== "available") console.log("NOTICE: Firebase Auth admin custom claims could not be read by this service account and were not verified.");
     } else {
       console.log("REVIEW REQUIRED: tracked production values changed during the deployment window. This may be legitimate concurrent activity; reconcile against business records before asserting preservation.");
