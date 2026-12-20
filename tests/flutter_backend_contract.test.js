@@ -156,5 +156,5 @@ test('Worker enforces exactly four slots for Duo BR and Clash Squad 2v2 at match
 
 
 test('admin referral bonus totals exclude pending and rejected claims', () => {
-  assert.match(main, /claims\.where\(\(d\)=>\(d\['status'\]\?\?' '\)\.toString\(\)\.toUpperCase\(\)=='REWARDED'/);
+  assert.ok(main.includes("claims.where((d)=>(d['status']??'').toString().toUpperCase()=='REWARDED')"));
 });
