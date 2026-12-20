@@ -1510,8 +1510,13 @@ async function adminUpdateMatch(db, claims, input) {
     if (entryRows.length >= 300) fail(412, "This match has too many entry records to safely change capacity.");
     const occupiedSlots = new Set(entryRows.map((row) => Number(row.data.slot)).filter((slot) => Number.isInteger(slot) && slot > 0));
     const highestOccupiedSlot = occupiedSlots.size ? Math.max(...occupiedSlots) : 0;
-    if (requestedSlots < highestOccupiedSlot || requestedSlots < occupiedSlots.size) {
-      fail(412, "Total slots cannot be lower than an already occupied slot.");
+    const filledSlots = Number(currentData.filledSlots || 0);
+    const capacityChanged = requestedSlots !== Number(currentData.totalSlots ?? 48);
+    if (capacityChanged && String(currentData.status || "").toUpperCase() !== "UPCOMING") {
+      fail(412, "Match capacity can only be changed before the match starts.");
+    }
+    if (requestedSlots < highestOccupiedSlot || requestedSlots < occupiedSlots.size || requestedSlots < filledSlots) {
+      fail(412, "Total slots cannot be lower than the occupied or recorded filled slots.");
     }
     const payload = matchPayload({ ...input, mode: currentData.mode || "SOLO", totalSlots: requestedSlots }, claims, {
       requireFuture: String(currentData.status || "").toUpperCase() === "UPCOMING",
