@@ -111,6 +111,14 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
   assert.match(secure, /'totalSlots': totalSlots/);
 });
 
+test('LW Headshot resulted matches exclude CS 1v1 OneTap even when banners are shared', () => {
+  assert.match(main, /final isCsOneTap = matchMode\\.contains\\('cs1v1'\\)/);
+  assert.match(main, /if \\(selected == _normalizeModeKey\\('LW Headshot Tournament'\\)\\) \\{[\\s\\S]*?if \\(isCsOneTap\\) return false;/);
+  assert.match(main, /matchMode == 'lwheadshot'/);
+  assert.doesNotMatch(main, /if \\(match\\.banner == mode\\.banner/);
+  assert.doesNotMatch(main, /'LW Headshot Tournament': \\['lwheadshot', 'headshot'\\]/);
+});
+
 test('admin leaderboard backfill continues across every worker page', () => {
   assert.ok(main.includes("result['hasMore'] != true"));
   assert.ok(main.includes('for (var page = 0; page < 25; page++)'));
