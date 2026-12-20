@@ -1185,17 +1185,27 @@ async function adminBackfillLeaderboard(db, claims) {
   ]);
   const killsByUser = new Map();
   const prizeByUser = new Map();
+  // joinMatch stores a slot row and a user-index row for the same participant.
+  // Collapse those mirrors by matchId+userId before aggregating, otherwise
+  // every settled match would count the same kills and prize twice.
+  const resultByMatchUser = new Map();
   for (const entry of entryRows) {
     const uid = String(entry.data.userId || "");
+    const matchId = String(entry.data.matchId || "");
+    if (!uid || !matchId) continue;
     const kills = Number(entry.data.kills || 0);
-    if (!uid) continue;
-    if (Number.isFinite(kills) && kills > 0) {
-      killsByUser.set(uid, (killsByUser.get(uid) || 0) + kills);
-    }
     const prize = Number(entry.data.prizeWon || 0);
-    if (Number.isFinite(prize) && prize > 0) {
-      prizeByUser.set(uid, (prizeByUser.get(uid) || 0) + prize);
-    }
+    const key = matchId + "|" + uid;
+    const previous = resultByMatchUser.get(key) || { uid, kills: 0, prize: 0 };
+    resultByMatchUser.set(key, {
+      uid,
+      kills: Number.isFinite(kills) && kills > previous.kills ? kills : previous.kills,
+      prize: Number.isFinite(prize) && prize > previous.prize ? prize : previous.prize,
+    });
+  }
+  for (const result of resultByMatchUser.values()) {
+    if (result.kills > 0) killsByUser.set(result.uid, (killsByUser.get(result.uid) || 0) + result.kills);
+    if (result.prize > 0) prizeByUser.set(result.uid, (prizeByUser.get(result.uid) || 0) + result.prize);
   }
   const wonByUser = new Map();
   for (const row of winRows) {
