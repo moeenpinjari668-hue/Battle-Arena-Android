@@ -1156,7 +1156,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  const markerId = "leaderboard_backfill_v1";
+  const markerId = "leaderboard_backfill_v2";
   const lock = await transaction(db, async (tx) => {
     const snapshot = await db.get("settings", markerId, tx);
     const marker = snapshot.data || {};
@@ -1168,7 +1168,7 @@ async function adminBackfillLeaderboard(db, claims) {
     return {
       writes: [setMerge(db, "settings", markerId, {
         status: "RUNNING", startedAt: marker.startedAt || stamp(),
-        leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+        leaseUntil: new Date(Date.now() + 90 * 1000), updatedAt: stamp(),
       })],
       cursor: marker.lastId || null,
       scannedTotal: Number(marker.scannedTotal || 0),
@@ -1184,10 +1184,11 @@ async function adminBackfillLeaderboard(db, claims) {
   const pageSize = 100;
   for (let pageNumber = 0; pageNumber < 1; pageNumber++) {
     const page = await db.query("users", cursorQuery("users", undefined,
-      cursor ? docReference(db, "users", cursor) : null, pageSize));
+      cursor ? docReference(db, "users", cursor) : null, pageSize + 1));
     if (!page.length) { completed = true; break; }
+    const pageRows = page.slice(0, pageSize);
     const writes = [];
-    for (const row of page) {
+    for (const row of pageRows) {
       scanned++;
       const user = row.data, id = await hash(row.id);
       if (user.isAdmin === true || user.role === "admin" || user.isBlocked === true) {
@@ -1202,17 +1203,17 @@ async function adminBackfillLeaderboard(db, claims) {
         written++;
       }
     }
-    cursor = page[page.length - 1].id;
+    cursor = pageRows[pageRows.length - 1].id;
     pages++;
     writes.push(setMerge(db, "settings", markerId, {
       status: "RUNNING", lastId: cursor,
       scannedTotal: lock.result.scannedTotal + scanned,
       writtenTotal: lock.result.writtenTotal + written,
       removedTotal: lock.result.removedTotal + removed,
-      leaseUntil: new Date(Date.now() + 4 * 60000), updatedAt: stamp(),
+      leaseUntil: new Date(Date.now() + 90 * 1000), updatedAt: stamp(),
     }));
     for (let offset = 0; offset < writes.length; offset += 400) await db.commit(writes.slice(offset, offset + 400));
-    if (page.length < pageSize) { completed = true; break; }
+    if (page.length <= pageSize) { completed = true; break; }
   }
   await db.commit([setMerge(db, "settings", markerId, {
     status: completed ? "COMPLETED" : "RUNNING",
@@ -1366,6 +1367,15 @@ async function adminBackfillMatchSchedules(db, claims) {
   return { ok: true, scanned, updated, completed, hasMore };
 }
 
+function normalizedMode(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function requiresFourGroupedSlots(mode, title) {
+  return [normalizedMode(mode), normalizedMode(title)].some((key) =>
+    (key.includes("duobr") && key.includes("fullmap")) ||
+    (key.includes("clashsquad") && key.includes("2v2"))
+  );
+}
 function matchPayload(input, claims, { requireFuture = true } = {}) {
   const title = text(input.title, "match title", 120);
   const mode = text(input.mode, "game mode", 80);
@@ -1379,6 +1389,11 @@ function matchPayload(input, claims, { requireFuture = true } = {}) {
     if (!Number.isInteger(n) || n < min || n > max) fail(400, "Invalid " + field + ".");
     return n;
   };
+  const groupedMode = requiresFourGroupedSlots(mode, title);
+  const totalSlots = integer(input.totalSlots, "total slots", groupedMode ? 4 : 48, 1, 100);
+  if (groupedMode && totalSlots !== 4) {
+    fail(400, "Duo BR and Clash Squad 2v2 matches must use exactly four slots (two per group).");
+  }
   return {
     title, mode, map, matchTime, scheduledAt,
     version: text(input.version || "FF MAX", "version", 40),
@@ -1386,7 +1401,7 @@ function matchPayload(input, claims, { requireFuture = true } = {}) {
     entryFee: integer(input.entryFee, "entry fee", 20),
     prizePool: integer(input.prizePool, "prize pool", 100),
     perKill: integer(input.perKill, "per kill", 10),
-    totalSlots: integer(input.totalSlots, "total slots", 48, 1, 100),
+    totalSlots,
     updatedAt: stamp(), updatedBy: claims.sub,
   };
 }

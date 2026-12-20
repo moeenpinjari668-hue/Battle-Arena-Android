@@ -585,8 +585,9 @@ int _defaultSlotsForMode(String mode) {
 bool _usesTwoGroupSlotLayout(TournamentMatch match) {
   final mode = _normalizeModeKey(match.mode);
   final title = _normalizeModeKey(match.title);
-  return mode == 'duobrfullmaptournament' || title == 'duobrfullmaptournament' ||
-      mode == 'clashsquad2v2tournament' || title == 'clashsquad2v2tournament';
+  return [mode, title].any((key) =>
+      (key.contains('duobr') && key.contains('fullmap')) ||
+      (key.contains('clashsquad') && key.contains('2v2')));
 }
 
 bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
@@ -7236,13 +7237,35 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                     label: const Text('DOWNLOAD SCREENSHOT', style: TextStyle(fontWeight: FontWeight.bold)),
                     onPressed: () async {
                       try {
-                        final extension = screenshotName.toLowerCase().endsWith('.png') ? 'png' : 'jpg';
-                        final mimeType = extension == 'png' ? 'image/png' : 'image/jpeg';
+                        final imageBytes = base64Decode(base64String);
+                        var extension = 'jpg';
+                        var mimeType = 'image/jpeg';
+                        if (imageBytes.length >= 8 &&
+                            imageBytes[0] == 0x89 && imageBytes[1] == 0x50 &&
+                            imageBytes[2] == 0x4E && imageBytes[3] == 0x47) {
+                          extension = 'png';
+                          mimeType = 'image/png';
+                        } else if (imageBytes.length >= 12 &&
+                            String.fromCharCodes(imageBytes.sublist(0, 4)) == 'RIFF' &&
+                            String.fromCharCodes(imageBytes.sublist(8, 12)) == 'WEBP') {
+                          extension = 'webp';
+                          mimeType = 'image/webp';
+                        } else if (imageBytes.length >= 12 &&
+                            String.fromCharCodes(imageBytes.sublist(4, 8)) == 'ftyp') {
+                          final brand = String.fromCharCodes(imageBytes.sublist(8, 12));
+                          if (brand == 'avif' || brand == 'avis') {
+                            extension = 'avif';
+                            mimeType = 'image/avif';
+                          } else {
+                            extension = brand == 'mif1' ? 'heif' : 'heic';
+                            mimeType = brand == 'mif1' ? 'image/heif' : 'image/heic';
+                          }
+                        }
                         final safeUtr = utr.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
                         final savedUri = await const MethodChannel('battle_arena/gallery').invokeMethod<String>(
                           'saveImageToGallery',
                           {
-                            'bytes': base64Decode(base64String),
+                            'bytes': imageBytes,
                             'fileName': 'BattleArena_Deposit_${safeUtr}_${DateTime.now().millisecondsSinceEpoch}.${extension}',
                             'mimeType': mimeType,
                           },
@@ -8216,7 +8239,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
           final now=DateTime.now();final today=DateTime(now.year,now.month,now.day);
           final claims=snap.data!.docs.map((d)=>d.data()).toList();
           final countToday=claims.where((d){final v=d['createdAt'];return v is Timestamp&&!v.toDate().isBefore(today);}).length;
-          final bonus=claims.fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
+          final bonus=claims.where((d)=>(d['status']??'').toString().toUpperCase()=='REWARDED').fold<double>(0,(a,d)=>a+((d['bonus'] is num)?(d['bonus'] as num).toDouble():0));
           return Card(color:AppColors.surface,child:ListTile(title:const Text('Referral bonus • total / today count'),trailing:Text('${bonus.toStringAsFixed(0)} / $countToday',style:const TextStyle(color:AppColors.gold,fontWeight:FontWeight.w900))));
         },
       ),
@@ -8784,11 +8807,18 @@ class EarnScreen extends StatelessWidget {
       body: StreamBuilder<DocumentSnapshot>(
         stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
         builder: (context, snapshot) {
-          String referralCode = 'ARENA2026';
+          String referralCode = '';
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
-            if (data['myReferralCode'] != null && data['myReferralCode'].toString().isNotEmpty) referralCode = data['myReferralCode'].toString().toUpperCase();
+            final storedCode = (data['myReferralCode'] ?? '').toString().trim().toUpperCase();
+            if (storedCode.isNotEmpty) referralCode = storedCode;
           }
+          final hasReferralCode = referralCode.isNotEmpty;
+          final referralCodeLabel = hasReferralCode
+              ? referralCode
+              : snapshot.connectionState == ConnectionState.waiting
+                  ? 'LOADING…'
+                  : 'CODE UNAVAILABLE';
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -8804,7 +8834,7 @@ class EarnScreen extends StatelessWidget {
                     const SizedBox(height: 8), 
                     const Text('Share your unique referral code with your friends. Play together and dominate the arena!', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4)),
                     const SizedBox(height: 20),
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cyan)), child: Row(children: [Expanded(child: Text(referralCode, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.cyan, letterSpacing: 3), overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), icon: const Icon(Icons.copy, size: 16), label: const Text('COPY', style: TextStyle(fontWeight: FontWeight.bold)), onPressed: () { Clipboard.setData(ClipboardData(text: referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Referral Code Copied!'))); })])),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cyan)), child: Row(children: [Expanded(child: Text(referralCodeLabel, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.cyan, letterSpacing: 3), overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), icon: const Icon(Icons.copy, size: 16), label: const Text('COPY', style: TextStyle(fontWeight: FontWeight.bold)), onPressed: hasReferralCode ? () { Clipboard.setData(ClipboardData(text: referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Referral Code Copied!'))); } : null)])),
                   ]),
                 ),
                 const SizedBox(height: 16),

@@ -308,7 +308,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(leaderboardBackfill.ok, true);
   assert.ok(leaderboardBackfill.scanned >= 3);
   assert.equal(leaderboardBackfill.completed, true);
-  assert.equal((await read("settings", "leaderboard_backfill_v1")).data.status, "COMPLETED");
+  assert.equal((await read("settings", "leaderboard_backfill_v2")).data.status, "COMPLETED");
   const legacyBoard = await db.query("leaderboard", { limit: 20 });
   assert.ok(legacyBoard.some((row) => row.data.displayName === "PLAYER ONE"));
   assert.ok(!legacyBoard.some((row) => row.data.displayName === "PLAYER TWO"));
@@ -505,7 +505,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
     status: "PENDING", scheduledAt: roomSchedule, notifiedUserIds: [],
   });
   const roomResult = await processRoomReady(db, Date.now());
-  assert.equal(roomResult.done, true);
+  assert.equal(roomResult.completed, 1);
   assert.equal((await read("notifications", "ROOM-READY-m-room-ready-test-player-1")).exists, true);
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-1")).data.userIds[0], "player-1");
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-2")).exists, true);
@@ -555,4 +555,213 @@ test("admin match capacity updates allow four-group slots but never cut off occu
   });
   assert.equal(updated.ok, true);
   assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+      matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+      matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+      entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 6,
+    }),
+    (error) => error.status === 400 && /exactly four slots/.test(error.message),
+  );
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
+});
+
+
+test("existing profiles receive a safe referral code repair without overwriting another owner", { skip: !host, timeout: 30_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  await db.commit([
+    db.createWrite("users", "legacy-no-code", {
+      uid: "legacy-no-code", name: "Legacy Player", username: "LEGACY PLAYER",
+      role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("users", "legacy-unmapped", {
+      uid: "legacy-unmapped", name: "Old Code Player", username: "OLD CODE PLAYER",
+      myReferralCode: "OLD-CODE", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("users", "legacy-conflict", {
+      uid: "legacy-conflict", name: "Conflict User", username: "CONFLICT USER",
+      myReferralCode: "TAKEN-CODE", role: "player", isAdmin: false, isBlocked: false,
+    }),
+    db.createWrite("referral_codes", "TAKEN-CODE", { uid: "another-player" }),
+  ]);
+
+  const first = await createPlayerProfile(env, "legacy-no-code", { sub: "legacy-no-code" }, {
+    name: "Legacy Player", phone: "Not Provided",
+  });
+  assert.equal(first.created, false);
+  assert.match(first.referralCode, /^LEGACYPLAYER-[A-Z0-9]+$/);
+  assert.equal((await db.get("users", "legacy-no-code")).data.myReferralCode, first.referralCode);
+  assert.equal((await db.get("referral_codes", first.referralCode)).data.uid, "legacy-no-code");
+
+  const retry = await createPlayerProfile(env, "legacy-no-code", { sub: "legacy-no-code" }, {
+    name: "Legacy Player", phone: "Not Provided",
+  });
+  assert.equal(retry.referralCode, first.referralCode);
+
+  const unmapped = await createPlayerProfile(env, "legacy-unmapped", { sub: "legacy-unmapped" }, {
+    name: "Old Code Player", phone: "Not Provided",
+  });
+  assert.equal(unmapped.referralCode, "OLD-CODE");
+  assert.equal((await db.get("referral_codes", "OLD-CODE")).data.uid, "legacy-unmapped");
+
+  const conflict = await createPlayerProfile(env, "legacy-conflict", { sub: "legacy-conflict" }, {
+    name: "Conflict User", phone: "Not Provided",
+  });
+  assert.notEqual(conflict.referralCode, "TAKEN-CODE");
+  assert.equal((await db.get("referral_codes", "TAKEN-CODE")).data.uid, "another-player");
+  assert.equal((await db.get("referral_codes", conflict.referralCode)).data.uid, "legacy-conflict");
+});
+
+
+test("adminCreateMatch enforces exactly four slots for Duo BR and Clash Squad 2v2", { skip: !host, timeout: 30_000 }, async () => {
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const adminClaims = { sub: "admin-slot-test", admin: true };
+  const future = new Date(Date.now() + 60 * 60 * 1000);
+  const base = {
+    title: "Duo BR Full Map Tournament",
+    mode: "DUO BR FULL MAP TOURNAMENT",
+    map: "Bermuda Full Map",
+    matchTime: "Today, 01:00 PM",
+    scheduledAt: future,
+    entryFee: 0,
+    prizePool: 100,
+    perKill: 5,
+  };
+  const created = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base, matchId: "m-duo-default",
+  });
+  assert.equal(created.ok, true);
+  assert.equal((await db.get("matches", "m-duo-default")).data.totalSlots, 4);
+
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+      ...base, matchId: "m-duo-invalid", totalSlots: 8,
+    }),
+    (error) => error.status === 400 && /exactly four slots/.test(error.message),
+  );
+  assert.equal((await db.get("matches", "m-duo-invalid")).exists, false);
+
+  const alias = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base,
+    matchId: "m-duo-alias",
+    title: "Duo BR Full Map Tournament #Legacy",
+    mode: "Duo BR",
+  });
+  assert.equal(alias.ok, true);
+  assert.equal((await db.get("matches", "m-duo-alias")).data.totalSlots, 4);
+
+  const clash = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base,
+    matchId: "m-cs2v2-default",
+    title: "Clash Squad 2v2 Tournament",
+    mode: "CLASH SQUAD 2V2 TOURNAMENT",
+    totalSlots: 4,
+  });
+  assert.equal(clash.ok, true);
+  assert.equal((await db.get("matches", "m-cs2v2-default")).data.totalSlots, 4);
+});
+
+
+test("leaderboard backfill paginates beyond 100 users and completes without an empty extra pass", { skip: !host, timeout: 60_000 }, async () => {
+  const isolatedProjectId = projectId + "-leaderboard-pagination";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: isolatedProjectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-leaderboard-test", admin: true };
+  const writes = [];
+  for (let i = 0; i < 205; i++) {
+    const id = "backfill-user-" + String(i).padStart(3, "0");
+    writes.push(db.createWrite("users", id, {
+      uid: id, name: "Backfill Player " + i, username: "BACKFILL " + i,
+      role: "player", isAdmin: false, isBlocked: false,
+      totalKills: i, totalWonCoins: i * 3,
+    }));
+  }
+  await db.commit(writes);
+
+  const first = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(first.scanned, 100);
+  assert.equal(first.hasMore, true);
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
+    leaseUntil: new Date(Date.now() - 1000),
+  }, { merge: true })]);
+
+  const second = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(second.scanned, 100);
+  assert.equal(second.hasMore, true);
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v2", {
+    leaseUntil: new Date(Date.now() - 1000),
+  }, { merge: true })]);
+
+  const third = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(third.scanned, 5);
+  assert.equal(third.completed, true);
+  assert.equal(third.hasMore, false);
+  const board = await db.query("leaderboard", { limit: 300 });
+  assert.equal(board.length, 205);
+  const marker = await db.get("settings", "leaderboard_backfill_v2");
+  assert.equal(marker.data.status, "COMPLETED");
+  assert.equal(marker.data.scannedTotal, 205);
+});
+
+
+test("scheduler processes multiple due match-start and room-ready jobs in one cron pass", { skip: !host, timeout: 60_000 }, async () => {
+  const isolatedProjectId = projectId + "-scheduler-batch";
+  const db = new FirestoreRest({
+    projectId: isolatedProjectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const now = Date.now();
+  const scheduledAt = new Date(now + 4 * 60 * 1000);
+  const writes = [];
+  for (let i = 1; i <= 3; i++) {
+    const id = "batch-match-" + i;
+    writes.push(
+      db.createWrite("matches", id, {
+        title: "Batch Match " + i, mode: "DUO BR FULL MAP TOURNAMENT",
+        status: "UPCOMING", scheduledAt, totalSlots: 4, filledSlots: 1,
+      }),
+      db.createWrite("match_start_jobs", id, {
+        matchId: id, status: "PENDING", scheduledAt,
+        notifyAt: new Date(now - 60_000),
+      }),
+      db.createWrite("room_ready_jobs", id, {
+        matchId: id, status: "PENDING", scheduledAt, notifiedUserIds: [],
+      }),
+      db.createWrite("match_secrets", id, { roomId: "ROOM-" + i, roomPassword: "PASS-" + i }),
+      db.createWrite("match_entries", id + "__player", { matchId: id, userId: "batch-player-" + i, slot: 1 }),
+    );
+  }
+  await db.commit(writes);
+
+  const startSummary = await processMatchStartJobs(db, now);
+  assert.equal(startSummary.scanned, 3);
+  assert.equal(startSummary.notices, 3);
+  for (let i = 1; i <= 3; i++) {
+    assert.equal((await db.get("push_notifications", "MATCH-START-batch-match-" + i + "-" + scheduledAt.getTime())).exists, true);
+  }
+
+  const roomSummary = await processRoomReady(db, now);
+  assert.equal(roomSummary.scanned, 3);
+  assert.equal(roomSummary.queued, 3);
+  assert.equal(roomSummary.completed, 3);
+  for (let i = 1; i <= 3; i++) {
+    const id = "batch-match-" + i;
+    assert.equal((await db.get("room_ready_jobs", id)).data.status, "COMPLETED");
+    assert.equal((await db.get("push_notifications", "ROOM-READY-" + id + "-batch-player-" + i)).exists, true);
+  }
 });

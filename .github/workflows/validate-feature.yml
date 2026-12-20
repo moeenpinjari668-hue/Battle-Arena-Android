@@ -32,6 +32,7 @@ jobs:
         run: |
           npm run lint
           npm test
+          node --check ../scripts/verify-production-preservation.cjs
 
   flutter:
     runs-on: ubuntu-latest

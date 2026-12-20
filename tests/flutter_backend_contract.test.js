@@ -105,6 +105,8 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
   assert.match(main, /_usesTwoGroupSlotLayout/);
   assert.match(main, /GROUP A/);
   assert.match(main, /GROUP B/);
+  assert.match(main, /_usesTwoGroupSlotLayout\(widget\.match\) && widget\.match\.totalSlots == 4/);
+  assert.match(main, /slotNum <= 2 \? 'GROUP A' : 'GROUP B'/);
   assert.match(secure, /required int totalSlots/);
   assert.match(secure, /'totalSlots': totalSlots/);
 });
@@ -112,6 +114,7 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
 test('admin leaderboard backfill continues across every worker page', () => {
   assert.ok(main.includes("result['hasMore'] != true"));
   assert.ok(main.includes('for (var page = 0; page < 25; page++)'));
+  assert.match(read('cloudflare-worker/src/operations.js'), /leaderboard_backfill_v2/);
 });
 
 
@@ -129,4 +132,42 @@ test('public match roster never exposes player UID or game UID in settlement wri
 test('four-slot Duo BR and Clash Squad matches queue low-slot notifications', () => {
   const worker = read('cloudflare-worker/src/operations.js');
   assert.match(worker, /capacity === 4 \? \[2, 1\]/);
+});
+
+
+test('referral UI never displays or shares a fabricated fallback code', () => {
+  assert.doesNotMatch(main, /String referralCode = 'ARENA2026'/);
+  assert.match(main, /final hasReferralCode = referralCode\.isNotEmpty/);
+  assert.match(main, /onPressed: hasReferralCode \?/);
+});
+
+test('legacy profile ensureProfile repairs missing referral-code mappings idempotently', () => {
+  const profile = read('cloudflare-worker/src/profile.js');
+  assert.match(profile, /stored\.myReferralCode/);
+  assert.match(profile, /db\.createWrite\("referral_codes", repairedCode/);
+  assert.match(profile, /referralCodeRepaired/);
+  assert.match(profile, /candidateSnap\.data\.uid === uid/);
+});
+
+
+test('Worker enforces exactly four slots for Duo BR and Clash Squad 2v2 at match creation', () => {
+  const worker = read('cloudflare-worker/src/operations.js');
+  assert.match(worker, /function requiresFourGroupedSlots/);
+  assert.match(worker, /groupedMode \? 4 : 48/);
+  assert.match(worker, /groupedMode && totalSlots !== 4/);
+});
+
+
+test('admin referral bonus totals exclude pending and rejected claims', () => {
+  assert.ok(main.includes("claims.where((d)=>(d['status']??'').toString().toUpperCase()=='REWARDED')"));
+});
+
+
+test('deposit screenshot gallery export detects and accepts common image formats', () => {
+  assert.match(main, /imageBytes\.length >= 8/);
+  assert.match(main, /imageBytes\.length >= 12/);
+  const native = read('android/app/src/main/kotlin/com/battlearena/app/MainActivity.kt');
+  for (const mime of ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/avif']) {
+    assert.ok(native.includes(mime));
+  }
 });

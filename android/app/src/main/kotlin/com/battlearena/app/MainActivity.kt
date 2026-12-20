@@ -22,8 +22,11 @@ class MainActivity : FlutterActivity() {
                 val bytes = call.argument<ByteArray>("bytes")
                 val fileName = call.argument<String>("fileName")?.take(120)
                 val mimeType = call.argument<String>("mimeType")
+                val supportedImageTypes = setOf(
+                    "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif"
+                )
                 if (bytes == null || bytes.isEmpty() || fileName.isNullOrBlank() ||
-                    (mimeType != "image/jpeg" && mimeType != "image/png")) {
+                    (mimeType == null || mimeType !in supportedImageTypes)) {
                     result.error("INVALID_IMAGE", "Image data is missing or invalid.", null)
                     return@setMethodCallHandler
                 }
