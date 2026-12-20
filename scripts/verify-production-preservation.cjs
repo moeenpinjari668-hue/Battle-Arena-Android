@@ -26,6 +26,42 @@ async function snapshot() {
     counts[name] = await count(db.collection(name));
   }));
 
+  const [matchSnapshot, entrySnapshot] = await Promise.all([
+    db.collection("matches").get(),
+    db.collection("match_entries").get(),
+  ]);
+  const entriesByMatch = new Map();
+  for (const entry of entrySnapshot.docs) {
+    const matchId = String(entry.get("matchId") || "");
+    if (!matchId) continue;
+    if (!entriesByMatch.has(matchId)) entriesByMatch.set(matchId, []);
+    entriesByMatch.get(matchId).push(entry.data());
+  }
+  const normalizeMode = (value) => String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const groupedMatchCapacity = matchSnapshot.docs.flatMap((doc) => {
+    const match = doc.data();
+    const mode = normalizeMode(match.mode), title = normalizeMode(match.title);
+    if (!["duobrfullmaptournament", "clashsquad2v2tournament"].includes(mode) &&
+        !["duobrfullmaptournament", "clashsquad2v2tournament"].includes(title)) return [];
+    const entries = entriesByMatch.get(doc.id) || [];
+    const slots = [...new Set(entries.map((row) => Number(row.slot))
+      .filter((slot) => Number.isInteger(slot) && slot > 0))].sort((a, b) => a - b);
+    return [{
+      matchId: doc.id,
+      title: String(match.title || ""),
+      mode: String(match.mode || ""),
+      status: String(match.status || ""),
+      totalSlots: Number(match.totalSlots || 0),
+      filledSlots: Number(match.filledSlots || 0),
+      entryCount: entries.length,
+      uniqueOccupiedSlots: slots.length,
+      highestOccupiedSlot: slots.length ? slots[slots.length - 1] : 0,
+      capacityValid: Number(match.totalSlots || 0) === 4 &&
+        Number(match.filledSlots || 0) <= 4 && slots.length <= 4 &&
+        (!slots.length || slots[slots.length - 1] <= 4),
+    }];
+  }).sort((a, b) => a.matchId.localeCompare(b.matchId));
+
   // Scan users in bounded pages instead of using a multi-field aggregate query.
   // This avoids requiring a new composite index solely for the audit.
   const walletTotals = { depositBalance: 0, winningBalance: 0, systemBalance: 0, totalBalance: 0 };
@@ -201,7 +237,7 @@ async function main() {
       before.authAdminClaimAudit !== after.authAdminClaimAudit ||
       before.walletMismatchCount !== after.walletMismatchCount ||
       before.walletMismatchNet !== after.walletMismatchNet ||
-      before.walletMismatchAbsTotal !== after.walletMismatchAbsTotal ||
+      before.walletMismatchAbsTotal !== after.walletMismatchAbsTotal ||\n      JSON.stringify(before.groupedMatchCapacity || []) !== JSON.stringify(after.groupedMatchCapacity || []) ||
       (before.authAdminClaimAudit === "available" && (
         before.authAdminClaimCount !== after.authAdminClaimCount ||
         before.adminProfileWithoutClaimCount !== after.adminProfileWithoutClaimCount ||
