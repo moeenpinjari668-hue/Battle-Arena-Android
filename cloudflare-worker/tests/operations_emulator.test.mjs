@@ -664,12 +664,13 @@ test("adminCreateMatch enforces exactly four slots for Duo BR and Clash Squad 2v
 
 
 test("leaderboard backfill paginates beyond 100 users and completes without an empty extra pass", { skip: !host, timeout: 60_000 }, async () => {
+  const isolatedProjectId = projectId + "-leaderboard-pagination";
   const db = new FirestoreRest({
-    projectId,
+    projectId: isolatedProjectId,
     getAccessToken: async () => "owner",
     apiBase: "http://" + host + "/v1",
   });
-  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const env = { FIREBASE_PROJECT_ID: isolatedProjectId, FIRESTORE_EMULATOR_HOST: host };
   const adminClaims = { sub: "admin-leaderboard-test", admin: true };
   const writes = [];
   for (let i = 0; i < 205; i++) {
