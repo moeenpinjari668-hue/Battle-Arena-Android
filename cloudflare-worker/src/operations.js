@@ -1156,7 +1156,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  const markerId = "leaderboard_backfill_v1";
+  const markerId = "leaderboard_backfill_v2";
   const lock = await transaction(db, async (tx) => {
     const snapshot = await db.get("settings", markerId, tx);
     const marker = snapshot.data || {};
