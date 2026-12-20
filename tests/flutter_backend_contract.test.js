@@ -114,7 +114,7 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
 test('admin leaderboard backfill continues across every worker page', () => {
   assert.ok(main.includes("result['hasMore'] != true"));
   assert.ok(main.includes('for (var page = 0; page < 25; page++)'));
-  assert.match(read('cloudflare-worker/src/operations.js'), /leaderboard_backfill_v2/);
+  assert.match(read('cloudflare-worker/src/operations.js'), /leaderboard_backfill_v3/);
 });
 
 
