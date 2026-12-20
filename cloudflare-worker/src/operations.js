@@ -664,9 +664,9 @@ async function adminSettleMatch(db, claims, input) {
           joinedMatches: [...new Set([...(Array.isArray(u.joinedMatches) ? u.joinedMatches : []), matchId])],
         }));
         repairWrites.push(setMerge(db, "match_roster", rosterId, {
-          matchId, playerKey, userId: uid,
+          matchId, playerKey,
           displayName: String(u.username || u.name || "Player").slice(0, 80),
-          ign: String(row.ign || "Player").slice(0, 80), gameUid: String(row.gameUid || ""),
+          ign: String(row.ign || "Player").slice(0, 80),
           slot: Number(row.slot || 0), position: String(row.position || ""),
           kills, prizeWon: prize, result: rank === 1 ? "WIN" : "LOSS", rank,
         }));
@@ -727,7 +727,7 @@ async function adminSettleMatch(db, claims, input) {
         writes.push(db.deleteWrite("leaderboard", publicBoardId));
       }
       for (const entry of docs) writes.push(update(db, "match_entries", entry.id, { kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank, resultPublishedAt: stamp() }));
-      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, userId: uid, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), gameUid: String(docs[0].data.gameUid || ""), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
+      writes.push(setMerge(db, "match_roster", rosterId, { matchId, playerKey, displayName: String(u.username || u.name || "Player").slice(0, 80), ign: String(docs[0].data.ign || "Player").slice(0, 80), slot: Number(docs[0].data.slot || 0), position: String(docs[0].data.position || ""), kills: r.kills, prizeWon: r.prize, result: won ? "WIN" : "LOSS", rank: r.rank }));
       // Trusted projection is written only by this server-side settlement path.
       if (hasPrize) {
         writes.push(create(db, "passbook", "WIN-" + matchId + "-" + uid, { userId: uid, type: "MATCH_WON", amount: r.prize, title: "Prize Won: " + (match.data.title || matchId), operationId: "WIN-" + matchId + "-" + uid, createdAt: stamp() }));
