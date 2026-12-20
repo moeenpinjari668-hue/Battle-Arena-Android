@@ -8784,11 +8784,16 @@ class EarnScreen extends StatelessWidget {
       body: StreamBuilder<DocumentSnapshot>(
         stream: user == null ? null : FirebaseFirestore.instance.collection('users').doc(user.uid).snapshots(),
         builder: (context, snapshot) {
-          String referralCode = 'ARENA2026';
+          String referralCode = '';
           if (snapshot.hasData && snapshot.data!.exists) {
             final data = snapshot.data!.data() as Map<String, dynamic>;
-            if (data['myReferralCode'] != null && data['myReferralCode'].toString().isNotEmpty) referralCode = data['myReferralCode'].toString().toUpperCase();
+            final storedCode = (data['myReferralCode'] ?? '').toString().trim().toUpperCase();
+            if (storedCode.isNotEmpty) referralCode = storedCode;
           }
+          final hasReferralCode = referralCode.isNotEmpty;
+          final referralCodeLabel = hasReferralCode
+              ? referralCode
+              : snapshot.hasError ? 'CODE UNAVAILABLE' : 'LOADING…';
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(20),
@@ -8804,7 +8809,7 @@ class EarnScreen extends StatelessWidget {
                     const SizedBox(height: 8), 
                     const Text('Share your unique referral code with your friends. Play together and dominate the arena!', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4)),
                     const SizedBox(height: 20),
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cyan)), child: Row(children: [Expanded(child: Text(referralCode, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.cyan, letterSpacing: 3), overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), icon: const Icon(Icons.copy, size: 16), label: const Text('COPY', style: TextStyle(fontWeight: FontWeight.bold)), onPressed: () { Clipboard.setData(ClipboardData(text: referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Referral Code Copied!'))); })])),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), decoration: BoxDecoration(color: AppColors.surface, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.cyan)), child: Row(children: [Expanded(child: Text(referralCodeLabel, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.cyan, letterSpacing: 3), overflow: TextOverflow.ellipsis)), const SizedBox(width: 8), ElevatedButton.icon(style: ElevatedButton.styleFrom(backgroundColor: AppColors.cyan, foregroundColor: Colors.black), icon: const Icon(Icons.copy, size: 16), label: const Text('COPY', style: TextStyle(fontWeight: FontWeight.bold)), onPressed: hasReferralCode ? () { Clipboard.setData(ClipboardData(text: referralCode)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Referral Code Copied!'))); } : null)])),
                   ]),
                 ),
                 const SizedBox(height: 16),
