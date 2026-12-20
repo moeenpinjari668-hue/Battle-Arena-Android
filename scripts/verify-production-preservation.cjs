@@ -94,6 +94,7 @@ async function snapshot() {
   let usersWithTotalKillsField = 0, usersWithTotalWonCoinsField = 0;
   let usersWithNonzeroTotalKills = 0, usersWithNonzeroTotalWonCoins = 0;
   const walletMismatchUsers = [];
+  const walletMismatchUidByHash = new Map();
   const adminProfileUidHashes = [];
   let configuredAdminProfileFound = false;
   let configuredAdminProfileFlag = false;
@@ -126,8 +127,10 @@ async function snapshot() {
         walletMismatchCount++;
         walletMismatchNet += walletDelta;
         walletMismatchAbsTotal += Math.abs(walletDelta);
+        const mismatchHash = uidHash(doc.id);
+        walletMismatchUidByHash.set(mismatchHash, doc.id);
         walletMismatchUsers.push({
-          uidHash: uidHash(doc.id),
+          uidHash: mismatchHash,
           depositBalance: Number(user.depositBalance || 0),
           winningBalance: Number(user.winningBalance || 0),
           systemBalance: Number(user.systemBalance || 0),
@@ -168,6 +171,37 @@ async function snapshot() {
   };
   const passbookTypeTotals = aggregateByType(passbookSnapshot);
   const walletOperationTypeTotals = aggregateByType(walletOperationSnapshot);
+  const passbookMatchWonRows = passbookSnapshot.docs.filter((doc) => String(doc.get("type") || "") === "MATCH_WON");
+  const passbookMatchWonStats = {
+    count: passbookMatchWonRows.length,
+    amountTotal: passbookMatchWonRows.reduce((sum, doc) => sum + Number(doc.get("amount") || 0), 0),
+    uniqueUsers: new Set(passbookMatchWonRows.map((doc) => String(doc.get("userId") || "")).filter(Boolean)).size,
+  };
+  const walletMismatchLedger = walletMismatchUsers.map((mismatch) => {
+    const uid = walletMismatchUidByHash.get(mismatch.uidHash);
+    const summarize = (docs) => {
+      const byType = {};
+      for (const doc of docs) {
+        const data = doc.data();
+        if (String(data.userId || data.uid || "") !== uid) continue;
+        const type = String(data.type || "UNKNOWN");
+        if (!byType[type]) byType[type] = { count: 0, amountTotal: 0 };
+        byType[type].count++;
+        const value = Number(data.amount ?? data.delta ?? 0);
+        if (Number.isFinite(value)) byType[type].amountTotal += value;
+      }
+      return byType;
+    };
+    const passbookByType = summarize(passbookSnapshot.docs);
+    const walletOperationsByType = summarize(walletOperationSnapshot.docs);
+    return {
+      uidHash: mismatch.uidHash,
+      passbookEntryCount: Object.values(passbookByType).reduce((sum, item) => sum + item.count, 0),
+      passbookByType,
+      walletOperationCount: Object.values(walletOperationsByType).reduce((sum, item) => sum + item.count, 0),
+      walletOperationsByType,
+    };
+  });
 
   // Custom claims are the actual Worker admin authorization source. Audit them
   // when the service account has Firebase Authentication read permission.
@@ -233,6 +267,11 @@ async function snapshot() {
     passbookTypeTotals,
     walletOperationTypeTotals,
     groupedMatchCapacity,
+    allMatchCapacity,
+    leaderboardStats,
+    matchEntryStats,
+    passbookMatchWonStats,
+    walletMismatchLedger,
     adminProfileUidHashes,
     authAdminUidHashes,
     configuredAdminIdentityAudit: {
@@ -278,6 +317,11 @@ async function main() {
       passbookTypeTotals: data.passbookTypeTotals,
       walletOperationTypeTotals: data.walletOperationTypeTotals,
       groupedMatchCapacity: data.groupedMatchCapacity,
+      allMatchCapacity: data.allMatchCapacity,
+      leaderboardStats: data.leaderboardStats,
+      matchEntryStats: data.matchEntryStats,
+      passbookMatchWonStats: data.passbookMatchWonStats,
+      walletMismatchLedger: data.walletMismatchLedger,
       adminProfileUidHashes: data.adminProfileUidHashes,
       authAdminUidHashes: data.authAdminUidHashes,
       configuredAdminIdentityAudit: data.configuredAdminIdentityAudit,
