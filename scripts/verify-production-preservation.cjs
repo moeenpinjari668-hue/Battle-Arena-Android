@@ -68,6 +68,8 @@ async function snapshot() {
   const walletTotals = { depositBalance: 0, winningBalance: 0, systemBalance: 0, totalBalance: 0 };
   let userCount = 0, adminRoleCount = 0, adminFlagCount = 0, walletMismatchCount = 0;
   let referralCodeProfileCount = 0, referralCodeMissingCount = 0;
+  let usersWithTotalKillsField = 0, usersWithTotalWonCoinsField = 0;
+  let usersWithNonzeroTotalKills = 0, usersWithNonzeroTotalWonCoins = 0;
   const walletMismatchUsers = [];
   const adminProfileUidHashes = [];
   let configuredAdminProfileFound = false;
