@@ -558,7 +558,7 @@ final List<GameModeItem> kGameModes = [
   const GameModeItem(title: 'CS 1v1 OneTap Tournament', banner: 'assets/banner_04.png', coverBanner: 'assets/cover_banner_04.png', subtitle: '2 Players • One Tap'),
   const GameModeItem(title: 'Clash Squad 1v1 Tournament', banner: 'assets/banner_05.png', coverBanner: 'assets/cover_banner_05.png', subtitle: '2 Players • Clash Squad'),
   const GameModeItem(title: 'LW Headshot Tournament', banner: 'assets/banner_06.png', coverBanner: 'assets/cover_banner_06.png', subtitle: '2 Players • Headshot Only'),
-  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', coverBanner: 'assets/cover_banner_07.png', subtitle: '4 Players • Clash Squad'),
+  const GameModeItem(title: 'Clash Squad 2v2 Tournament', banner: 'assets/banner_07.png', coverBanner: 'assets/cover_banner_07.png', subtitle: '4 Players • 2 Groups • 2 Slots Each'),
   const GameModeItem(title: 'Free Match', banner: 'assets/banner_08.png', coverBanner: 'assets/cover_banner_08.png', subtitle: '48 Players • Free Entry'),
 ];
 
