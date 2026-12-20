@@ -101,6 +101,8 @@ test('admin result search scans all results and leaderboard supports kills and c
 
 test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () => {
   assert.ok(main.includes("Duo BR Full Map Tournament") && main.includes("totalSlots: 4"));
+  assert.ok(main.includes("Clash Squad 2v2 Tournament") && main.includes("totalSlots: 4"));
+  assert.match(main, /key == 'duobrfullmaptournament' \|\| key == 'clashsquad2v2tournament'\) return 4/);
   assert.match(main, /_defaultSlotsForMode/);
   assert.match(main, /_usesTwoGroupSlotLayout/);
   assert.match(main, /GROUP A/);
