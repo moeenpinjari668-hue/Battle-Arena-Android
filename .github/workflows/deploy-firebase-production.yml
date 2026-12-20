@@ -59,16 +59,28 @@ jobs:
           node -e "require.resolve('firebase-admin/app'); require.resolve('firebase-admin/firestore');"
 
       - name: Capture production data baseline (read-only)
+        id: baseline
         run: node scripts/verify-production-preservation.cjs snapshot "$RUNNER_TEMP/firestore-before.json"
 
       - name: Deploy Firestore rules and indexes only
+        id: firebase_deploy
+        continue-on-error: true
         run: firebase deploy --project moeen-3fe9f --only firestore:rules,firestore:indexes --non-interactive
 
       - name: Capture production data after deployment (read-only)
+        id: after_snapshot
+        if: always() && steps.baseline.outcome == 'success'
         run: node scripts/verify-production-preservation.cjs snapshot "$RUNNER_TEMP/firestore-after.json"
 
       - name: Compare production data preservation snapshots
+        if: always() && steps.baseline.outcome == 'success' && steps.after_snapshot.outcome == 'success'
         run: node scripts/verify-production-preservation.cjs compare "$RUNNER_TEMP/firestore-before.json" "$RUNNER_TEMP/firestore-after.json"
+
+      - name: Require successful Firebase deployment
+        if: steps.firebase_deploy.outcome != 'success'
+        run: |
+          echo "::error::Firebase Rules/index deployment did not complete. Review the deployment error and grant only the missing IAM permission before retrying."
+          exit 1
 
       - name: Remove Firebase service-account credentials
         if: always()
