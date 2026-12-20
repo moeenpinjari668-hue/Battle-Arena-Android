@@ -661,3 +661,48 @@ test("adminCreateMatch enforces exactly four slots for Duo BR and Clash Squad 2v
   assert.equal(clash.ok, true);
   assert.equal((await db.get("matches", "m-cs2v2-default")).data.totalSlots, 4);
 });
+
+
+test("leaderboard backfill paginates beyond 100 users and completes without an empty extra pass", { skip: !host, timeout: 60_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-leaderboard-test", admin: true };
+  const writes = [];
+  for (let i = 0; i < 205; i++) {
+    const id = "backfill-user-" + String(i).padStart(3, "0");
+    writes.push(db.createWrite("users", id, {
+      uid: id, name: "Backfill Player " + i, username: "BACKFILL " + i,
+      role: "player", isAdmin: false, isBlocked: false,
+      totalKills: i, totalWonCoins: i * 3,
+    }));
+  }
+  await db.commit(writes);
+
+  const first = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(first.scanned, 100);
+  assert.equal(first.hasMore, true);
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v1", {
+    leaseUntil: new Date(Date.now() - 1000),
+  }, { merge: true })]);
+
+  const second = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(second.scanned, 100);
+  assert.equal(second.hasMore, true);
+  await db.commit([db.updateWrite("settings", "leaderboard_backfill_v1", {
+    leaseUntil: new Date(Date.now() - 1000),
+  }, { merge: true })]);
+
+  const third = await dispatchProtectedOperation(env, "/v1/adminBackfillLeaderboard", adminClaims, {});
+  assert.equal(third.scanned, 5);
+  assert.equal(third.completed, true);
+  assert.equal(third.hasMore, false);
+  const board = await db.query("leaderboard", { limit: 300 });
+  assert.equal(board.length, 205);
+  const marker = await db.get("settings", "leaderboard_backfill_v1");
+  assert.equal(marker.data.status, "COMPLETED");
+  assert.equal(marker.data.scannedTotal, 205);
+});
