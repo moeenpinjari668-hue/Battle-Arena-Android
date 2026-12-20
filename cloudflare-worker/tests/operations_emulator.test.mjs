@@ -288,7 +288,7 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal(repairedPlayerTwo.data.userId, undefined);
   assert.equal(repairedPlayerTwo.data.gameUid, undefined);
   assert.equal(repairedPlayerTwo.data.result, "LOSS");
-  assert.equal(repairedRoster[0].data.prizeWon, 5);
+  assert.equal(repairedPlayerTwo.data.prizeWon, 5);
   const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalKills, 5);
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalWonCoins, 10);
