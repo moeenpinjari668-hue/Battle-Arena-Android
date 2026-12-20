@@ -119,7 +119,7 @@ test('admin leaderboard backfill continues across every worker page', () => {
   const operations = read('cloudflare-worker/src/operations.js');
   assert.match(operations, /leaderboard_backfill_v3/);
   assert.match(operations, /queryAllRowsByDocumentName\(db, "match_entries"\)/);
-  assert.match(operations, /queryAllRowsByDocumentName\(db, "passbook", queryEq\("type", "MATCH_WON", 400\)\)/);
+  assert.match(operations, /queryAllRowsByDocumentName\(db, "passbook", queryEq\("type", "MATCH_WON", 400\)\.where\)/);
   assert.match(operations, /Math\.max\(/);
 });
 
