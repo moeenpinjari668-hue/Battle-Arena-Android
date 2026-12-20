@@ -21,83 +21,90 @@ export async function processMatchStartJobs(db, now) {
       { fieldFilter: { field: { fieldPath: "notifyAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now).toISOString() } } },
     ] } },
     orderBy: [{ field: { fieldPath: "notifyAt" }, direction: "ASCENDING" }],
-    limit: 1,
+    limit: 20,
   });
-  if (!page.length) return { scanned: 0, started: 0, notices: 0 };
-  const row = page[0], tx = await db.beginTransaction();
-  try {
-    const [match, currentJob] = await Promise.all([
-      db.get("matches", row.id, tx), db.get("match_start_jobs", row.id, tx),
-    ]);
-    if (!currentJob.exists || currentJob.data.status !== "PENDING") {
-      await db.rollback(tx);
-      return { scanned: 1, started: 0, notices: 0, skipped: true };
-    }
-    const status = String(match.data?.status || "").toUpperCase();
-    const scheduled = match.exists ? dateValue(match.data.scheduledAt) : null;
-    const queuedSchedule = dateValue(currentJob.data.scheduledAt);
-    if (!match.exists || match.data.isDeleted === true || status !== "UPCOMING" || !scheduled || !queuedSchedule) {
-      await db.commit([db.updateWrite("match_start_jobs", row.id, {
-        status: "CANCELLED", cancelledAt: new Date(), skipReason: !match.exists ? "match-missing" : "not-upcoming",
-      }, { merge: true })], tx);
-      return { scanned: 1, started: 0, notices: 0, skipped: true };
-    }
-    if (scheduled.getTime() !== queuedSchedule.getTime()) {
-      const mode = String(match.data.mode || "").toLowerCase();
-      const title = String(match.data.title || "").toLowerCase();
-      const capacity = Number(match.data.totalSlots || 0);
-      const lead = mode.includes("bermuda") || title.includes("bermuda") || capacity === 20 || capacity === 48 ? 10 : 5;
-      await db.commit([db.updateWrite("match_start_jobs", row.id, {
-        scheduledAt: scheduled, notifyAt: new Date(scheduled.getTime() - lead * 60000), updatedAt: new Date(),
-      }, { merge: true })], tx);
-      return { scanned: 1, started: 0, notices: 0, resynced: true };
-    }
-    const startId = "MATCH-START-" + row.id + "-" + scheduled.getTime();
-    const [push, notice] = await Promise.all([
-      db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
-    ]);
-    const writes = [];
-    if (scheduled.getTime() <= now) {
-      writes.push(
-        db.updateWrite("matches", row.id, {
-          status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
-        }, { merge: true }),
-        db.updateWrite("match_start_jobs", row.id, {
-          status: "COMPLETED", completedAt: new Date(),
-        }, { merge: true }),
-      );
-      if (push.exists && push.data.status === "PENDING" && !currentJob.data.noticeSentAt) {
-        writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
-        if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+  const summary = { scanned: page.length, started: 0, notices: 0, skipped: 0, resynced: 0, failed: 0 };
+  for (const row of page) {
+    const tx = await db.beginTransaction();
+    try {
+      const [match, currentJob] = await Promise.all([
+        db.get("matches", row.id, tx), db.get("match_start_jobs", row.id, tx),
+      ]);
+      if (!currentJob.exists || currentJob.data.status !== "PENDING") {
+        await db.rollback(tx);
+        summary.skipped++;
+        continue;
       }
+      const status = String(match.data?.status || "").toUpperCase();
+      const scheduled = match.exists ? dateValue(match.data.scheduledAt) : null;
+      const queuedSchedule = dateValue(currentJob.data.scheduledAt);
+      if (!match.exists || match.data.isDeleted === true || status !== "UPCOMING" || !scheduled || !queuedSchedule) {
+        await db.commit([db.updateWrite("match_start_jobs", row.id, {
+          status: "CANCELLED", cancelledAt: new Date(), skipReason: !match.exists ? "match-missing" : "not-upcoming",
+        }, { merge: true })], tx);
+        summary.skipped++;
+        continue;
+      }
+      if (scheduled.getTime() !== queuedSchedule.getTime()) {
+        const mode = String(match.data.mode || "").toLowerCase();
+        const title = String(match.data.title || "").toLowerCase();
+        const capacity = Number(match.data.totalSlots || 0);
+        const lead = mode.includes("bermuda") || title.includes("bermuda") || capacity === 20 || capacity === 48 ? 10 : 5;
+        await db.commit([db.updateWrite("match_start_jobs", row.id, {
+          status: "PENDING", scheduledAt: scheduled,
+          notifyAt: new Date(scheduled.getTime() - lead * 60000), updatedAt: new Date(),
+        }, { merge: true })], tx);
+        summary.resynced++;
+        continue;
+      }
+      const startId = "MATCH-START-" + row.id + "-" + scheduled.getTime();
+      const [push, notice] = await Promise.all([
+        db.get("push_notifications", startId, tx), db.get("notifications", startId, tx),
+      ]);
+      const writes = [];
+      if (scheduled.getTime() <= now) {
+        writes.push(
+          db.updateWrite("matches", row.id, {
+            status: "ONGOING", updatedAt: new Date(), statusUpdatedBy: "cloudflare-cron",
+          }, { merge: true }),
+          db.updateWrite("match_start_jobs", row.id, {
+            status: "COMPLETED", completedAt: new Date(),
+          }, { merge: true }),
+        );
+        if (push.exists && push.data.status === "PENDING" && !currentJob.data.noticeSentAt) {
+          writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
+          if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
+        }
+        await db.commit(writes, tx);
+        summary.started++;
+        continue;
+      }
+      const title = "⏳ MATCH STARTING SOON!";
+      const body = String(match.data.title || row.id) + " starts soon. Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
+      if (!notice.exists) writes.push(db.createWrite("notifications", startId, {
+        userId: "ALL", title, desc: body, cat: "MATCH", color: "cyan",
+        matchId: row.id, read: false, createdAt: new Date(),
+      }));
+      if (!push.exists) writes.push(db.createWrite("push_notifications", startId, {
+        title, body, target: "ALL", userIds: [], matchId: row.id,
+        status: "PENDING", createdAt: new Date(), sourceEventId: startId,
+      }));
+      else if (push.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", startId, {
+        title, body, target: "ALL", userIds: [], matchId: row.id,
+        status: "PENDING", createdAt: new Date(), sourceEventId: startId, cancelledAt: null,
+      }, { merge: true }));
+      writes.push(db.updateWrite("match_start_jobs", row.id, {
+        status: "PENDING", notifyAt: scheduled, noticeSentAt: new Date(), updatedAt: new Date(),
+      }, { merge: true }));
       await db.commit(writes, tx);
-      return { scanned: 1, started: 1, notices: 0 };
+      summary.notices++;
+    } catch (error) {
+      await db.rollback(tx).catch(() => {});
+      summary.failed++;
+      console.error("[match-start-job] failed", row.id, String(error?.message || error).slice(0, 300));
     }
-    const title = "⏳ MATCH STARTING SOON!";
-    const body = String(match.data.title || row.id) + " starts soon. Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
-    if (!notice.exists) writes.push(db.createWrite("notifications", startId, {
-      userId: "ALL", title, desc: body, cat: "MATCH", color: "cyan",
-      matchId: row.id, read: false, createdAt: new Date(),
-    }));
-    if (!push.exists) writes.push(db.createWrite("push_notifications", startId, {
-      title, body, target: "ALL", userIds: [], matchId: row.id,
-      status: "PENDING", createdAt: new Date(), sourceEventId: startId,
-    }));
-    else if (push.data.status === "CANCELLED") writes.push(db.updateWrite("push_notifications", startId, {
-      title, body, target: "ALL", userIds: [], matchId: row.id,
-      status: "PENDING", createdAt: new Date(), sourceEventId: startId, cancelledAt: null,
-    }, { merge: true }));
-    // Keep the job pending for the actual match start. The first pass sends
-    // the advance notice; the second pass changes the match to ONGOING.
-    writes.push(db.updateWrite("match_start_jobs", row.id, {
-      status: "PENDING", notifyAt: scheduled, noticeSentAt: new Date(), updatedAt: new Date(),
-    }, { merge: true }));
-    await db.commit(writes, tx);
-    return { scanned: 1, started: 0, notices: 1 };
-  } catch (error) {
-    await db.rollback(tx).catch(() => {});
-    throw error;
   }
+  return summary;
 }
 
 export async function processRoomReady(db, now) {
