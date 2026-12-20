@@ -1496,113 +1496,121 @@ async function queuePrivateMatchPush(db, prefix, userIds, title, body, matchId) 
 async function adminUpdateMatch(db, claims, input) {
   admin(claims);
   const id = text(input.matchId, "matchId", 120);
-  const capacityUpdate = await transaction(db, async (tx) => {
+  const clearRoomSecrets = input.clearRoomSecrets === true;
+  const updateResult = await transaction(db, async (tx) => {
     const [matchSnap, entryRows] = await Promise.all([
       db.get("matches", id, tx),
       db.query("match_entries", queryEq("matchId", id, 300), tx),
     ]);
     if (!matchSnap.exists) fail(404, "Match not found.");
-    const currentData = matchSnap.data;
+    const current = matchSnap.data;
     const requestedSlots = input.totalSlots === undefined || input.totalSlots === null
-      ? Number(currentData.totalSlots ?? 48) : Number(input.totalSlots);
+      ? Number(current.totalSlots ?? 48) : Number(input.totalSlots);
     if (!Number.isInteger(requestedSlots) || requestedSlots < 1 || requestedSlots > 100) {
       fail(400, "Total slots must be an integer between 1 and 100.");
     }
     if (entryRows.length >= 300) fail(412, "This match has too many entry records to safely change capacity.");
     const occupiedSlots = new Set(entryRows.map((row) => Number(row.data.slot)).filter((slot) => Number.isInteger(slot) && slot > 0));
     const highestOccupiedSlot = occupiedSlots.size ? Math.max(...occupiedSlots) : 0;
-    const filledSlots = Number(currentData.filledSlots || 0);
-    const capacityChanged = requestedSlots !== Number(currentData.totalSlots ?? 48);
-    if (capacityChanged && String(currentData.status || "").toUpperCase() !== "UPCOMING") {
+    const filledSlots = Number(current.filledSlots || 0);
+    const capacityChanged = requestedSlots !== Number(current.totalSlots ?? 48);
+    if (capacityChanged && String(current.status || "").toUpperCase() !== "UPCOMING") {
       fail(412, "Match capacity can only be changed before the match starts.");
     }
     if (requestedSlots < highestOccupiedSlot || requestedSlots < occupiedSlots.size || requestedSlots < filledSlots) {
       fail(412, "Total slots cannot be lower than the occupied or recorded filled slots.");
     }
-    const payload = matchPayload({ ...input, mode: currentData.mode || "SOLO", totalSlots: requestedSlots }, claims, {
-      requireFuture: String(currentData.status || "").toUpperCase() === "UPCOMING",
+
+    const oldSchedule = validDate(current.scheduledAt)?.getTime()
+      || parseLegacyMatchSchedule(current.matchTime, current.createdAt)?.getTime() || 0;
+    const payload = matchPayload({ ...input, mode: current.mode || "SOLO", totalSlots: requestedSlots }, claims, {
+      requireFuture: String(current.status || "").toUpperCase() === "UPCOMING",
     });
-    return { writes: [update(db, "matches", id, payload)], currentData, payload };
-  });
-  const current = { exists: true, data: capacityUpdate.result.currentData };
-  const oldSchedule = validDate(current.data.scheduledAt)?.getTime()
-    || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
-  const payload = capacityUpdate.result.payload;
-  delete payload.mode; // Existing edit form does not change game mode.
-  delete payload.version;
-  delete payload.banner;
-  // Legacy room credentials must not remain in the publicly readable match document.
-  payload.roomId = null;
-  payload.roomPassword = null;
-  const clearRoomSecrets = input.clearRoomSecrets === true;
-  const [secret, roomJob] = await Promise.all([
-    db.get("match_secrets", id), db.get("room_ready_jobs", id),
-  ]);
-  const writes = [];
-  if (clearRoomSecrets && secret.exists) writes.push(db.deleteWrite("match_secrets", id));
-  if (clearRoomSecrets && roomJob.exists && roomJob.data.status !== "CANCELLED") {
-    writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
-  }
-  const newSchedule = payload.scheduledAt.getTime();
-  const upcoming = String(current.data.status || "").toUpperCase() === "UPCOMING";
-  const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
-  const priorRescheduleNotice = await db.get("notifications", globalId);
-  const scheduleChanged = upcoming && oldSchedule !== newSchedule;
-  const rescheduled = upcoming && oldSchedule > 0 && (scheduleChanged || priorRescheduleNotice.exists);
-  if (scheduleChanged) {
-    const startJob = await db.get("match_start_jobs", id);
-    const startData = { matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
-      notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000), updatedAt: stamp() };
-    writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
-      create(db, "match_start_jobs", id, { ...startData, createdAt: stamp() }));
-    if (!clearRoomSecrets && secret.exists) {
-      const roomData = {
-        matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
-        notifiedUserIds: [], attempts: 0, updatedAt: stamp(),
-      };
-      writes.push(roomJob.exists
-        ? update(db, "room_ready_jobs", id, roomData)
-        : create(db, "room_ready_jobs", id, { ...roomData, createdAt: stamp() }));
-    } else if (!secret.exists && roomJob.exists && roomJob.data.status !== "CANCELLED") {
+    delete payload.mode; // Existing edit form does not change game mode.
+    delete payload.version;
+    delete payload.banner;
+    // Legacy room credentials must not remain in the publicly readable match document.
+    payload.roomId = null;
+    payload.roomPassword = null;
+
+    const newSchedule = payload.scheduledAt.getTime();
+    const upcoming = String(current.status || "").toUpperCase() === "UPCOMING";
+    const globalId = "MATCH-RESCHEDULED-" + id + "-" + newSchedule;
+    const [secret, roomJob, priorRescheduleNotice] = await Promise.all([
+      db.get("match_secrets", id, tx),
+      db.get("room_ready_jobs", id, tx),
+      db.get("notifications", globalId, tx),
+    ]);
+    const scheduleChanged = upcoming && oldSchedule !== newSchedule;
+    const rescheduled = upcoming && oldSchedule > 0 && (scheduleChanged || priorRescheduleNotice.exists);
+    const [startJob, oldJob, oldNotice, globalNotice, globalJob] = await Promise.all([
+      scheduleChanged ? db.get("match_start_jobs", id, tx) : Promise.resolve({ exists: false }),
+      rescheduled && oldSchedule !== newSchedule
+        ? db.get("push_notifications", "MATCH-START-" + id + "-" + oldSchedule, tx)
+        : Promise.resolve({ exists: false }),
+      rescheduled && oldSchedule !== newSchedule
+        ? db.get("notifications", "MATCH-START-" + id + "-" + oldSchedule, tx)
+        : Promise.resolve({ exists: false }),
+      rescheduled ? db.get("notifications", globalId, tx) : Promise.resolve({ exists: false }),
+      rescheduled ? db.get("push_notifications", globalId, tx) : Promise.resolve({ exists: false }),
+    ]);
+
+    const writes = [update(db, "matches", id, payload)];
+    if (clearRoomSecrets && secret.exists) writes.push(db.deleteWrite("match_secrets", id));
+    if (clearRoomSecrets && roomJob.exists && roomJob.data.status !== "CANCELLED") {
       writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
     }
-  }
-  if (rescheduled) {
-    if (oldSchedule !== newSchedule) {
-      const oldJobId = "MATCH-START-" + id + "-" + oldSchedule;
-      const [oldJob, oldNotice] = await Promise.all([
-        db.get("push_notifications", oldJobId), db.get("notifications", oldJobId),
-      ]);
-      if (oldJob.exists && oldJob.data.status === "PENDING") {
-        writes.push(update(db, "push_notifications", oldJobId, { status: "CANCELLED", cancelledAt: stamp() }));
-        if (oldNotice.exists) writes.push(db.deleteWrite("notifications", oldJobId));
+    if (scheduleChanged) {
+      const startData = {
+        matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+        notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000),
+        updatedAt: stamp(),
+      };
+      writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
+        create(db, "match_start_jobs", id, { ...startData, createdAt: stamp() }));
+      if (!clearRoomSecrets && secret.exists) {
+        const roomData = {
+          matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
+          notifiedUserIds: [], attempts: 0, updatedAt: stamp(),
+        };
+        writes.push(roomJob.exists
+          ? update(db, "room_ready_jobs", id, roomData)
+          : create(db, "room_ready_jobs", id, { ...roomData, createdAt: stamp() }));
+      } else if (!secret.exists && roomJob.exists && roomJob.data.status !== "CANCELLED") {
+        writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
       }
     }
-    const when = new Date(newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-    const globalBody = String(current.data.title || id) + " has a new match time: " + when + ". Please check the app for details.";
-    const [globalNotice, globalJob] = await Promise.all([
-      db.get("notifications", globalId), db.get("push_notifications", globalId),
-    ]);
-    if (!globalNotice.exists) writes.push(create(db, "notifications", globalId, {
-      userId: "ALL", title: "📢 MATCH RESCHEDULED", desc: globalBody,
-      cat: "MATCH", color: "cyan", matchId: id, read: false, createdAt: stamp(),
-    }));
-    if (!globalJob.exists) writes.push(create(db, "push_notifications", globalId, {
-      title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
-      userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId,
-    }));
-    else if (globalJob.data.status === "CANCELLED") writes.push(update(db, "push_notifications", globalId, {
-      title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
-      userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId, cancelledAt: null,
-    }));
-  }
-  if (writes.length) await db.commit(writes);
-  if (rescheduled) {
+    if (rescheduled) {
+      if (oldSchedule !== newSchedule && oldJob.exists && oldJob.data.status === "PENDING") {
+        writes.push(update(db, "push_notifications", "MATCH-START-" + id + "-" + oldSchedule, {
+          status: "CANCELLED", cancelledAt: stamp(),
+        }));
+        if (oldNotice.exists) writes.push(db.deleteWrite("notifications", "MATCH-START-" + id + "-" + oldSchedule));
+      }
+      const when = new Date(newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+      const globalBody = String(current.title || id) + " has a new match time: " + when + ". Please check the app for details.";
+      if (!globalNotice.exists) writes.push(create(db, "notifications", globalId, {
+        userId: "ALL", title: "📢 MATCH RESCHEDULED", desc: globalBody,
+        cat: "MATCH", color: "cyan", matchId: id, read: false, createdAt: stamp(),
+      }));
+      if (!globalJob.exists) writes.push(create(db, "push_notifications", globalId, {
+        title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
+        userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId,
+      }));
+      else if (globalJob.data.status === "CANCELLED") writes.push(update(db, "push_notifications", globalId, {
+        title: "📢 MATCH RESCHEDULED", body: globalBody, target: "ALL",
+        userIds: [], matchId: id, status: "PENDING", createdAt: stamp(), sourceEventId: globalId, cancelledAt: null,
+      }));
+    }
+    return { writes, current, oldSchedule, newSchedule, rescheduled };
+  });
+
+  if (updateResult.result.rescheduled) {
     const entries = await db.query("match_entries", queryEq("matchId", id, 300));
     const joined = [...new Set(entries.map((row) => row.data.userId).filter((uid) => typeof uid === "string" && uid))];
-    const when = new Date(newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-    const body = String(current.data.title || id) + " has a new match time: " + when + ". Please check Battle Arena for the updated schedule.";
-    await queuePrivateMatchPush(db, "MATCH-RESCHEDULED-PUSH-" + id + "-" + newSchedule,
+    const when = new Date(updateResult.result.newSchedule).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+    const body = String(updateResult.result.current.title || id) + " has a new match time: " + when + ". Please check Battle Arena for the updated schedule.";
+    await queuePrivateMatchPush(db, "MATCH-RESCHEDULED-PUSH-" + id + "-" + updateResult.result.newSchedule,
       joined, "📢 YOUR MATCH HAS BEEN RESCHEDULED", body, id);
   }
   return { ok: true, matchId: id };
