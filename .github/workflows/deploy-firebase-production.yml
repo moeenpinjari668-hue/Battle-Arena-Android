@@ -52,7 +52,10 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
 
       - name: Install read-only preservation audit dependency
-        run: npm install --prefix functions --no-save --ignore-scripts --no-audit --no-fund firebase-admin@^12.7.0
+        run: |
+          npm install --prefix functions --no-save --ignore-scripts --no-audit --no-fund firebase-admin@^12.7.0
+          echo "NODE_PATH=$GITHUB_WORKSPACE/functions/node_modules" >> "$GITHUB_ENV"
+          node -e "require.resolve('firebase-admin/app'); require.resolve('firebase-admin/firestore');"
 
       - name: Capture production data baseline (read-only)
         run: node scripts/verify-production-preservation.cjs snapshot "$RUNNER_TEMP/firestore-before.json"
