@@ -204,13 +204,13 @@ jobs:
           retention-days: 14
 
       - name: Publish signed APK as GitHub release
-        if: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: build and publish Battle Arena v1.6.3 APK') }}"
+        if: "${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release: build and publish Battle Arena v1.6.4 APK') }}"
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.3
-          name: Battle Arena v1.6.3
+          tag_name: v1.6.4
+          name: Battle Arena v1.6.4
           body: |
-            Battle Arena Android v1.6.3.
+            Battle Arena Android v1.6.4.
             Includes exact Duo BR/Clash Squad 2v2 slot enforcement, referral-code repair,
             leaderboard pagination and production safety diagnostics.
           files: build/app/outputs/flutter-apk/app-release.apk
