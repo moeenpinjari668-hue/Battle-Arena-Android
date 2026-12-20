@@ -555,6 +555,15 @@ test("admin match capacity updates allow four-group slots but never cut off occu
   });
   assert.equal(updated.ok, true);
   assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+      matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+      matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+      entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 6,
+    }),
+    (error) => error.status === 400 && /exactly four slots/.test(error.message),
+  );
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
 });
 
 
