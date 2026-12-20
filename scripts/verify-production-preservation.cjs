@@ -1,9 +1,11 @@
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const { initializeApp, applicationDefault } = require("firebase-admin/app");
 const { getFirestore, FieldPath } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
 
 const PROJECT_ID = "moeen-3fe9f";
+const uidHash = (uid) => crypto.createHash("sha256").update(String(uid)).digest("hex").slice(0, 12);
 const COLLECTIONS = [
   "matches", "match_entries", "match_roster", "leaderboard",
   "passbook", "deposit_requests", "deposits", "withdrawals",
@@ -28,6 +30,9 @@ async function snapshot() {
   // This avoids requiring a new composite index solely for the audit.
   const walletTotals = { depositBalance: 0, winningBalance: 0, systemBalance: 0, totalBalance: 0 };
   let userCount = 0, adminRoleCount = 0, adminFlagCount = 0, walletMismatchCount = 0;
+  let referralCodeProfileCount = 0, referralCodeMissingCount = 0;
+  const walletMismatchUsers = [];
+  const adminProfileUidHashes = [];
   let walletMismatchNet = 0, walletMismatchAbsTotal = 0, cursor = null;
   const adminProfileUids = new Set();
   while (true) {
@@ -40,7 +45,12 @@ async function snapshot() {
       userCount++;
       if (user.role === "admin") adminRoleCount++;
       if (user.isAdmin === true) adminFlagCount++;
-      if (user.role === "admin" || user.isAdmin === true) adminProfileUids.add(doc.id);
+      if (user.role === "admin" || user.isAdmin === true) {
+        adminProfileUids.add(doc.id);
+        adminProfileUidHashes.push(uidHash(doc.id));
+      }
+      if (String(user.myReferralCode || "").trim()) referralCodeProfileCount++;
+      else referralCodeMissingCount++;
       const componentTotal = Number(user.depositBalance || 0) + Number(user.winningBalance || 0) + Number(user.systemBalance || 0);
       const storedTotal = Number(user.totalBalance || 0);
       const walletDelta = storedTotal - componentTotal;
@@ -48,6 +58,14 @@ async function snapshot() {
         walletMismatchCount++;
         walletMismatchNet += walletDelta;
         walletMismatchAbsTotal += Math.abs(walletDelta);
+        walletMismatchUsers.push({
+          uidHash: uidHash(doc.id),
+          depositBalance: Number(user.depositBalance || 0),
+          winningBalance: Number(user.winningBalance || 0),
+          systemBalance: Number(user.systemBalance || 0),
+          totalBalance: storedTotal,
+          delta: walletDelta,
+        });
       }
       for (const field of Object.keys(walletTotals)) {
         const value = Number(user[field] || 0);
@@ -64,12 +82,34 @@ async function snapshot() {
     count(db.collection("withdrawals").where("status", "==", "PENDING")),
   ]);
 
+  const [passbookSnapshot, walletOperationSnapshot] = await Promise.all([
+    db.collection("passbook").get(),
+    db.collection("wallet_operations").get(),
+  ]);
+  const aggregateByType = (snapshot) => {
+    const totals = {};
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      const type = String(data.type || "UNKNOWN");
+      if (!totals[type]) totals[type] = { count: 0, amountTotal: 0 };
+      totals[type].count++;
+      const value = Number(data.amount ?? data.delta ?? 0);
+      if (Number.isFinite(value)) totals[type].amountTotal += value;
+    }
+    return totals;
+  };
+  const passbookTypeTotals = aggregateByType(passbookSnapshot);
+  const walletOperationTypeTotals = aggregateByType(walletOperationSnapshot);
+
   // Custom claims are the actual Worker admin authorization source. Audit them
   // when the service account has Firebase Authentication read permission.
   let authAdminClaimCount = null;
   let authAdminClaimAudit = "unavailable";
   let adminProfileWithoutClaimCount = null;
   let authClaimWithoutProfileCount = null;
+  let adminProfileWithoutClaimUidHashes = [];
+  let authClaimWithoutProfileUidHashes = [];
+  let authAdminUidHashes = [];
   try {
     let pageToken;
     authAdminClaimCount = 0;
@@ -87,11 +127,17 @@ async function snapshot() {
     adminProfileWithoutClaimCount = [...adminProfileUids].filter((uid) => !authAdminUids.has(uid)).length;
     authClaimWithoutProfileCount = [...authAdminUids].filter((uid) => !adminProfileUids.has(uid)).length;
     authAdminClaimAudit = "available";
+    authAdminUidHashes = [...authAdminUids].map(uidHash);
+    adminProfileWithoutClaimUidHashes = [...adminProfileUids].filter((uid) => !authAdminUids.has(uid)).map(uidHash);
+    authClaimWithoutProfileUidHashes = [...authAdminUids].filter((uid) => !adminProfileUids.has(uid)).map(uidHash);
   } catch (error) {
     console.log("Auth custom-claim audit unavailable: " + String(error?.code || error?.message || error).slice(0, 180));
     authAdminClaimCount = null;
     adminProfileWithoutClaimCount = null;
     authClaimWithoutProfileCount = null;
+    adminProfileWithoutClaimUidHashes = [];
+    authClaimWithoutProfileUidHashes = [];
+    authAdminUidHashes = [];
   }
 
   await app.delete();
@@ -127,7 +173,16 @@ async function main() {
       adminProfileWithoutClaimCount: data.adminProfileWithoutClaimCount,
       authClaimWithoutProfileCount: data.authClaimWithoutProfileCount,
       walletMismatchCount: data.walletMismatchCount, walletMismatchNet: data.walletMismatchNet,
-      walletMismatchAbsTotal: data.walletMismatchAbsTotal }, null, 2));
+      walletMismatchAbsTotal: data.walletMismatchAbsTotal,
+      walletMismatchUsers: data.walletMismatchUsers,
+      referralCodeProfileCount: data.referralCodeProfileCount,
+      referralCodeMissingCount: data.referralCodeMissingCount,
+      passbookTypeTotals: data.passbookTypeTotals,
+      walletOperationTypeTotals: data.walletOperationTypeTotals,
+      adminProfileUidHashes: data.adminProfileUidHashes,
+      authAdminUidHashes: data.authAdminUidHashes,
+      adminProfileWithoutClaimUidHashes: data.adminProfileWithoutClaimUidHashes,
+      authClaimWithoutProfileUidHashes: data.authClaimWithoutProfileUidHashes }, null, 2));
     return;
   }
   if (mode === "compare" && first && second) {
