@@ -1156,7 +1156,7 @@ function parseLegacyMatchSchedule(matchTime, createdAt) {
 }
 async function adminBackfillLeaderboard(db, claims) {
   admin(claims);
-  const markerId = "leaderboard_backfill_v2";
+  const markerId = "leaderboard_backfill_v3";
   const lock = await transaction(db, async (tx) => {
     const snapshot = await db.get("settings", markerId, tx);
     const marker = snapshot.data || {};
@@ -1179,6 +1179,29 @@ async function adminBackfillLeaderboard(db, claims) {
   if (lock.result.skip === "completed") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyCompleted: true, hasMore: false };
   if (lock.result.skip === "running") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyRunning: true, hasMore: true };
 
+  const [entryRows, winRows] = await Promise.all([
+    db.query("match_entries", { limit: 5000 }),
+    db.query("passbook", queryEq("type", "MATCH_WON", 5000)),
+  ]);
+  const killsByUser = new Map();
+  for (const entry of entryRows) {
+    const uid = String(entry.data.userId || "");
+    const kills = Number(entry.data.kills || 0);
+    if (!uid || !Number.isFinite(kills) || kills <= 0) continue;
+    killsByUser.set(uid, (killsByUser.get(uid) || 0) + kills);
+  }
+  const wonByUser = new Map();
+  for (const row of winRows) {
+    const uid = String(row.data.userId || "");
+    const amount = Number(row.data.amount || 0);
+    if (!uid || !Number.isFinite(amount) || amount <= 0) continue;
+    wonByUser.set(uid, (wonByUser.get(uid) || 0) + amount);
+  }
+  const statValue = (value) => {
+    const number = Number(value || 0);
+    return Number.isFinite(number) && number > 0 ? number : 0;
+  };
+
   let cursor = lock.result.cursor || null;
   let scanned = 0, written = 0, removed = 0, pages = 0, completed = false;
   const pageSize = 100;
@@ -1191,15 +1214,27 @@ async function adminBackfillLeaderboard(db, claims) {
     for (const row of pageRows) {
       scanned++;
       const user = row.data, id = await hash(row.id);
+      const existing = await db.get("leaderboard", id);
       if (user.isAdmin === true || user.role === "admin" || user.isBlocked === true) {
-        const existing = await db.get("leaderboard", id);
         if (existing.exists) { writes.push(db.deleteWrite("leaderboard", id)); removed++; }
       } else {
+        const totalKills = Math.max(
+          statValue(user.totalKills),
+          statValue(existing.data?.totalKills),
+          statValue(killsByUser.get(row.id)),
+        );
+        const totalWonCoins = Math.max(
+          statValue(user.totalWonCoins),
+          statValue(existing.data?.totalWonCoins),
+          statValue(wonByUser.get(row.id)),
+        );
         writes.push(setMerge(db, "leaderboard", id, {
           displayName: String(user.username || user.name || "Player").slice(0, 80),
-          totalKills: Number(user.totalKills || 0), totalWonCoins: Number(user.totalWonCoins || 0),
-          updatedAt: stamp(),
+          totalKills, totalWonCoins, updatedAt: stamp(),
         }));
+        if (user.totalKills !== totalKills || user.totalWonCoins !== totalWonCoins) {
+          writes.push(db.updateWrite("users", row.id, { totalKills, totalWonCoins }, { merge: true }));
+        }
         written++;
       }
     }
@@ -1232,6 +1267,7 @@ async function adminBackfillLeaderboard(db, claims) {
     removedTotal: lock.result.removedTotal + removed,
   };
 }
+
 async function adminBackfillPrizeAnalytics(db, claims) {
   admin(claims);
   const lockResult = await transaction(db, async (tx) => {
