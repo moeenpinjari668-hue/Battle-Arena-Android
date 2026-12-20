@@ -585,8 +585,9 @@ int _defaultSlotsForMode(String mode) {
 bool _usesTwoGroupSlotLayout(TournamentMatch match) {
   final mode = _normalizeModeKey(match.mode);
   final title = _normalizeModeKey(match.title);
-  return mode == 'duobrfullmaptournament' || title == 'duobrfullmaptournament' ||
-      mode == 'clashsquad2v2tournament' || title == 'clashsquad2v2tournament';
+  return [mode, title].any((key) =>
+      (key.contains('duobr') && key.contains('fullmap')) ||
+      (key.contains('clashsquad') && key.contains('2v2')));
 }
 
 bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
