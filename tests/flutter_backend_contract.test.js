@@ -145,3 +145,11 @@ test('legacy profile ensureProfile repairs missing referral-code mappings idempo
   assert.match(profile, /referralCodeRepaired/);
   assert.match(profile, /candidateSnap\.data\.uid === uid/);
 });
+
+
+test('Worker enforces exactly four slots for Duo BR and Clash Squad 2v2 at match creation', () => {
+  const worker = read('cloudflare-worker/src/operations.js');
+  assert.match(worker, /function requiresFourGroupedSlots/);
+  assert.match(worker, /groupedMode \? 4 : 48/);
+  assert.match(worker, /groupedMode && totalSlots !== 4/);
+});
