@@ -578,7 +578,7 @@ String _normalizeModeKey(String value) => value.toLowerCase().replaceAll(RegExp(
 int _defaultSlotsForMode(String mode) {
   final key = _normalizeModeKey(mode);
   if (key == 'duobrfullmaptournament' || key == 'clashsquad2v2tournament') return 4;
-  if (key.contains('lonewolf') || key.contains('cs1v1') || key.contains('onetap') || key.contains('lwheadshot')) return 2;
+  if (key.contains('lonewolf') || key.contains('cs1v1') || key.contains('clashsquad1v1') || key.contains('onetap') || key.contains('lwheadshot')) return 2;
   return 48;
 }
 
