@@ -95,7 +95,8 @@ async function main() {
     console.log("Read-only Firestore snapshot captured for " + PROJECT_ID + ".");
     console.log(JSON.stringify({ counts: data.counts, walletTotals: data.walletTotals,
       adminRoleCount: data.adminRoleCount, adminFlagCount: data.adminFlagCount,
-      pendingDepositCount: data.pendingDepositCount, pendingWithdrawalCount: data.pendingWithdrawalCount }, null, 2));
+      pendingDepositCount: data.pendingDepositCount, pendingWithdrawalCount: data.pendingWithdrawalCount,
+      authAdminClaimCount: data.authAdminClaimCount, authAdminClaimAudit: data.authAdminClaimAudit }, null, 2));
     return;
   }
   if (mode === "compare" && first && second) {
@@ -114,7 +115,8 @@ async function main() {
       before.authAdminClaimAudit !== after.authAdminClaimAudit ||
       (before.authAdminClaimAudit === "available" && before.authAdminClaimCount !== after.authAdminClaimCount);
     if (!changes.length && !changed) {
-      console.log("PASS: tracked production counts, wallet aggregates, admin counts and pending-payment counts were unchanged during the deployment window.");
+      console.log("PASS: tracked production counts, wallet totals, admin document flags and pending-payment counts were unchanged during the deployment window.");
+      if (before.authAdminClaimAudit !== "available") console.log("NOTICE: Firebase Auth admin custom claims could not be read by this service account and were not verified.");
     } else {
       console.log("REVIEW REQUIRED: tracked production values changed during the deployment window. This may be legitimate concurrent activity; reconcile against business records before asserting preservation.");
       if (changes.length) console.log("Collection count changes: " + JSON.stringify(changes));
