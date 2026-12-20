@@ -114,73 +114,86 @@ export async function processRoomReady(db, now) {
       { fieldFilter: { field: { fieldPath: "scheduledAt" }, op: "LESS_THAN_OR_EQUAL", value: { timestampValue: new Date(now + 5 * 60000).toISOString() } } },
     ] } },
     orderBy: [{ field: { fieldPath: "scheduledAt" }, direction: "ASCENDING" }],
-    limit: 1,
+    limit: 5,
   });
-  if (!page.length) return { scanned: 0, queued: 0 };
-  const job = page[0];
-  const match = await db.get("matches", job.id);
-  const jobSchedule = dateValue(job.data.scheduledAt);
-  const currentSchedule = match.exists ? dateValue(match.data.scheduledAt) : null;
-  if (!match.exists || String(match.data.status || "").toUpperCase() === "CANCELLED" ||
-      !jobSchedule || !currentSchedule || jobSchedule.getTime() !== currentSchedule.getTime()) {
-    await db.commit([db.updateWrite("room_ready_jobs", job.id, {
-      status: "COMPLETED", completedAt: new Date(), skipped: true,
-      skipReason: !match.exists ? "match-missing" : !currentSchedule ? "schedule-missing" :
-        jobSchedule && currentSchedule && jobSchedule.getTime() !== currentSchedule.getTime() ? "schedule-changed" : "match-cancelled",
-    }, { merge: true })]);
-    return { scanned: 1, queued: 0, skipped: true };
-  }
-  const entries = await db.query("match_entries", {
-    where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: job.id } } },
-    limit: 300,
-  });
-  const ids = [...new Set(entries.map((row) => row.data.userId)
-    .filter((uid) => typeof uid === "string" && uid))].sort();
-  const notified = new Set(Array.isArray(job.data.notifiedUserIds) ? job.data.notifiedUserIds : []);
-  const remaining = ids.filter((uid) => !notified.has(uid));
-  const batchIds = remaining.slice(0, 100);
-  const noticeIds = batchIds.map((uid) => "ROOM-READY-" + job.id + "-" + uid);
-  const [existingNotices, existingPushJobs] = await Promise.all([
-    db.batchGet("notifications", noticeIds),
-    db.batchGet("push_notifications", noticeIds),
-  ]);
-  const existingNoticeIds = new Set(existingNotices.filter((doc) => doc.exists).map((doc) => doc.id));
-  const existingPushById = new Map(existingPushJobs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
-  const title = "🔐 ROOM DETAILS RELEASED";
-  const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
-  const writes = [];
-  let queued = 0;
-  for (let i = 0; i < batchIds.length; i++) {
-    const uid = batchIds[i], noticeId = noticeIds[i];
-    if (!existingNoticeIds.has(noticeId)) writes.push(db.createWrite("notifications", noticeId, {
-      userId: uid, title, desc: body, cat: "MATCH", color: "gold",
-      matchId: job.id, read: false, createdAt: new Date(),
-    }));
-    const push = existingPushById.get(noticeId);
-    const pushData = {
-      title, body, target: "USERS", userIds: [uid], matchId: job.id,
-      status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
-    };
-    if (!push) {
-      writes.push(db.createWrite("push_notifications", noticeId, pushData));
-      queued++;
-    } else if (push.data.status === "CANCELLED") {
-      writes.push(db.updateWrite("push_notifications", noticeId, {
-        ...pushData, cancelledAt: null,
+  const summary = { scanned: page.length, queued: 0, notificationsCreated: 0, completed: 0, skipped: 0, failed: 0 };
+  for (const job of page) {
+    try {
+      const match = await db.get("matches", job.id);
+      const jobSchedule = dateValue(job.data.scheduledAt);
+      const currentSchedule = match.exists ? dateValue(match.data.scheduledAt) : null;
+      const matchStatus = String(match.data?.status || "").toUpperCase();
+      if (!match.exists || match.data.isDeleted === true ||
+          !["UPCOMING", "ONGOING"].includes(matchStatus) ||
+          !jobSchedule || !currentSchedule || jobSchedule.getTime() !== currentSchedule.getTime()) {
+        await db.commit([db.updateWrite("room_ready_jobs", job.id, {
+          status: "COMPLETED", completedAt: new Date(), skipped: true,
+          skipReason: !match.exists ? "match-missing" : match.data?.isDeleted === true ? "match-deleted" :
+            !["UPCOMING", "ONGOING"].includes(matchStatus) ? "match-not-active" :
+            !currentSchedule ? "schedule-missing" : "schedule-changed",
+        }, { merge: true })]);
+        summary.skipped++;
+        continue;
+      }
+      const entries = await db.query("match_entries", {
+        where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: job.id } } },
+        limit: 300,
+      });
+      const ids = [...new Set(entries.map((row) => row.data.userId)
+        .filter((uid) => typeof uid === "string" && uid))].sort();
+      const notified = new Set(Array.isArray(job.data.notifiedUserIds) ? job.data.notifiedUserIds : []);
+      const remaining = ids.filter((uid) => !notified.has(uid));
+      const batchIds = remaining.slice(0, 100);
+      const noticeIds = batchIds.map((uid) => "ROOM-READY-" + job.id + "-" + uid);
+      const [existingNotices, existingPushJobs] = await Promise.all([
+        db.batchGet("notifications", noticeIds),
+        db.batchGet("push_notifications", noticeIds),
+      ]);
+      const existingNoticeIds = new Set(existingNotices.filter((doc) => doc.exists).map((doc) => doc.id));
+      const existingPushById = new Map(existingPushJobs.filter((doc) => doc.exists).map((doc) => [doc.id, doc]));
+      const title = "🔐 ROOM DETAILS RELEASED";
+      const body = "Room details for " + job.id + " are available. Open Battle Arena to view them securely.";
+      const writes = [];
+      let queued = 0;
+      for (let i = 0; i < batchIds.length; i++) {
+        const uid = batchIds[i], noticeId = noticeIds[i];
+        if (!existingNoticeIds.has(noticeId)) writes.push(db.createWrite("notifications", noticeId, {
+          userId: uid, title, desc: body, cat: "MATCH", color: "gold",
+          matchId: job.id, read: false, createdAt: new Date(),
+        }));
+        const push = existingPushById.get(noticeId);
+        const pushData = {
+          title, body, target: "USERS", userIds: [uid], matchId: job.id,
+          status: "PENDING", createdAt: new Date(), sourceEventId: noticeId,
+        };
+        if (!push) {
+          writes.push(db.createWrite("push_notifications", noticeId, pushData));
+          queued++;
+        } else if (push.data.status === "CANCELLED") {
+          writes.push(db.updateWrite("push_notifications", noticeId, {
+            ...pushData, cancelledAt: null,
+          }, { merge: true }));
+          queued++;
+        }
+      }
+      const notifiedUserIds = [...new Set([...notified, ...batchIds])];
+      const done = remaining.length <= batchIds.length;
+      writes.push(db.updateWrite("room_ready_jobs", job.id, {
+        notifiedUserIds,
+        status: done ? "COMPLETED" : "PENDING",
+        ...(done ? { completedAt: new Date(), recipientCount: ids.length } : {}),
+        updatedAt: new Date(),
       }, { merge: true }));
-      queued++;
+      await db.commit(writes);
+      summary.queued += queued;
+      summary.notificationsCreated += writes.length - 1;
+      if (done) summary.completed++;
+    } catch (error) {
+      summary.failed++;
+      console.error("[room-ready-job] failed", job.id, String(error?.message || error).slice(0, 300));
     }
   }
-  const notifiedUserIds = [...new Set([...notified, ...batchIds])];
-  const done = remaining.length <= batchIds.length;
-  writes.push(db.updateWrite("room_ready_jobs", job.id, {
-    notifiedUserIds,
-    status: done ? "COMPLETED" : "PENDING",
-    ...(done ? { completedAt: new Date(), recipientCount: ids.length } : {}),
-    updatedAt: new Date(),
-  }, { merge: true }));
-  await db.commit(writes);
-  return { scanned: 1, queued, notificationsCreated: writes.length - 1, done, recipientCount: ids.length };
+  return summary;
 }
 
 export async function runScheduledBackendMaintenance(env) {
