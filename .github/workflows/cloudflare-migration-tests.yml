@@ -72,12 +72,14 @@ jobs:
               if (!found) throw new Error("Missing Firestore index: " + group + " " + first + "/" + second);
             }
           '
-      - name: Verify queue-free Cron architecture
+      - name: Verify configured Queue consumer entrypoint
         run: |
-          if grep -R "MATCH_PUSH_QUEUE\\|consumeMatchPushQueue" cloudflare-worker/src/index.js cloudflare-worker/wrangler.toml; then
-            echo "Unexpected Cloudflare Queue dependency found."
-            exit 1
-          fi
+          node --input-type=module -e '
+            import worker from "./cloudflare-worker/src/index.js";
+            if (typeof worker.queue !== "function") {
+              throw new Error("Cloudflare Queue consumer handler is missing.");
+            }
+          '
       - name: Set up Java for Firestore Emulator
         uses: actions/setup-java@v4
         with:
