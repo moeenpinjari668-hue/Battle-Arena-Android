@@ -1526,6 +1526,7 @@ async function adminUpdateMatch(db, claims, input) {
     const payload = matchPayload({ ...input, mode: current.mode || "SOLO", totalSlots: requestedSlots }, claims, {
       requireFuture: String(current.status || "").toUpperCase() === "UPCOMING",
     });
+    const leadMinutes = matchLeadMinutes(payload);
     delete payload.mode; // Existing edit form does not change game mode.
     delete payload.version;
     delete payload.banner;
@@ -1563,7 +1564,7 @@ async function adminUpdateMatch(db, claims, input) {
     if (scheduleChanged) {
       const startData = {
         matchId: id, status: "PENDING", scheduledAt: payload.scheduledAt,
-        notifyAt: new Date(payload.scheduledAt.getTime() - matchLeadMinutes(payload) * 60000),
+        notifyAt: new Date(payload.scheduledAt.getTime() - leadMinutes * 60000),
         updatedAt: stamp(),
       };
       writes.push(startJob.exists ? update(db, "match_start_jobs", id, startData) :
@@ -1576,7 +1577,7 @@ async function adminUpdateMatch(db, claims, input) {
         writes.push(roomJob.exists
           ? update(db, "room_ready_jobs", id, roomData)
           : create(db, "room_ready_jobs", id, { ...roomData, createdAt: stamp() }));
-      } else if (!secret.exists && roomJob.exists && roomJob.data.status !== "CANCELLED") {
+      } else if (!clearRoomSecrets && !secret.exists && roomJob.exists && roomJob.data.status !== "CANCELLED") {
         writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
       }
     }
