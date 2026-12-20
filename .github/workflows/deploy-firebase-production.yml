@@ -42,12 +42,31 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
 
-      - name: Deploy Firestore rules and indexes only
+      - name: Prepare Firebase service-account credentials
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          echo "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          firebase deploy --project moeen-3fe9f --only firestore:rules,firestore:indexes --non-interactive
-          rm -f "$RUNNER_TEMP/firebase-service-account.json"
+          set -e
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-service-account.json"
+          chmod 600 "$RUNNER_TEMP/firebase-service-account.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/firebase-service-account.json" >> "$GITHUB_ENV"
+
+      - name: Install read-only preservation audit dependency
+        run: npm install --prefix functions --no-save --ignore-scripts --no-audit --no-fund firebase-admin@^12.7.0
+
+      - name: Capture production data baseline (read-only)
+        run: node scripts/verify-production-preservation.cjs snapshot "$RUNNER_TEMP/firestore-before.json"
+
+      - name: Deploy Firestore rules and indexes only
+        run: firebase deploy --project moeen-3fe9f --only firestore:rules,firestore:indexes --non-interactive
+
+      - name: Capture production data after deployment (read-only)
+        run: node scripts/verify-production-preservation.cjs snapshot "$RUNNER_TEMP/firestore-after.json"
+
+      - name: Compare production data preservation snapshots
+        run: node scripts/verify-production-preservation.cjs compare "$RUNNER_TEMP/firestore-before.json" "$RUNNER_TEMP/firestore-after.json"
+
+      - name: Remove Firebase service-account credentials
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-service-account.json"
 
