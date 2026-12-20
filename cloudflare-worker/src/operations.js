@@ -1197,7 +1197,7 @@ async function adminBackfillLeaderboard(db, claims) {
 
   const [entryRows, winRows] = await Promise.all([
     queryAllRowsByDocumentName(db, "match_entries"),
-    queryAllRowsByDocumentName(db, "passbook", queryEq("type", "MATCH_WON", 400)),
+    queryAllRowsByDocumentName(db, "passbook", queryEq("type", "MATCH_WON", 400).where),
   ]);
   const killsByUser = new Map();
   const prizeByUser = new Map();
