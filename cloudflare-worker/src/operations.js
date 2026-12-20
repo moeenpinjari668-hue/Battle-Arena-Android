@@ -157,6 +157,7 @@ async function joinMatch(db, uid, claims, input) {
     const thresholds = capacity === 48 ? [40, 25, 12, 5, 2, 1]
       : capacity === 20 ? [15, 10, 5, 2, 1]
       : capacity === 10 ? [7, 5, 3, 2, 1]
+      : capacity === 4 ? [2, 1]
       : capacity === 2 ? [1] : [];
     for (const threshold of thresholds) {
       if (remainingBefore > threshold && remainingNow <= threshold) {
