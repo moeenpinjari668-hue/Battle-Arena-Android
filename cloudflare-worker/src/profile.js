@@ -101,13 +101,53 @@ export async function createPlayerProfile(env, uid, claims, input) {
     const referralClaimSnap = await db.get("referral_claims", uid, tx);
     const legacyReferralPassbook = await db.get("passbook", "REF-" + uid, tx);
     if (profileSnap.exists) {
-      if (claims.admin === true && (profileSnap.data.role !== "admin" || profileSnap.data.isAdmin !== true)) {
+      const stored = profileSnap.data;
+      let repairedCode = String(stored.myReferralCode || "").trim().toUpperCase();
+      let codeSnap = repairedCode && /^[A-Z0-9-]{3,40}$/.test(repairedCode)
+        ? await db.get("referral_codes", repairedCode, tx)
+        : { exists: false, data: null };
+
+      // Preserve an existing valid code. If its mapping is missing, restore it;
+      // if another UID owns it, generate a new deterministic code without
+      // overwriting the other player's referral mapping.
+      if (!repairedCode || !/^[A-Z0-9-]{3,40}$/.test(repairedCode) ||
+          (codeSnap.exists && codeSnap.data.uid !== uid)) {
+        const legacyName = String(stored.username || stored.name || name)
+          .toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 16) || "PLAYER";
+        repairedCode = "";
+        for (const suffixLength of [6, 12, 20]) {
+          const candidate = legacyName + "-" + uid.slice(0, suffixLength).toUpperCase();
+          const candidateSnap = candidate === ownCode
+            ? ownCodeSnap : await db.get("referral_codes", candidate, tx);
+          if (!candidateSnap.exists || candidateSnap.data.uid === uid) {
+            repairedCode = candidate;
+            codeSnap = candidateSnap;
+            break;
+          }
+        }
+      }
+
+      const writes = [];
+      if (repairedCode) {
+        if (!codeSnap.exists) writes.push(db.createWrite("referral_codes", repairedCode, {
+          uid, createdAt: new Date(), repairedAt: new Date(),
+        }));
+        if (String(stored.myReferralCode || "").trim().toUpperCase() !== repairedCode) {
+          writes.push(db.updateWrite("users", uid, { myReferralCode: repairedCode }, { merge: true }));
+        }
+      }
+      if (claims.admin === true && (stored.role !== "admin" || stored.isAdmin !== true)) {
         const board = await db.get("leaderboard", userHash, tx);
-        const writes = [db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true })];
+        writes.push(db.updateWrite("users", uid, { role: "admin", isAdmin: true }, { merge: true }));
         if (board.exists) writes.push(db.deleteWrite("leaderboard", userHash));
-        await db.commit(writes, tx);
-      } else { await db.rollback(tx); }
-      return { ok: true, created: false, referralApplied: false };
+      }
+      if (writes.length) await db.commit(writes, tx);
+      else await db.rollback(tx);
+      return {
+        ok: true, created: false, referralApplied: false,
+        referralCode: repairedCode,
+        referralCodeRepaired: !!repairedCode && String(stored.myReferralCode || "").trim().toUpperCase() !== repairedCode,
+      };
     }
     if (ownCodeSnap.exists && ownCodeSnap.data.uid !== uid) throw new Error("REFERRAL_CODE_COLLISION");
     if (phoneSnap.exists && phoneSnap.data.uid !== uid) throw new Error("PHONE_ALREADY_REGISTERED");
