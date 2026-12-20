@@ -41,7 +41,7 @@ jobs:
             echo "Missing GitHub secret FIREBASE_SERVICE_ACCOUNT; cannot configure the Worker Firestore service account."
             exit 1
           }
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | npx --yes wrangler@4 secret put FIREBASE_SERVICE_ACCOUNT --config cloudflare-worker/wrangler.toml
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" | npx --yes wrangler@4 versions secret put FIREBASE_SERVICE_ACCOUNT --config cloudflare-worker/wrangler.toml
 
       - name: Deploy Worker
         run: npx --yes wrangler@4 deploy --config cloudflare-worker/wrangler.toml
