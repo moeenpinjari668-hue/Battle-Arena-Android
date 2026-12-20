@@ -595,23 +595,43 @@ bool _matchBelongsToGameMode(TournamentMatch match, GameModeItem mode) {
   final matchMode = _normalizeModeKey(match.mode);
   final matchTitle = _normalizeModeKey(match.title);
 
-  // Lone Wolf must never absorb CS 1v1 / OneTap results through a loose
-  // banner or substring match. Match only explicit Lone Wolf identifiers.
+  // Classify by the match's explicit mode/title fields only. A banner is a
+  // presentation asset and must never determine tournament identity.
+  final isCsOneTap = matchMode.contains('cs1v1') ||
+      matchMode.contains('clashsquad1v1') ||
+      matchMode.contains('onetap') ||
+      matchTitle.contains('cs1v1') ||
+      matchTitle.contains('clashsquad1v1') ||
+      matchTitle.contains('onetap');
+
+  // LW Headshot is a separate tournament from CS 1v1 OneTap. Reject CS
+  // identifiers first so legacy titles or shared banners cannot leak in.
+  if (selected == _normalizeModeKey('LW Headshot Tournament')) {
+    if (isCsOneTap) return false;
+    return matchMode == 'lwheadshot' ||
+        matchMode == 'lwheadshottournament' ||
+        matchTitle.contains('lwheadshot') ||
+        matchTitle.contains('lonewolfheadshot') ||
+        (matchMode == 'lw' && (matchTitle.startsWith('lw') || matchTitle.contains('headshot')));
+  }
+
+  // Keep the legacy Lone Wolf category isolated from all CS 1v1 records.
   if (selected == _normalizeModeKey('Lone Wolf 10₹ Tournament')) {
+    if (isCsOneTap) return false;
     return matchMode == 'lw' ||
         matchMode.contains('lonewolf') ||
         matchTitle.contains('lonewolf');
   }
 
-  if (match.banner == mode.banner || matchMode == selected || matchTitle == selected) return true;
-  if (matchTitle.contains(selected) || selected.contains(matchTitle)) return true;
+  if (matchMode == selected || matchTitle == selected) return true;
+  if (matchTitle.contains(selected)) return true;
 
   final aliases = <String, List<String>>{
     'Solo Survival Bermuda': ['solo', 'survival', 'solosurvival', 'bermuda'],
     'Duo BR Full Map Tournament': ['duo', 'duobr', 'brfullmap'],
     'CS 1v1 OneTap Tournament': ['cs1v1onetap', 'onetap', 'onetap1v1'],
-    'Clash Squad 1v1 Tournament': ['clashsquad1v1', 'cs1v1'],
-    'LW Headshot Tournament': ['lwheadshot', 'headshot'],
+    'Clash Squad 1v1 Tournament': ['clashsquad1v1'],
+    'LW Headshot Tournament': ['lwheadshot', 'lonewolfheadshot'],
     'Clash Squad 2v2 Tournament': ['clashsquad2v2', 'cs2v2'],
     'Free Match': ['free', 'freematch'],
   };
