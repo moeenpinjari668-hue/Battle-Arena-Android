@@ -11,7 +11,7 @@ const COLLECTIONS = [
   "matches", "match_entries", "match_roster", "leaderboard",
   "passbook", "deposit_requests", "deposits", "withdrawals",
   "referral_claims", "referral_codes", "notifications",
-  "push_notifications", "wallet_operations", "match_secrets",
+  "push_notifications", "wallet_operations", "match_secrets", "match_start_jobs", "room_ready_jobs",
 ];
 
 async function count(query) {
