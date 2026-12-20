@@ -117,6 +117,10 @@ test('admin leaderboard backfill continues across every worker page', () => {
 
 test('public match roster never exposes player UID or game UID in settlement writes', () => {
   const worker = read('cloudflare-worker/src/operations.js');
-  assert.doesNotMatch(worker, /setMerge\(db, "match_roster"[\s\S]{0,600}?userId:/);
-  assert.doesNotMatch(worker, /setMerge\(db, "match_roster"[\s\S]{0,600}?gameUid:/);
+  const rosterWrites = [...worker.matchAll(/setMerge\\(db, "match_roster"[\\s\\S]*?\\}\\)\\)/g)].map((match) => match[0]);
+  assert.ok(rosterWrites.length >= 2, 'Both settlement and legacy repair roster writes must be checked.');
+  for (const write of rosterWrites) {
+    assert.doesNotMatch(write, /\\buserId\\s*:/);
+    assert.doesNotMatch(write, /\\bgameUid\\s*:/);
+  }
 });
