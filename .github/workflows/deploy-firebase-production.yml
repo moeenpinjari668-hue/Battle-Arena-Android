@@ -37,7 +37,7 @@ jobs:
           set -e
           test -n "$FIREBASE_SERVICE_ACCOUNT"
           node -e "const fs=require('node:fs'); const p=JSON.parse(fs.readFileSync('.firebaserc','utf8')); if(p.projects.default!=='moeen-3fe9f') process.exit(1);"
-          node -e "const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT); if(a.project_id!=='moeen-3fe9f') process.exit(1);"
+          node -e "const a=JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT); if(a.project_id!=='moeen-3fe9f') process.exit(1); if(!a.client_email) process.exit(1); console.log('Firebase deployment principal: '+a.client_email);"
 
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
