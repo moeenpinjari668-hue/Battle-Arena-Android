@@ -1184,11 +1184,18 @@ async function adminBackfillLeaderboard(db, claims) {
     db.query("passbook", queryEq("type", "MATCH_WON", 5000)),
   ]);
   const killsByUser = new Map();
+  const prizeByUser = new Map();
   for (const entry of entryRows) {
     const uid = String(entry.data.userId || "");
     const kills = Number(entry.data.kills || 0);
-    if (!uid || !Number.isFinite(kills) || kills <= 0) continue;
-    killsByUser.set(uid, (killsByUser.get(uid) || 0) + kills);
+    if (!uid) continue;
+    if (Number.isFinite(kills) && kills > 0) {
+      killsByUser.set(uid, (killsByUser.get(uid) || 0) + kills);
+    }
+    const prize = Number(entry.data.prizeWon || 0);
+    if (Number.isFinite(prize) && prize > 0) {
+      prizeByUser.set(uid, (prizeByUser.get(uid) || 0) + prize);
+    }
   }
   const wonByUser = new Map();
   for (const row of winRows) {
@@ -1227,6 +1234,7 @@ async function adminBackfillLeaderboard(db, claims) {
           statValue(user.totalWonCoins),
           statValue(existing.data?.totalWonCoins),
           statValue(wonByUser.get(row.id)),
+          statValue(prizeByUser.get(row.id)),
         );
         writes.push(setMerge(db, "leaderboard", id, {
           displayName: String(user.username || user.name || "Player").slice(0, 80),
