@@ -651,6 +651,15 @@ test("adminCreateMatch enforces exactly four slots for Duo BR and Clash Squad 2v
   );
   assert.equal((await db.get("matches", "m-duo-invalid")).exists, false);
 
+  const alias = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
+    ...base,
+    matchId: "m-duo-alias",
+    title: "Duo BR Full Map Tournament #Legacy",
+    mode: "Duo BR",
+  });
+  assert.equal(alias.ok, true);
+  assert.equal((await db.get("matches", "m-duo-alias")).data.totalSlots, 4);
+
   const clash = await dispatchProtectedOperation(env, "/v1/adminCreateMatch", adminClaims, {
     ...base,
     matchId: "m-cs2v2-default",
