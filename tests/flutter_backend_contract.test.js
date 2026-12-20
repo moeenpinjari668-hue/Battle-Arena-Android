@@ -105,6 +105,8 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
   assert.match(main, /_usesTwoGroupSlotLayout/);
   assert.match(main, /GROUP A/);
   assert.match(main, /GROUP B/);
+  assert.match(main, /_usesTwoGroupSlotLayout\(widget\.match\) && widget\.match\.totalSlots == 4/);
+  assert.match(main, /slotNum <= 2 \? 'GROUP A' : 'GROUP B'/);
   assert.match(secure, /required int totalSlots/);
   assert.match(secure, /'totalSlots': totalSlots/);
 });
