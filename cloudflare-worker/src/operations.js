@@ -1117,6 +1117,22 @@ function cursorQuery(collection, filters, cursor, limit = 400, orderByName = tru
 function docReference(db, collection, id) {
   return "projects/" + db.projectId + "/databases/(default)/documents/" + collection + "/" + id;
 }
+async function queryAllRowsByDocumentName(db, collection, filters, pageSize = 400, maxPages = 25) {
+  const rows = [];
+  let cursor = null;
+  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
+    const page = await db.query(collection, cursorQuery(
+      collection,
+      filters,
+      cursor ? docReference(db, collection, cursor) : null,
+      pageSize,
+    ));
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+    cursor = page[page.length - 1].id;
+  }
+  fail(503, "Leaderboard source data exceeds the safe backfill scan limit; no partial statistics were written.");
+}
 function parseLegacyMatchSchedule(matchTime, createdAt) {
   const value = String(matchTime || "").trim();
   const time = /(\d{1,2})[:.](\d{2})\s*([ap]m)?/i.exec(value);
@@ -1180,8 +1196,8 @@ async function adminBackfillLeaderboard(db, claims) {
   if (lock.result.skip === "running") return { ok: true, scanned: 0, written: 0, removed: 0, alreadyRunning: true, hasMore: true };
 
   const [entryRows, winRows] = await Promise.all([
-    db.query("match_entries", { limit: 5000 }),
-    db.query("passbook", queryEq("type", "MATCH_WON", 5000)),
+    queryAllRowsByDocumentName(db, "match_entries"),
+    queryAllRowsByDocumentName(db, "passbook", queryEq("type", "MATCH_WON", 400)),
   ]);
   const killsByUser = new Map();
   const prizeByUser = new Map();
