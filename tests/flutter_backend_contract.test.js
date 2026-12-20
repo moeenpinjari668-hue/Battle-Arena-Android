@@ -179,3 +179,31 @@ test('deposit screenshot gallery export detects and accepts common image formats
     assert.ok(native.includes(mime));
   }
 });
+
+
+test('Battle Arena release version is 1.0.6 and the release workflow uses the same tag', () => {
+  assert.match(read('pubspec.yaml'), /^version: 1\.0\.6\+12$/m);
+  const workflow = read('.github/workflows/build-apk.yml');
+  assert.match(workflow, /Battle Arena v1\.0\.6 APK/);
+  assert.match(workflow, /tag_name: v1\.0\.6/);
+  assert.match(workflow, /name: Battle Arena v1\.0\.6/);
+});
+
+test('referral statistics always retain all three metric cards and allow authenticated admin reads', () => {
+  assert.match(main, /_buildReferralMetric\('TOTAL REFERRALS'/);
+  assert.match(main, /_buildReferralMetric\("TODAY'S REFERRALS"/);
+  assert.match(main, /_buildReferralMetric\('COINS EARNED'/);
+  assert.doesNotMatch(main, /if \(stats\.hasError\) \{[\s\S]{0,220}Referral statistics are temporarily unavailable/);
+  const statsBlock = worker.slice(worker.indexOf('async function getReferralStats'), worker.indexOf('async function submitDeposit'));
+  assert.match(statsBlock, /claims\?\.sub !== uid/);
+  assert.doesNotMatch(statsBlock, /player\(claims\)/);
+});
+
+test('latest successful match IGN and Game UID are prefilled per signed-in account and remain editable', () => {
+  assert.match(main, /battle_arena_last_ign_\$\{user\.uid\}/);
+  assert.match(main, /battle_arena_last_game_uid_\$\{user\.uid\}/);
+  assert.match(main, /TextEditingController\(text: prefs\.getString\(ignKey\)/);
+  assert.match(main, /TextEditingController\(text: prefs\.getString\(uidKey\)/);
+  assert.match(main, /await prefs\.setString\(ignKey, ign\)/);
+  assert.match(main, /await prefs\.setString\(uidKey, uidVal\)/);
+});
