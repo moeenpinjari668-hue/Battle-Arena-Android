@@ -66,7 +66,7 @@ export async function processMatchStartJobs(db, now) {
           status: "COMPLETED", completedAt: new Date(),
         }, { merge: true }),
       );
-      if (push.exists && push.data.status === "PENDING") {
+      if (push.exists && push.data.status === "PENDING" && !currentJob.data.noticeSentAt) {
         writes.push(db.updateWrite("push_notifications", startId, { status: "CANCELLED", cancelledAt: new Date() }, { merge: true }));
         if (notice.exists) writes.push(db.deleteWrite("notifications", startId));
       }
