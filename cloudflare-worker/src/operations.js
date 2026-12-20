@@ -226,7 +226,7 @@ async function adminDeactivatePaymentMethod(db, claims, input) {
 }
 
 async function getReferralStats(db, uid, claims) {
-  player(claims);
+  if (typeof uid !== "string" || !uid || claims?.sub !== uid) fail(401, "Authentication required.");
   const rows = await db.query("referral_claims", queryEq("referrerUid", uid, 500));
   const indiaNow = Date.now() + 330 * 60000;
   const todayStart = Math.floor(indiaNow / 86400000) * 86400000 - 330 * 60000;
