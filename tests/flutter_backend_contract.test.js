@@ -161,3 +161,13 @@ test('Worker enforces exactly four slots for Duo BR and Clash Squad 2v2 at match
 test('admin referral bonus totals exclude pending and rejected claims', () => {
   assert.ok(main.includes("claims.where((d)=>(d['status']??'').toString().toUpperCase()=='REWARDED')"));
 });
+
+
+test('deposit screenshot gallery export detects and accepts common image formats', () => {
+  assert.match(main, /imageBytes\.length >= 8/);
+  assert.match(main, /imageBytes\.length >= 12/);
+  const native = read('android/app/src/main/kotlin/com/battlearena/app/MainActivity.kt');
+  for (const mime of ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif', 'image/avif']) {
+    assert.ok(native.includes(mime));
+  }
+});
