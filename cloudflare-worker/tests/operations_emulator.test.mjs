@@ -501,3 +501,42 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("push_notifications", "ROOM-READY-m-room-ready-test-player-3")).exists, true);
   assert.equal((await read("room_ready_jobs", "m-room-ready-test")).data.notifiedUserIds.length, 3);
 });
+
+
+test("admin match capacity updates allow four-group slots but never cut off occupied slots", { skip: !host, timeout: 120_000 }, async () => {
+  const db = new FirestoreRest({
+    projectId,
+    getAccessToken: async () => "owner",
+    apiBase: "http://" + host + "/v1",
+  });
+  const env = { FIREBASE_PROJECT_ID: projectId, FIRESTORE_EMULATOR_HOST: host };
+  const adminClaims = { sub: "admin-capacity", admin: true };
+  const now = Date.now();
+  await db.commit([
+    db.createWrite("matches", "m-capacity", {
+      title: "Duo BR Full Map Tournament", mode: "DUO BR FULL MAP TOURNAMENT",
+      status: "UPCOMING", scheduledAt: new Date(now + 3600000),
+      matchTime: "Test schedule", totalSlots: 48, filledSlots: 2,
+      entryFee: 30, prizePool: 1000, perKill: 25,
+    }),
+    db.createWrite("match_entries", "m-capacity__slot_4", {
+      matchId: "m-capacity", userId: "player-capacity", slot: 4,
+    }),
+  ]);
+  await assert.rejects(
+    dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+      matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+      matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+      entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 3,
+    }),
+    (error) => error.status === 412,
+  );
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 48);
+  const updated = await dispatchProtectedOperation(env, "/v1/adminUpdateMatch", adminClaims, {
+    matchId: "m-capacity", title: "Duo BR Full Map Tournament", map: "Bermuda Full Map",
+    matchTime: "Test schedule", scheduledAt: new Date(now + 3600000).toISOString(),
+    entryFee: 30, prizePool: 1000, perKill: 25, totalSlots: 4,
+  });
+  assert.equal(updated.ok, true);
+  assert.equal((await db.get("matches", "m-capacity")).data.totalSlots, 4);
+});
