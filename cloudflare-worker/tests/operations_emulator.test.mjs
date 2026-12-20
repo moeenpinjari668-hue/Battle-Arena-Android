@@ -255,14 +255,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   assert.equal((await read("push_notifications", "RESULT-PUSH-m-settle-player-3")).data.status, "PENDING");
   assert.equal((await read("notifications", "RESULT-m-settle-player-3")).data.cat, "RESULT");
   const rosterRows = await db.query("match_roster", { where: { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } }, limit: 10 });
-  const firstPlace = rosterRows.find((row) => row.data.userId === "player-1");
-  const secondPlace = rosterRows.find((row) => row.data.userId === "player-2");
+  const firstPlace = rosterRows.find((row) => row.data.displayName === "PLAYER ONE");
+  const secondPlace = rosterRows.find((row) => row.data.displayName === "PLAYER TWO");
   assert.equal(firstPlace.data.result, "WIN");
   assert.equal(secondPlace.data.result, "LOSS");
   assert.equal(secondPlace.data.prizeWon, 5);
   assert.equal((await read("passbook", "WIN-m-settle-player-2")).data.amount, 5);
   assert.equal(rosterRows.length, 3);
-  assert.ok(rosterRows.some((row) => row.data.userId === "player-1" && row.data.gameUid === "111111"));
+  assert.ok(rosterRows.every((row) => row.data.userId === undefined && row.data.gameUid === undefined));
   const boardRows = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardRows.length, 3);
   const playerOneBoard = boardRows.find((row) => row.data.userId === "player-1");
@@ -272,13 +272,14 @@ test("all twelve Cloudflare operations preserve wallet, match, secret, and trust
   await db.commit([db.updateWrite("users", "player-2", { joinedMatches: [] }, { merge: true })]);
   await dispatchProtectedOperation(env, "/v1/adminSettleMatch", adminClaims, { ...settlementInput, results: [] });
   assert.deepEqual((await read("users", "player-2")).data.joinedMatches, ["m-settle"]);
-  const repairedRoster = await db.query("match_roster", { where: { compositeFilter: { op: "AND", filters: [
-    { fieldFilter: { field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" } } },
-    { fieldFilter: { field: { fieldPath: "userId" }, op: "EQUAL", value: { stringValue: "player-2" } } },
-  ] } }, limit: 1 });
-  assert.equal(repairedRoster.length, 1);
-  assert.equal(repairedRoster[0].data.gameUid, "222222");
-  assert.equal(repairedRoster[0].data.result, "LOSS");
+  const repairedRoster = await db.query("match_roster", { where: { fieldFilter: {
+    field: { fieldPath: "matchId" }, op: "EQUAL", value: { stringValue: "m-settle" },
+  } }, limit: 10 });
+  const repairedPlayerTwo = repairedRoster.find((row) => row.data.displayName === "PLAYER TWO");
+  assert.ok(repairedPlayerTwo);
+  assert.equal(repairedPlayerTwo.data.userId, undefined);
+  assert.equal(repairedPlayerTwo.data.gameUid, undefined);
+  assert.equal(repairedPlayerTwo.data.result, "LOSS");
   assert.equal(repairedRoster[0].data.prizeWon, 5);
   const boardAgain = await db.query("trusted_leaderboard", { limit: 10 });
   assert.equal(boardAgain.find((row) => row.data.userId === "player-1").data.totalKills, 5);
