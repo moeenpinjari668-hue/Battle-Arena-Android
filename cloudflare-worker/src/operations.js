@@ -1495,11 +1495,33 @@ async function queuePrivateMatchPush(db, prefix, userIds, title, body, matchId) 
 async function adminUpdateMatch(db, claims, input) {
   admin(claims);
   const id = text(input.matchId, "matchId", 120);
-  const current = await db.get("matches", id);
-  if (!current.exists) fail(404, "Match not found.");
+  const capacityUpdate = await transaction(db, async (tx) => {
+    const [matchSnap, entryRows] = await Promise.all([
+      db.get("matches", id, tx),
+      db.query("match_entries", queryEq("matchId", id, 300), tx),
+    ]);
+    if (!matchSnap.exists) fail(404, "Match not found.");
+    const currentData = matchSnap.data;
+    const requestedSlots = input.totalSlots === undefined || input.totalSlots === null
+      ? Number(currentData.totalSlots ?? 48) : Number(input.totalSlots);
+    if (!Number.isInteger(requestedSlots) || requestedSlots < 1 || requestedSlots > 100) {
+      fail(400, "Total slots must be an integer between 1 and 100.");
+    }
+    if (entryRows.length >= 300) fail(412, "This match has too many entry records to safely change capacity.");
+    const occupiedSlots = new Set(entryRows.map((row) => Number(row.data.slot)).filter((slot) => Number.isInteger(slot) && slot > 0));
+    const highestOccupiedSlot = occupiedSlots.size ? Math.max(...occupiedSlots) : 0;
+    if (requestedSlots < highestOccupiedSlot || requestedSlots < occupiedSlots.size) {
+      fail(412, "Total slots cannot be lower than an already occupied slot.");
+    }
+    const payload = matchPayload({ ...input, mode: currentData.mode || "SOLO", totalSlots: requestedSlots }, claims, {
+      requireFuture: String(currentData.status || "").toUpperCase() === "UPCOMING",
+    });
+    return { writes: [update(db, "matches", id, payload)], currentData, payload };
+  });
+  const current = { exists: true, data: capacityUpdate.result.currentData };
   const oldSchedule = validDate(current.data.scheduledAt)?.getTime()
     || parseLegacyMatchSchedule(current.data.matchTime, current.data.createdAt)?.getTime() || 0;
-  const payload = matchPayload({ ...input, mode: current.data.mode || "SOLO", totalSlots: current.data.totalSlots ?? 48 }, claims, { requireFuture: String(current.data.status || "").toUpperCase() === "UPCOMING" });
+  const payload = capacityUpdate.result.payload;
   delete payload.mode; // Existing edit form does not change game mode.
   delete payload.version;
   delete payload.banner;
@@ -1510,7 +1532,7 @@ async function adminUpdateMatch(db, claims, input) {
   const [secret, roomJob] = await Promise.all([
     db.get("match_secrets", id), db.get("room_ready_jobs", id),
   ]);
-  const writes = [update(db, "matches", id, payload)];
+  const writes = [];
   if (clearRoomSecrets && secret.exists) writes.push(db.deleteWrite("match_secrets", id));
   if (clearRoomSecrets && roomJob.exists && roomJob.data.status !== "CANCELLED") {
     writes.push(update(db, "room_ready_jobs", id, { status: "CANCELLED", cancelledAt: stamp(), updatedAt: stamp() }));
