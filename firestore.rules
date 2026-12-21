@@ -8,9 +8,11 @@ service cloud.firestore {
     function hasProfile(uid) { return exists(profilePath(uid)); }
     function profile(uid) { return get(profilePath(uid)).data; }
     function notificationAllowed() {
-      return signedIn() && hasProfile(request.auth.uid)
-        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL')
-        && resource.data.createdAt >= profile(request.auth.uid).createdAt;
+      // Notifications are readable only by their intended user or by all signed-in users.
+      // Do not depend on users/{uid}.createdAt here: legacy profiles may lack that field,
+      // which would deny the entire notification query even when userId is correctly scoped.
+      return signedIn()
+        && (resource.data.userId == request.auth.uid || resource.data.userId == 'ALL');
     }
 
     match /users/{uid} {
