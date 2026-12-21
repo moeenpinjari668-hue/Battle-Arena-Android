@@ -1418,8 +1418,8 @@ async function adminCreateMatch(db, claims, input) {
   if (existing.exists) fail(409, "Match ID already exists.");
   const payload = matchPayload(input, claims);
   const noticeId = "MATCH-NEW-" + id;
-  const newBody = "⚔️ " + payload.title + "\n🎮 " + payload.mode + "\n🗺️ " + payload.map +
-    "\n🆔 MATCH #" + id + "\n\n💀 REGISTRATION IS NOW OPEN!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
+  const newBody = "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + payload.title + "\n🎯 " + payload.mode + " • " + payload.map +
+    "\n🆔 MATCH #" + id + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
   const writes = [
     create(db, "matches", id, {
       ...payload, status: "UPCOMING", filledSlots: 0, isDeleted: false, createdAt: stamp(), createdBy: claims.sub,
@@ -1643,8 +1643,8 @@ async function adminCloneMatch(db, claims, input) {
     createdAt: stamp(), updatedAt: stamp(), createdBy: claims.sub, isDeleted: false };
   delete data.roomId; delete data.roomPassword; delete data.resultTime; delete data.resultNote;
   const noticeId = "MATCH-NEW-" + newId;
-  const body = "⚔️ " + String(data.title || "New Match") +
-    "\n🎮 " + String(data.mode || "Tournament Match") + "\n🗺️ " + String(data.map || "Map TBA") +
+  const body = "🔥 NEW MATCH AVAILABLE!\n\n⚔️ " + String(data.title || "New Match") +
+    "\n🎯 " + String(data.mode || "Tournament Match") + " • " + String(data.map || "Map TBA") +
     "\n🆔 MATCH #" + newId + "\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!";
   const writes = [
     create(db, "matches", newId, data),
