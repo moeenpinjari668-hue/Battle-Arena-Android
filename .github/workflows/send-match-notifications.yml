@@ -70,7 +70,7 @@ jobs:
                 const [noticeSnap, jobSnap] = await Promise.all([tx.get(startNotice), tx.get(startJob)]);
                 if (!noticeSnap.exists) tx.create(startNotice, {
                   userId: 'ALL', title: '⏳ MATCH STARTING SOON!',
-                  desc: `${match.title || matchId} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
+                  desc: `${match.title || matchId} starts soon. Mode: ${match.mode || 'Tournament Match'} • Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`,
                   cat: 'MATCH', read: false, createdAt: FV.serverTimestamp()
                 });
                 if (!jobSnap.exists) tx.create(startJob, {
