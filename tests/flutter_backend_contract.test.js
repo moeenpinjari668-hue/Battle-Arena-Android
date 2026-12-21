@@ -111,6 +111,31 @@ test('Duo BR and Clash Squad 2v2 use four slots and grouped slot rendering', () 
   assert.match(secure, /'totalSlots': totalSlots/);
 });
 
+test('all eight admin match modes receive their own default map and correct notification details', () => {
+  for (const [mode, map] of [
+    ['Solo Survival Bermuda', 'Bermuda Full Map'],
+    ['Duo BR Full Map Tournament', 'Bermuda Full Map'],
+    ['Lone Wolf 10₹ Tournament', 'Iron Cage'],
+    ['CS 1v1 OneTap Tournament', 'CS Bermuda'],
+    ['Clash Squad 1v1 Tournament', 'CS Iron Cage'],
+    ['LW Headshot Tournament', 'Iron Cage'],
+    ['Clash Squad 2v2 Tournament', 'CS Bermuda'],
+    ['Free Match', 'Bermuda Full Map'],
+  ]) {
+    assert.ok(main.includes("_defaultMapForMode"));
+    assert.ok(main.includes(map), 'Missing default map ' + map + ' for ' + mode);
+  }
+  assert.match(main, /if \(val != null\) _createMapCtrl\.text = _defaultMapForMode\(val\)/);
+  assert.match(main, /map: _createMapCtrl\.text\.trim\(\)\.isEmpty \? _defaultMapForMode\(_selectedCreateMode!\)/);
+  assert.match(functions, /REGISTRATION IS NOW OPEN!/);
+  assert.match(functions, /🎮 \$\{match\.mode/);
+  assert.match(functions, /🗺️ \$\{match\.map/);
+  assert.doesNotMatch(functions, /const body = `🔥 NEW MATCH AVAILABLE!/);
+  assert.match(workerOperations, /REGISTRATION IS NOW OPEN!/);
+  assert.match(workerOperations, /🎮 " \+ payload\.mode/);
+  assert.match(workerOperations, /🗺️ " \+ payload\.map/);
+});
+
 test('LW Headshot resulted matches exclude CS 1v1 OneTap even when banners are shared', () => {
   assert.match(main, /final isCsOneTap = matchMode\.contains\('cs1v1'\)/);
   assert.match(main, /if \(selected == _normalizeModeKey\('LW Headshot Tournament'\)\) \{[\s\S]*?if \(isCsOneTap\) return false;/);
