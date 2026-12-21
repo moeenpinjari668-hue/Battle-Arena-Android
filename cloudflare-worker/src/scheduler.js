@@ -80,7 +80,7 @@ export async function processMatchStartJobs(db, now) {
         continue;
       }
       const title = "⏳ MATCH STARTING SOON!";
-      const body = String(match.data.title || row.id) + " starts soon. Mode: " + String(match.data.mode || "Tournament Match") + " • Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
+      const body = String(match.data.title || row.id) + " starts soon. Map: " + String(match.data.map || "TBA") + ". Open Battle Arena and get ready!";
       if (!notice.exists) writes.push(db.createWrite("notifications", startId, {
         userId: "ALL", title, desc: body, cat: "MATCH", color: "cyan",
         matchId: row.id, read: false, createdAt: new Date(),
