@@ -276,7 +276,7 @@ exports.onMatchCreated = onDocumentCreated({
   if (!match || String(match.status || '').toUpperCase() !== 'UPCOMING') return;
   const id = event.params.matchId;
   const title = String(match.title || 'New Match');
-  const body = `🔥 NEW MATCH AVAILABLE!\n\n⚔️ ${title}\n🎯 ${match.mode || 'Tournament Match'} • ${match.map || 'Map TBA'}\n🆔 MATCH #${id}\n\n💀 THE MATCH IS LIVE FOR REGISTRATION!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!`;
+  const body = `⚔️ ${title}\n🎮 ${match.mode || 'Tournament Match'}\n🗺️ ${match.map || 'Map TBA'}\n🆔 MATCH #${id}\n\n💀 REGISTRATION IS NOW OPEN!\n\n⚡ Join now and secure your slot before registration closes.\n\n🦅 BATTLE ARENA — ENTER THE BATTLE!`;
   await queueGlobalNotice(`MATCH-NEW-${id}`, '🔥 NEW MATCH AVAILABLE!', body, id);
   const scheduled = match.scheduledAt?.toMillis?.();
   if (scheduled) {
@@ -286,7 +286,7 @@ exports.onMatchCreated = onDocumentCreated({
     const leadMinutes = mode.includes('bermuda') || titleLower.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
     if (scheduled - Date.now() <= leadMinutes * 60000) {
       await queueGlobalNotice(`MATCH-START-${id}-${scheduled}`, '⏳ MATCH STARTING SOON!',
-        `${title} starts soon. Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, id);
+        `${title} starts soon. Mode: ${match.mode || 'Tournament Match'} • Map: ${match.map || 'TBA'}. Open Battle Arena and get ready!`, id);
     }
   }
 });
@@ -339,7 +339,7 @@ exports.onMatchUpdated = onDocumentWritten({
     const leadMinutes = mode.includes('bermuda') || title.includes('bermuda') || capacity === 20 || capacity === 48 ? 10 : 5;
     if (newSchedule - Date.now() <= leadMinutes * 60000) {
       await queueGlobalNotice(`MATCH-START-${id}-${newSchedule}`, '⏳ MATCH STARTING SOON!',
-        `${after.title || id} starts soon. Map: ${after.map || 'TBA'}. Open Battle Arena and get ready!`, id);
+        `${after.title || id} starts soon. Mode: ${after.mode || 'Tournament Match'} • Map: ${after.map || 'TBA'}. Open Battle Arena and get ready!`, id);
     }
   }
 
