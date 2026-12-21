@@ -582,6 +582,14 @@ int _defaultSlotsForMode(String mode) {
   return 48;
 }
 
+String _defaultMapForMode(String mode) {
+  final key = _normalizeModeKey(mode);
+  if (key == 'lonewolf10tournament' || key == 'lwheadshottournament') return 'Iron Cage';
+  if (key == 'cs1v1onetaptournament' || key == 'clashsquad2v2tournament') return 'CS Bermuda';
+  if (key == 'clashsquad1v1tournament') return 'CS Iron Cage';
+  return 'Bermuda Full Map';
+}
+
 bool _usesTwoGroupSlotLayout(TournamentMatch match) {
   final mode = _normalizeModeKey(match.mode);
   final title = _normalizeModeKey(match.title);
@@ -8063,7 +8071,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
               children: [
                 const Text('CREATE NEW TOURNAMENT', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: AppColors.gold)),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(value: _selectedCreateMode, decoration: InputDecoration(labelText: 'Select Game Mode', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))), items: kGameModes.map((m) => DropdownMenuItem(value: m.title, child: Text(m.title))).toList(), onChanged: (val) => setState(() => _selectedCreateMode = val)),
+                DropdownButtonFormField<String>(value: _selectedCreateMode, decoration: InputDecoration(labelText: 'Select Game Mode', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))), items: kGameModes.map((m) => DropdownMenuItem(value: m.title, child: Text(m.title))).toList(), onChanged: (val) => setState(() { _selectedCreateMode = val; if (val != null) _createMapCtrl.text = _defaultMapForMode(val); })),
                 const SizedBox(height: 12),
                 TextField(controller: _createTimeCtrl, style: const TextStyle(color: AppColors.textPrimary), decoration: const InputDecoration(labelText: 'Match Time (e.g. Today, 09:00 PM)', filled: true, fillColor: AppColors.surfaceLight, border: OutlineInputBorder())),
                 const SizedBox(height: 12),
@@ -8091,7 +8099,7 @@ class _AdminScreenState extends State<AdminScreen> with SingleTickerProviderStat
                       matchId: newId,
                       title: _createTitleCtrl.text.trim().isEmpty ? '$_selectedCreateMode #$newId' : _createTitleCtrl.text.trim(),
                       mode: _selectedCreateMode!.toUpperCase(),
-                      map: _createMapCtrl.text.trim().isEmpty ? 'Bermuda Full Map' : _createMapCtrl.text.trim(),
+                      map: _createMapCtrl.text.trim().isEmpty ? _defaultMapForMode(_selectedCreateMode!) : _createMapCtrl.text.trim(),
                       matchTime: _createTimeCtrl.text.trim(), scheduledAt: parsedSchedule,
                       entryFee: int.tryParse(_createEntryCtrl.text) ?? 20,
                       prizePool: int.tryParse(_createPrizeCtrl.text) ?? 100,
